@@ -226,7 +226,7 @@ export async function syncOpportunity(id, { force = false } = {}) {
     let dir; try { dir = await ensureOpportunityFolder(id); } catch (e) { await q('UPDATE opportunities SET sp_error=$2 WHERE id=$1', [id, oneLine(e)]).catch(() => {}); return { enabled: true, linked: false, pushed: 0, error: oneLine(e) }; }
     // Every file the app holds is copied into the library ONCE. After that the library decides: a copy renamed there keeps its new name
     // here, one moved elsewhere is left alone, and one deleted there is not put back and is no longer listed on the lead.
-    const rows = await q(`SELECT id, kind, name, storage_key, mime, size, sp_url, sp_item_id, version, meta FROM opportunity_files WHERE opportunity_id=$1 AND storage_key IS NOT NULL AND sp_removed_at IS NULL ORDER BY created_at`, [id]);
+    const rows = await q(`SELECT id, kind, name, storage_key, mime, size, sp_url, sp_item_id, version, meta, sha256 FROM opportunity_files WHERE opportunity_id=$1 AND storage_key IS NOT NULL AND sp_removed_at IS NULL ORDER BY created_at`, [id]);
     const extras = await extraFolders(id);
     const [lead] = await q('SELECT name, gc_name, city, proposal_id, sp_path, invitations FROM opportunities WHERE id=$1', [id]), others = await otherGcs(id, lead);
     const taken = new Set((await q('SELECT lower(name) AS n FROM opportunity_files WHERE opportunity_id=$1', [id])).map((r) => r.n));
@@ -254,12 +254,16 @@ export async function syncOpportunity(id, { force = false } = {}) {
           if (url !== f.sp_url) await q('UPDATE opportunity_files SET sp_url=$2 WHERE id=$1', [f.id, url]);
           continue;
         }
-        const there = named(target) ?? (f.sp_url ? sub.kids.find((k) => free(k) && k.webUrl === f.sp_url) ?? null : null), prev = !there && target !== f.name ? named(f.name) : null;
+        // a file found by its name counts as this one's copy only when its bytes are the same (SHA-256); its own earlier copy (by address) always does
+        let mineSha = null; const sha = async () => (mineSha ??= f.sha256 || (await SP.fileSha(file)));
+        const verified = async (k) => (k && (await SP.contentSha(k.id)) === (await sha()) ? k : null);
+        const there = (await verified(named(target))) ?? (f.sp_url ? sub.kids.find((k) => free(k) && k.webUrl === f.sp_url) ?? null : null), prev = !there && target !== f.name ? await verified(named(f.name)) : null;
         // A copy saved before file names kept their ending: the name was cut at 90 characters, which dropped ".pdf" or ".docx" from a long
         // one. The same file (same size, the cut name, no ending) is given its real name instead of being copied a second time.
-        const cut = cleanName(f.name).toLowerCase(), broken = there || prev || cut === (cleanFileName(f.name) || f.name).toLowerCase() ? null : sub.kids.find((k) => free(k) && !/\.[a-z0-9]{1,8}$/i.test(k.name) && k.name.toLowerCase().startsWith(cut) && Number(k.size) === Number(f.size));
+        const cut = cleanName(f.name).toLowerCase(), broken = there || prev || cut === (cleanFileName(f.name) || f.name).toLowerCase() ? null : sub.kids.find((k) => free(k) && !/\.[a-z0-9]{1,8}$/i.test(k.name) && k.name.toLowerCase().startsWith(cut) && Number(k.size) === Number(f.size)) ?? null;
+        const brokenOk = broken ? await verified(broken) : null;
         let up = there, how = there ? 'there' : 'copied';
-        const old = prev || broken;
+        const old = prev || brokenOk;
         if (old) { try { up = await SP.renameFile(old.id, target); old.name = up.name; how = broken ? 'fixed' : 'there'; } catch { target = f.name; up = prev; how = 'there'; } }   // a rename that is refused (the file is open) leaves everything as it was
         if (up) (there || old).claimed = true;
         if (!up && f.sp_url) { await gone(f); continue; }   // it was copied before and is not there any more: taken out by hand, so it is not put back
@@ -378,7 +382,7 @@ export async function proposalView(oppId) {
   const merge = (mine, found) => {
     const own = new Map(mine.filter((f) => f.sp_item_id).map((f) => [f.sp_item_id, f])), paired = new Set(), entries = [];
     for (const s of found) {
-      const f = own.get(s.id) ?? mine.find((x) => !x.sp_item_id && !paired.has(x.id) && (cleanFileName(x.name) || x.name).toLowerCase() === s.name.toLowerCase());
+      const f = own.get(s.id) ?? mine.find((x) => !x.sp_item_id && !paired.has(x.id) && x.sp_url && x.sp_url === s.webUrl);
       if (f) paired.add(f.id);
       entries.push({ name: s.name, at: iso(s.modified) ?? (f ? iso(f.created_at) : null), href: s.webUrl || f?.sp_url, where: f ? 'App and SharePoint' : 'SharePoint', fileId: f?.id ?? null, itemId: f && f.sp_item_id !== s.id ? null : s.id ?? null, used: !!f?.submission_id });
     }

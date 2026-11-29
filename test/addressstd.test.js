@@ -110,6 +110,10 @@ test('an address missing its state (or not found) is looked up and offered with 
   } finally { addr.setAddressFetch(census); }
   assert.equal(addr.matchConfidence({ street: '12-A Oak St Suite 4', city: 'Tampa' }, { street: '12 Oak St', city: 'Tampa', zip: '33602' }), 1);
   assert.ok(addr.matchConfidence({ street: '100 E Main St', city: 'Tampa' }, { street: '100 W Main St', city: 'Tampa', zip: '33602' }) < 0.85);   // the other side of town
+  // street names that contain a unit word are not units
+  addr.setAddressFetch(async (url) => { const line = new URL(url).searchParams.get('address'); return { ok: true, json: async () => ({ result: { addressMatches: [{ matchedAddress: line.split(',')[0].toUpperCase() + ', TITUSVILLE, FL, 32780', addressComponents: { city: 'TITUSVILLE', state: 'FL', zip: '32780' } }] } }) }; });
+  try { for (const st of ['505 Space Commerce Way', '100 Unit Rd', '200 Building Dr']) { const [x] = await addr.suggestAddresses({ street: st, city: 'Titusville' }); assert.equal(x.address.street, st); }
+    const [y] = await addr.suggestAddresses({ street: '505 Space Commerce Way Unit B', city: 'Titusville' }); assert.equal(y.address.street, '505 Space Commerce Way Unit B'); } finally { addr.setAddressFetch(census); }
   addr.setAddressFetch(async () => ({ ok: true, json: async () => ({ result: { addressMatches: [{ matchedAddress: '12 OAK ST, TAMPA, FL, 33602', addressComponents: { city: 'TAMPA', state: 'FL', zip: '33602' } }] } }) }));
   try { const [x] = await addr.suggestAddresses({ street: '12-A Oak Street Fl 2, Suite 4', city: 'Tampa' }); assert.equal(x.address.street, '12-A Oak St Fl 2 Suite 4'); } finally { addr.setAddressFetch(census); }
   assert.ok(addr.matchConfidence({ street: '100 Main St', city: 'Tampa' }, { street: '100 Main Ave', city: 'Tampa', zip: '33602' }) < 0.85);

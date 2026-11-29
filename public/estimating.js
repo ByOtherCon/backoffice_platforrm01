@@ -153,8 +153,9 @@ function buildOpportunityForm(full, op, known, { readonly = false, canFix = fals
   const roText = (v, kind) => { const s = String(v ?? '').trim(); if (!s) return h('div', { class: 'ro-val muted' }, '—');
     if (kind === 'url') return /^https:\/\//i.test(s) ? h('div', { class: 'ro-val' }, h('a', { href: s, target: '_blank', rel: 'noopener', title: s }, s)) : h('div', { class: 'ro-val' }, s);
     if (kind === 'email') return h('div', { class: 'ro-val' }, h('a', { href: 'mailto:' + s }, s));
-    if (kind === 'tel') { const m = s.match(/^(.*?)\s*(?<![a-z])(?:#|x|ext\.?|extension)\s*[:.#-]?\s*(\d+)/i), main = m ? m[1] : s, ext = m ? m[2] : '', digits = main.replace(/[^\d+]/g, '');
-      return h('div', { class: 'ro-val' }, digits.replace(/\D/g, '').length >= 7 ? h('a', { href: 'tel:' + digits + (ext ? ',' + ext : '') }, s) : s); }
+    if (kind === 'tel') { const run = s.match(/\+?\d[\d().\s-]{5,}\d/), digits = run ? run[0].replace(/[^\d+]/g, '') : '';
+      const ext = run ? (s.slice(run.index + run[0].length).match(/^\s*,?\s*(?<![a-z])(?:#|x|ext\.?|extension)\s*[:.#-]?\s*(\d+)/i) || [])[1] : null, n = digits.replace(/\D/g, '').length;
+      return h('div', { class: 'ro-val' }, n >= 7 && n <= 15 ? h('a', { href: 'tel:' + digits + (ext ? ',' + ext : '') }, s) : s); }
     return h('div', { class: 'ro-val' }, s); };
   const show = (el, kind) => (readonly ? roText(el.tagName === 'SELECT' ? (el.value ? el.selectedOptions[0]?.textContent : '') : el.value, kind) : el);
   const nodes = [h('datalist', { id: 'gc-list' }, known.map((g) => h('option', { value: g.name }))),

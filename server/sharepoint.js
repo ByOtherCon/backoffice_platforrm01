@@ -138,9 +138,9 @@ export async function placeFor(folderId, filename, size, { skip = [], bytes = nu
   }
   throw new HttpError(409, `There are already 50 files named like ${name} in that folder.`);
 }
-const fileSha = (p) => new Promise((ok) => { const h = crypto.createHash('sha256'); fs.createReadStream(p).on('data', (c) => h.update(c)).on('error', () => ok(null)).on('end', () => ok(h.digest('hex'))); });
+export const fileSha = (p) => new Promise((ok) => { const h = crypto.createHash('sha256'); fs.createReadStream(p).on('data', (c) => h.update(c)).on('error', () => ok(null)).on('end', () => ok(h.digest('hex'))); });
 // The SHA-256 of a file in the library, read through without keeping it in memory; null when it cannot be read.
-async function contentSha(itemId) {
+export async function contentSha(itemId) {
   const d = await driveId();
   for (let attempt = 0; attempt < 2; attempt++) {
     const r = await gfetch(`https://graph.microsoft.com/v1.0/drives/${d}/items/${encodeURIComponent(itemId)}/content`, { headers: { authorization: 'Bearer ' + (await token()) }, redirect: 'follow' }).catch(() => null);

@@ -320,7 +320,7 @@ test('a long file name keeps its .pdf / .docx in SharePoint, and copies saved wi
   // two copies as they were saved before the fix: cut at 90 characters, no ending, the second one numbered by SharePoint
   const b = Buffer.concat([mkPdf(), Buffer.from('second')]), c = Buffer.concat([mkPdf(), Buffer.from('third one')]), prop = find(...root, '02. Proposal'), cut = cleanName(long + ' (2).pdf');
   for (const [name, bytes] of [[long + ' (2).pdf', b], [long + ' (3).pdf', c]]) { graphDown = true; await call('POST', `/api/opportunities/${id}/files?kind=Submittal`, bytes, est, name); graphDown = false; }
-  const old1 = add(prop.id, cut, false, { size: b.length }), old2 = add(prop.id, cut + ' 1', false, { size: c.length });
+  const old1 = add(prop.id, cut, false, { size: b.length, bytes: b }), old2 = add(prop.id, cut + ' 1', false, { size: c.length, bytes: c });   // the same files, cut names
   await q('UPDATE opportunity_files SET sp_url=$2 WHERE opportunity_id=$1 AND name=$3', [id, 'https://byother.sharepoint.com/old1', long + ' (2).pdf']); await q('UPDATE opportunity_files SET sp_url=$2 WHERE opportunity_id=$1 AND name=$3', [id, 'https://byother.sharepoint.com/old2', long + ' (3).pdf']);
   const v = await syncNow(id); assert.deepEqual([v.sync.fixed, v.sync.pushed, v.sync.failed], [2, 0, []]);
   assert.deepEqual(kids(prop.id).map((n) => n.name).sort(), [long + ' (2).pdf', long + ' (3).pdf', long + '.pdf']); assert.equal(nodes.get(old1.id).name, long + ' (2).pdf'); assert.equal(nodes.get(old2.id).name, long + ' (3).pdf');   // renamed in place, by size
@@ -583,4 +583,17 @@ test('a big plan set of the same name and size but different content is its own 
   const [rec] = await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,storage_key,mime,size) VALUES ($1,'Proposal','Proposal.pdf','rec-p.pdf','application/pdf',13) RETURNING id`, [id]);
   const del = await call('POST', `/api/opportunities/${id}/proposals/remove`, { fileId: rec.id, itemId: hand.id }, est); assert.equal(del.status, 200, JSON.stringify(del.body));
   assert.equal(del.body.library, false); assert.ok(nodes.get(hand.id));
+});
+
+test('the sync never takes a hand-saved file of the same name and size but other content as a record\'s copy, and never removes the local file for it', async () => {
+  const fs = await import('node:fs'), path = await import('node:path'), { UPLOAD_DIR, sha256 } = await import('../server/documents.js');
+  const id = await mk({ name: 'Look Alike', gc: 'Alike GC', addr: await addrOk('15 Alike St', 'Orlando', '32801') });
+  await syncNow(id, true); const dl = find('ByOther', YEAR, 'Alike GC', 'Look Alike_Orlando', '01. DL');
+  const mine = Buffer.from('%PDF-1.4 the lead plans'), theirs = Buffer.from('%PDF-1.4 other content!'); assert.equal(mine.length, theirs.length);
+  const hand = add(dl.id, 'Bid Set.pdf', false, { size: theirs.length, bytes: theirs });
+  await fs.promises.writeFile(path.join(UPLOAD_DIR, 'alike.pdf'), mine);
+  const [r] = await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,storage_key,mime,size,sha256) VALUES ($1,'Plans','Bid Set.pdf','alike.pdf','application/pdf',$2,$3) RETURNING id`, [id, mine.length, sha256(mine)]);
+  await syncNow(id, true);
+  const row = (await q('SELECT name, sp_item_id FROM opportunity_files WHERE id=$1', [r.id]))[0];
+  assert.notEqual(row.sp_item_id, hand.id); assert.equal(row.name, 'Bid Set (2).pdf'); assert.equal(Buffer.compare(nodes.get(row.sp_item_id).bytes, mine), 0); assert.equal(nodes.get(hand.id).name, 'Bid Set.pdf');
 });

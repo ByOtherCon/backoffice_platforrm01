@@ -401,13 +401,15 @@ export async function uploadFile(user, id, bytes, filename, kind = 'Proposal', g
   let forGc = null; if (gc && kind === 'Proposal') { const all = R.gcNames(o.gc_name, o.invitations), hit = all.find((g) => R.gcKey(g) === R.gcKey(gc)); if (!hit) throw bad('That GC is not on this lead.'); if (R.gcKey(hit) !== R.gcKey(o.gc_name)) forGc = hit; }
   const ext = path.extname(filename).toLowerCase(); if (kind === 'Proposal' && !['.pdf', '.docx'].includes(ext)) throw bad('The proposal must be a PDF or a Word (.docx) file.');
   // The same file is already on this lead (a first try that did not finish, or one taken out of the folder): that copy is used, nothing is kept twice.
-  const same = kind === 'Proposal' && bytes.length ? (await q(`SELECT id, name, parsed, mime, sp_url, sp_removed_at, storage_key, meta FROM opportunity_files WHERE opportunity_id=$1 AND kind=$2 AND sha256=$3 ORDER BY created_at`, [id, kind, sha256(bytes)])).find((r) => R.gcKey(r.meta?.gc ?? '') === R.gcKey(forGc ?? '')) : null;   // the same file for the same GC
+  // the same file for the same GC (a record belongs to its meta.gc, or to the main GC when it has none or names the main GC, as in folders.js)
+  const ownerOf = (r) => (r.meta?.gc && R.gcKey(r.meta.gc) !== R.gcKey(o.gc_name) ? r.meta.gc : o.gc_name), want = R.gcKey(forGc ?? o.gc_name);
+  const same = kind === 'Proposal' && bytes.length ? (await q(`SELECT id, name, parsed, mime, sp_url, sp_removed_at, storage_key, meta FROM opportunity_files WHERE opportunity_id=$1 AND kind=$2 AND sha256=$3 ORDER BY created_at`, [id, kind, sha256(bytes)])).find((r) => R.gcKey(ownerOf(r)) === want) : null;
   if (same) {
     let inLibrary = !!same.sp_url && !same.sp_removed_at;
     if (!inLibrary && same.storage_key) { await q('UPDATE opportunity_files SET sp_removed_at=NULL, sp_url=NULL, sp_item_id=NULL WHERE id=$1', [same.id]); const again = await folders.pushOpportunityFile(id, { kind, filename: same.name, bytes, mime: same.mime, gc: forGc }); if (again?.webUrl) { await q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3, name=COALESCE($4,name) WHERE id=$1', [same.id, again.webUrl, again.id ?? null, again.name && again.name !== same.name ? again.name.slice(0, 200) : null]); inLibrary = true; } }
     return { fileId: same.id, name: same.name, parsed: same.parsed ?? null, aiError: null, sharepoint: inLibrary, reused: true };
   }
-  const f = await saveFile(bytes, filename); let parsed = null, aiError = null;
+  const f = await saveFile(bytes, filename, { sameLead: kind === 'Proposal' ? id : null }); let parsed = null, aiError = null;   // the same file for another GC of this lead is that GC's own record
   const copy = folders.pushOpportunityFile(id, { kind, filename, bytes, mime: f.mime, gc: forGc });   // runs alongside the AI reading; a SharePoint problem only adds a note
   const [row] = await q('INSERT INTO opportunity_files(opportunity_id,kind,name,storage_key,mime,size,created_by,sha256,meta) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id', [id, kind, filename.slice(0, 200), f.key, f.mime, f.size, user.id, f.sha256, forGc ? JSON.stringify({ gc: forGc }) : null]);
   await q('INSERT INTO opportunity_notes(opportunity_id,user_id,kind,body) VALUES ($1,$2,$3,$4)', [id, user.id, 'System', `${kind === 'Proposal' ? 'Proposal PDF' : 'File'} "${filename.slice(0, 120)}" uploaded by ${who(user)}${forGc ? ` for ${forGc}` : ''}.`]);

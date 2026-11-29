@@ -34,7 +34,7 @@ export const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).diges
 export async function findDuplicate(sha) {
   const [d] = await q(`SELECT d.id, d.name, d.category, d.created_at, d.project_id, p.name AS project FROM documents d LEFT JOIN projects p ON p.id=d.project_id WHERE d.sha256=$1 ORDER BY d.created_at LIMIT 1`, [sha]);
   if (d) return { kind: 'document', ...d };
-  const [f] = await q(`SELECT f.id, f.name, f.kind AS category, f.created_at, o.name AS lead FROM opportunity_files f JOIN opportunities o ON o.id=f.opportunity_id WHERE f.sha256=$1 ORDER BY f.created_at LIMIT 1`, [sha]);
+  const [f] = await q(`SELECT f.id, f.name, f.kind AS category, f.created_at, f.opportunity_id, o.name AS lead FROM opportunity_files f JOIN opportunities o ON o.id=f.opportunity_id WHERE f.sha256=$1 ORDER BY f.created_at LIMIT 1`, [sha]);
   return f ? { kind: 'lead', ...f } : null;
 }
 export class DuplicateFile extends HttpError {
@@ -44,13 +44,13 @@ export class DuplicateFile extends HttpError {
   }
 }
 // With reuse, a file that is already saved is not stored again: the caller gets { duplicate } and carries on with the saved one (reading a contract again, for example).
-export async function saveFile(bytes, filename, { reuse = false } = {}) {
+export async function saveFile(bytes, filename, { reuse = false, sameLead = null } = {}) {
   const ext = path.extname(String(filename || '')).toLowerCase(); const t = TYPES[ext];
   if (!t) throw bad('That file type is not allowed. Use PDF, PNG, JPG, DOCX, XLSX, CSV or TXT.');
   if (!bytes.length) throw bad('The file is empty.');
   if (!t[1](bytes)) throw bad('The file contents do not match its type.');
   const sha = sha256(bytes), dup = await findDuplicate(sha);
-  if (dup) { if (reuse && dup.kind === 'document') return { duplicate: dup, sha256: sha, mime: t[0], size: bytes.length }; throw new DuplicateFile(dup); }
+  if (dup) { if (reuse && dup.kind === 'document') return { duplicate: dup, sha256: sha, mime: t[0], size: bytes.length }; if (!(sameLead && dup.kind === 'lead' && dup.opportunity_id === sameLead)) throw new DuplicateFile(dup); }   // sameLead: the same file again on this lead (a bundled job's other GC)
   await fs.promises.mkdir(UPLOAD_DIR, { recursive: true });
   const key = crypto.randomBytes(16).toString('hex') + ext;
   await fs.promises.writeFile(path.join(UPLOAD_DIR, key), bytes, { mode: 0o600 });

@@ -256,7 +256,7 @@ export async function syncOpportunity(id, { force = false } = {}) {
         }
         // a file found by its name counts as this one's copy only when its bytes are the same (SHA-256); its own earlier copy (by address) always does
         let mineSha = null; const sha = async () => (mineSha ??= f.sha256 || (await SP.fileSha(file)));
-        const verified = async (k) => (k && (await SP.contentSha(k.id)) === (await sha()) ? k : null);
+        const verified = async (k) => (k && (await SP.contentSha(k.id)) === (await sha()) ? k : null);   // a download that fails throws: this record waits for the next sync
         const there = (await verified(named(target))) ?? (f.sp_url ? sub.kids.find((k) => free(k) && k.webUrl === f.sp_url) ?? null : null), prev = !there && target !== f.name ? await verified(named(f.name)) : null;
         // A copy saved before file names kept their ending: the name was cut at 90 characters, which dropped ".pdf" or ".docx" from a long
         // one. The same file (same size, the cut name, no ending) is given its real name instead of being copied a second time.
@@ -274,7 +274,7 @@ export async function syncOpportunity(id, { force = false } = {}) {
         else await q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3 WHERE id=$1', [f.id, up.webUrl ?? null, up.id ?? null]);
         if (up.id) owned.set(up.id, f.id);
         if (how === 'copied') done.push(target); else if (how === 'fixed') fixed.push(target);
-      } catch (e) { failed.push(`${f.name}: ${oneLine(e)}`); }
+      } catch (e) { if (e instanceof SP.Unreadable) continue; failed.push(`${f.name}: ${oneLine(e)}`); }   // could not compare with the library: left as it is, tried at the next sync
     }
     // plans the app keeps only in the library: one deleted from 01. DL by hand is no longer listed on the lead
     const planRows = await q(`SELECT id, name, sp_url, sp_item_id FROM opportunity_files WHERE opportunity_id=$1 AND kind='Plans' AND storage_key IS NULL AND sp_url IS NOT NULL AND sp_removed_at IS NULL`, [id]);

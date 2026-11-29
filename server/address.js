@@ -18,7 +18,7 @@ export function tokenValid(a, token) {
 }
 
 // Street text the geocoder can match: unit / suite / space numbers are taken out (the person's own wording is what gets saved).
-const UNIT = /,?\s*\b(?:suite|ste|unit|apt|apartment|bldg|building|space|spc|room|rm|floor|fl)\b\.?\s*(?:#\s*[\w-]+|(?=[\w-]*\d)[\w-]+|[A-Za-z]\b)|,?\s*#\s*[\w-]+/gi;
+const UNIT = /,?\s*(?:\b(?:suite|ste|unit|apt|apartment|bldg|building|space|spc|room|rm)\b\.?(?!-)\s*(?:#\s*[\w-]+|(?=[\w-]*\d)[\w-]+|(?:ph|ll|upper|lower|rear|front|penthouse|bsmt|basement)\b|[A-Za-z](?![\w-]))|\b(?:floor|fl)\b\.?(?:\s+|\s*#\s*)\d+(?:st|nd|rd|th)?\b)|,?\s*#\s*[\w-]+/gi;
 const forGeocoder = (street) => street.replace(UNIT, '').replace(/\s+/g, ' ').trim();
 const unitsOf = (street) => (String(street).match(UNIT) || []).map((u) => u.replace(/^,?\s*/, ''));
 // ---- suggestions: what the person typed is looked up as one line (state, ZIP or city missing, a small misspelling) and the addresses

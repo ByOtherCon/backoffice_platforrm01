@@ -54,7 +54,7 @@ const graph = async (url, init = {}) => {
   // a file by its name in a folder
   if ((g = r.match(/^\/drives\/drv1\/items\/([^/:]+):\/([^:]+)$/)) && m === 'GET') { const n = kids(g[1]).find((k) => k.name.toLowerCase() === g[2].toLowerCase()); return n ? res(item(n)) : res({}, 404); }
   // reading a file back: its details, then its bytes
-  if ((g = r.match(/^\/drives\/drv1\/items\/([^/]+)\/content$/)) && m === 'GET') { const n = nodes.get(g[1]); if (!n?.bytes) return res({}, 404); return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => n.bytes.buffer.slice(n.bytes.byteOffset, n.bytes.byteOffset + n.bytes.length) }; }
+  if ((g = r.match(/^\/drives\/drv1\/items\/([^/]+)\/content$/)) && m === 'GET') { const n = nodes.get(g[1]); if (n?.unreadable) return res({ error: { code: 'serviceNotAvailable' } }, 503); if (!n?.bytes) return res({}, 404); return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => n.bytes.buffer.slice(n.bytes.byteOffset, n.bytes.byteOffset + n.bytes.length) }; }
   if ((g = r.match(/^\/drives\/drv1\/items\/([^/]+)$/)) && m === 'GET') { const n = nodes.get(g[1]); if (!n) return res({}, 404); return res(item(n)); }
   if ((g = r.match(/^\/drives\/drv1\/items\/([^/]+):\/(.+):\/createUploadSession$/))) { const key = '/' + (++seq); uploads.parent = { ...(uploads.parent || {}), [key]: g[1] }; uploads.name = { ...(uploads.name || {}), [key]: g[2] }; uploads.how = { ...(uploads.how || {}), [key]: JSON.parse(init.body || '{}').item?.['@microsoft.graph.conflictBehavior'] || 'rename' }; return res({ uploadUrl: 'https://upload.fake' + key }); }
   // a web address looked up through /shares/u!<base64url>/driveItem
@@ -596,4 +596,25 @@ test('the sync never takes a hand-saved file of the same name and size but other
   await syncNow(id, true);
   const row = (await q('SELECT name, sp_item_id FROM opportunity_files WHERE id=$1', [r.id]))[0];
   assert.notEqual(row.sp_item_id, hand.id); assert.equal(row.name, 'Bid Set (2).pdf'); assert.equal(Buffer.compare(nodes.get(row.sp_item_id).bytes, mine), 0); assert.equal(nodes.get(hand.id).name, 'Bid Set.pdf');
+});
+
+test('the same proposal for another GC of a bundled job is that GC\'s own record; a library file that cannot be read is left for the next sync, never taken as different', async () => {
+  const fs = await import('node:fs'), path = await import('node:path'), { UPLOAD_DIR, sha256 } = await import('../server/documents.js');
+  const id = await mk({ name: 'Two GCs', gc: 'Alpha GC', addr: await addrOk('17 Two St', 'Orlando', '32801') });
+  await q(`UPDATE opportunities SET invitations=$2 WHERE id=$1`, [id, JSON.stringify([{ gc: 'Alpha GC' }, { gc: 'Beta GC' }])]);
+  const pdf = mkPdf();
+  const a = await call('POST', `/api/opportunities/${id}/files?kind=Proposal`, pdf, est, 'Price.pdf'); assert.equal(a.status, 200, JSON.stringify(a.body));
+  const b = await call('POST', `/api/opportunities/${id}/files?kind=Proposal&gc=${encodeURIComponent('Beta GC')}`, pdf, est, 'Price.pdf'); assert.equal(b.status, 200, JSON.stringify(b.body));
+  assert.notEqual(b.body.fileId, a.body.fileId); assert.equal((await q('SELECT meta FROM opportunity_files WHERE id=$1', [b.body.fileId]))[0].meta.gc, 'Beta GC');
+  const again = await call('POST', `/api/opportunities/${id}/files?kind=Proposal`, pdf, est, 'Price.pdf'); assert.equal(again.body.fileId, a.body.fileId);   // the same file for the same GC: the one record
+  // a library file of the same name and size that SharePoint will not hand over: the record is left as it is, no copy is made
+  await syncNow(id, true); const dl = find('ByOther', YEAR, 'Alpha GC', 'Two GCs_Orlando', '01. DL');
+  const body = Buffer.from('%PDF-1.4 plans here'), hand = add(dl.id, 'Plans.pdf', false, { size: body.length, bytes: body, unreadable: true });
+  await fs.promises.writeFile(path.join(UPLOAD_DIR, 'unread.pdf'), body);
+  const [r] = await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,storage_key,mime,size,sha256) VALUES ($1,'Plans','Plans.pdf','unread.pdf','application/pdf',$2,$3) RETURNING id`, [id, body.length, sha256(body)]);
+  await syncNow(id, true);
+  const row = (await q('SELECT sp_item_id, storage_key, sp_removed_at FROM opportunity_files WHERE id=$1', [r.id]))[0];
+  assert.deepEqual([row.sp_item_id, row.storage_key, row.sp_removed_at], [null, 'unread.pdf', null]); assert.deepEqual(kids(dl.id).map((n) => n.name), ['Plans.pdf']);
+  delete hand.unreadable; await syncNow(id, true);   // readable again: it is the same file, so it is used as it is
+  assert.equal((await q('SELECT sp_item_id FROM opportunity_files WHERE id=$1', [r.id]))[0].sp_item_id, hand.id); assert.deepEqual(kids(dl.id).map((n) => n.name), ['Plans.pdf']);
 });

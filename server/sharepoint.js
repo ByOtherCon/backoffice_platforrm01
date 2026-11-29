@@ -139,18 +139,22 @@ export async function placeFor(folderId, filename, size, { skip = [], bytes = nu
   throw new HttpError(409, `There are already 50 files named like ${name} in that folder.`);
 }
 export const fileSha = (p) => new Promise((ok) => { const h = crypto.createHash('sha256'); fs.createReadStream(p).on('data', (c) => h.update(c)).on('error', () => ok(null)).on('end', () => ok(h.digest('hex'))); });
-// The SHA-256 of a file in the library, read through without keeping it in memory; null when it cannot be read.
+// The SHA-256 of a file in the library, read through without keeping it in memory. null: the file is not there (404). A download that
+// cannot be finished (throttled, timed out, cut off) throws Unreadable, so a caller never takes "could not read" for "different".
+export class Unreadable extends HttpError { constructor() { super(502, 'SharePoint did not hand over the file to compare it. Try again shortly.'); } }
 export async function contentSha(itemId) {
   const d = await driveId();
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     const r = await gfetch(`https://graph.microsoft.com/v1.0/drives/${d}/items/${encodeURIComponent(itemId)}/content`, { headers: { authorization: 'Bearer ' + (await token()) }, redirect: 'follow' }).catch(() => null);
     if (r?.status === 401 && attempt === 0) { tok = { value: null, exp: 0 }; continue; }
-    if (!r?.ok) return null;
+    if (r?.status === 404) return null;
+    if (!r || r.status === 429 || r.status >= 500) { if (attempt < 3) { await new Promise((ok) => setTimeout(ok, Math.min(5000, Number(r?.headers?.get?.('retry-after') || 1) * 1000))); continue; } throw new Unreadable(); }
+    if (!r.ok) throw new Unreadable();
     const h = crypto.createHash('sha256');
-    try { if (r.body && typeof r.body.getReader === 'function') { const rd = r.body.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; h.update(value); } } else h.update(Buffer.from(await r.arrayBuffer())); } catch { return null; }
+    try { if (r.body && typeof r.body.getReader === 'function') { const rd = r.body.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; h.update(value); } } else h.update(Buffer.from(await r.arrayBuffer())); } catch { throw new Unreadable(); }
     return h.digest('hex');
   }
-  return null;
+  throw new Unreadable();
 }
 // Uploads a file into a folder (by the rule above). Files over 4 MB go up in pieces. The name it was saved under is returned.
 export async function uploadFile(folderId, filename, bytes, mime = 'application/octet-stream', opts = {}) {

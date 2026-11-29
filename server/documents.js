@@ -49,8 +49,8 @@ export async function saveFile(bytes, filename, { reuse = false, sameLead = null
   if (!t) throw bad('That file type is not allowed. Use PDF, PNG, JPG, DOCX, XLSX, CSV or TXT.');
   if (!bytes.length) throw bad('The file is empty.');
   if (!t[1](bytes)) throw bad('The file contents do not match its type.');
-  const sha = sha256(bytes), dup = await findDuplicate(sha);
-  if (dup) { if (reuse && dup.kind === 'document') return { duplicate: dup, sha256: sha, mime: t[0], size: bytes.length }; if (!(sameLead && dup.kind === 'lead' && dup.opportunity_id === sameLead)) throw new DuplicateFile(dup); }   // sameLead: the same file again on this lead (a bundled job's other GC)
+  const sha = sha256(bytes), onLead = sameLead ? (await q('SELECT 1 FROM opportunity_files WHERE sha256=$1 AND opportunity_id=$2 LIMIT 1', [sha, sameLead])).length > 0 : false, dup = onLead ? null : await findDuplicate(sha);
+  if (dup) { if (reuse && dup.kind === 'document') return { duplicate: dup, sha256: sha, mime: t[0], size: bytes.length }; throw new DuplicateFile(dup); }   // sameLead: the same file already on this lead may be saved again (a bundled job's other GC)
   await fs.promises.mkdir(UPLOAD_DIR, { recursive: true });
   const key = crypto.randomBytes(16).toString('hex') + ext;
   await fs.promises.writeFile(path.join(UPLOAD_DIR, key), bytes, { mode: 0o600 });

@@ -149,7 +149,7 @@ export async function contentSha(itemId) {
     if (r?.status === 401 && attempt === 0) { tok = { value: null, exp: 0 }; continue; }
     if (r?.status === 404) return null;
     if (!r || r.status === 429 || r.status >= 500) { if (attempt < 3) { await new Promise((ok) => setTimeout(ok, Math.min(5000, Number(r?.headers?.get?.('retry-after') || 1) * 1000))); continue; } throw new Unreadable(); }
-    if (!r.ok) throw new Unreadable();
+    if (!r.ok) throw new HttpError(502, `SharePoint refuses to hand over a file of the same name (${r.status}), so it cannot be compared. Rename or remove that file in the folder.`);
     const h = crypto.createHash('sha256');
     try { if (r.body && typeof r.body.getReader === 'function') { const rd = r.body.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; h.update(value); } } else h.update(Buffer.from(await r.arrayBuffer())); } catch { throw new Unreadable(); }
     return h.digest('hex');

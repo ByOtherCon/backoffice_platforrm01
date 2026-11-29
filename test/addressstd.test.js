@@ -106,7 +106,7 @@ test('an address missing its state (or not found) is looked up and offered with 
   try {
     const r = (await call('POST', '/api/address/verify', { street: '100 Main St Suite 210', city: 'Tampa', state: '', zip: '', kind: 'gc' }, asst)).body;
     assert.deepEqual(r.suggestions.map((x) => x.address.street).sort(), ['100 E Main St Suite 210', '100 W Main St Suite 210']); assert.ok(r.suggestions.every((x) => x.confidence < 0.85));
-    const one = await addr.suggestAddresses({ street: '100 E Main St Suite 210', city: 'Tampa' }); assert.equal(one[0].address.street, '100 E Main St Suite 210'); assert.ok(one[0].confidence >= 0.85); assert.ok(one[1].confidence < 0.85);   // typed exactly: that one stays sure
+    const one = await addr.suggestAddresses({ street: '100 E Main St Suite 210', city: 'Tampa' }); assert.equal(one[0].address.street, '100 E Main St Suite 210'); assert.ok(one[0].confidence >= 0.85); assert.ok(one[1].confidence < 0.85); assert.equal(one[1].address.street, '100 W Main St Suite 210');   // a direction typed after the number is not a house letter   // typed exactly: that one stays sure
   } finally { addr.setAddressFetch(census); }
   assert.equal(addr.matchConfidence({ street: '12-A Oak St Suite 4', city: 'Tampa' }, { street: '12 Oak St', city: 'Tampa', zip: '33602' }), 1);
   assert.ok(addr.matchConfidence({ street: '100 E Main St', city: 'Tampa' }, { street: '100 W Main St', city: 'Tampa', zip: '33602' }) < 0.85);   // the other side of town

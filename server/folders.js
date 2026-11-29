@@ -376,10 +376,14 @@ export async function proposalView(oppId) {
   const others = await otherGcs(oppId, o), iso = (d) => (d ? new Date(d).toISOString() : null), wordOrPdf = (n) => /\.(pdf|docx?)$/i.test(n) && !n.startsWith('~$');
   // one GC's proposals: what the app holds for it and what is in its folder, the same file counted once (it opens from the library)
   const merge = (mine, found) => {
-    const by = new Map();
-    for (const f of mine) by.set((cleanFileName(f.name) || f.name).toLowerCase(), { name: f.name, at: iso(f.created_at), href: f.local ? `/api/opportunity-files/${f.id}` : f.sp_url, where: 'App', fileId: f.id, itemId: f.sp_item_id ?? null, used: !!f.submission_id });
-    for (const s of found) { const k = s.name.toLowerCase(), cur = by.get(k); by.set(k, { name: s.name, at: iso(s.modified) ?? cur?.at ?? null, href: s.webUrl || cur?.href, where: cur ? 'App and SharePoint' : 'SharePoint', fileId: cur?.fileId ?? null, itemId: s.id ?? cur?.itemId ?? null, used: !!cur?.used }); }
-    const all = [...by.values()].filter((x) => x.href).sort((x, y) => String(y.at || '').localeCompare(String(x.at || '')));
+    const own = new Map(mine.filter((f) => f.sp_item_id).map((f) => [f.sp_item_id, f])), paired = new Set(), entries = [];
+    for (const s of found) {
+      const f = own.get(s.id) ?? mine.find((x) => !x.sp_item_id && !paired.has(x.id) && (cleanFileName(x.name) || x.name).toLowerCase() === s.name.toLowerCase());
+      if (f) paired.add(f.id);
+      entries.push({ name: s.name, at: iso(s.modified) ?? (f ? iso(f.created_at) : null), href: s.webUrl || f?.sp_url, where: f ? 'App and SharePoint' : 'SharePoint', fileId: f?.id ?? null, itemId: f && f.sp_item_id !== s.id ? null : s.id ?? null, used: !!f?.submission_id });
+    }
+    for (const f of mine) if (!paired.has(f.id)) entries.push({ name: f.name, at: iso(f.created_at), href: f.local ? `/api/opportunity-files/${f.id}` : f.sp_url, where: 'App', fileId: f.id, itemId: f.sp_item_id ?? null, used: !!f.submission_id });
+    const all = entries.filter((x) => x.href).sort((x, y) => String(y.at || '').localeCompare(String(x.at || '')));
     const latestPdf = all.find((x) => /\.pdf$/i.test(x.name)) ?? null, latestWord = all.find((x) => /\.docx?$/i.test(x.name)) ?? null;
     return { latestPdf, latestWord, total: all.length, earlier: all.filter((x) => x !== latestPdf && x !== latestWord) };
   };

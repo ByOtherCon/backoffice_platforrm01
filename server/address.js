@@ -60,7 +60,7 @@ export async function suggestAddresses(b, { florida = false } = {}) {
     // two or more close matches (East and West Main St): only the very street typed stays sure; without it, each is only a possible one
     const typedWords = words(forGeocoder(a.street)).join(' '), exact = found.find((y) => words(y.x.street).join(' ') === typedWords);
     if (found.filter((y) => y.confidence >= 0.85).length > 1) for (const y of found) if (y !== exact) y.confidence = Math.min(y.confidence, 0.84);
-    const units = unitsOf(a.street), house = (forGeocoder(a.street).match(/^\s*(\d+)([-\s]?[A-Za-z])?(?=\s)/) || []);
+    const units = unitsOf(a.street), house = (forGeocoder(a.street).match(/^\s*(\d+)(-?[A-Za-z])(?=\s)/) || []);
     return found.map(({ x, confidence }) => {
       // the person's own wording is kept only when it is the very same street; otherwise the street Census found, with the typed house
       // letter (12-A) and suite / floor carried onto it

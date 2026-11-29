@@ -2,6 +2,7 @@
 //   <root>/<year>/<GC name>/<P#_Project_City>/{01. DL, 02. Proposal, 03. Change Orders, 04. Documents, 05. Material & Equipment Specs, 06. Billing}
 // This is the layout the team already uses. Everything here is best-effort for the caller: a SharePoint problem is reported, never allowed to lose a local save.
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import { HttpError } from './http.js';
 import { cleanName, cleanFileName, FOLDERS } from '../src/lib/estimating.ts';
 
@@ -124,17 +125,32 @@ export async function fileNamed(folderId, filename) {
 // as it is ({ existed: true }); a different file of that name gets its own name, "name (2).pdf", picked here. `skip` lists item ids that
 // are already another record's file and so are never "the same file".
 const withNumber = (name, n) => { const dot = name.lastIndexOf('.'); return dot > 0 ? `${name.slice(0, dot)} (${n})${name.slice(dot)}` : `${name} (${n})`; };
-export async function placeFor(folderId, filename, size, { skip = [], bytes = null } = {}) {
+export async function placeFor(folderId, filename, size, { skip = [], bytes = null, filePath = null } = {}) {
   const name = cleanFileName(filename) || 'file';
+  // "the same file" means the same bytes: same size, then the SHA-256 of the file here against the one in the library (read through once)
+  let mine = null; const local = async () => (mine ??= bytes ? crypto.createHash('sha256').update(bytes).digest('hex') : filePath ? await fileSha(filePath) : null);
   const same = async (there) => { if (Number(there.size) !== Number(size) || skip.includes(there.id)) return false;
-    if (!bytes || bytes.length > 25 * 1024 * 1024) return true;   // a big plan set: the same name and size is taken as the same file
-    try { return Buffer.compare((await downloadFile(there.id)).bytes, bytes) === 0; } catch { return false; } };
+    const a = await local(); if (!a) return false; return (await contentSha(there.id)) === a; };
   for (let n = 1; n <= 50; n++) {
     const want = n === 1 ? name : withNumber(name, n), there = await fileNamed(folderId, want);
     if (!there) return { name: want };
     if (await same(there)) return { existing: { ...there, existed: true } };
   }
   throw new HttpError(409, `There are already 50 files named like ${name} in that folder.`);
+}
+const fileSha = (p) => new Promise((ok) => { const h = crypto.createHash('sha256'); fs.createReadStream(p).on('data', (c) => h.update(c)).on('error', () => ok(null)).on('end', () => ok(h.digest('hex'))); });
+// The SHA-256 of a file in the library, read through without keeping it in memory; null when it cannot be read.
+async function contentSha(itemId) {
+  const d = await driveId();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = await gfetch(`https://graph.microsoft.com/v1.0/drives/${d}/items/${encodeURIComponent(itemId)}/content`, { headers: { authorization: 'Bearer ' + (await token()) }, redirect: 'follow' }).catch(() => null);
+    if (r?.status === 401 && attempt === 0) { tok = { value: null, exp: 0 }; continue; }
+    if (!r?.ok) return null;
+    const h = crypto.createHash('sha256');
+    try { if (r.body && typeof r.body.getReader === 'function') { const rd = r.body.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; h.update(value); } } else h.update(Buffer.from(await r.arrayBuffer())); } catch { return null; }
+    return h.digest('hex');
+  }
+  return null;
 }
 // Uploads a file into a folder (by the rule above). Files over 4 MB go up in pieces. The name it was saved under is returned.
 export async function uploadFile(folderId, filename, bytes, mime = 'application/octet-stream', opts = {}) {
@@ -161,7 +177,7 @@ export async function uploadFromPath(folderId, filename, filePath, size, mime = 
   if (size <= 4 * 1024 * 1024) return uploadFile(folderId, filename, await fs.promises.readFile(filePath), mime, opts);
   const d = await driveId();
   for (let attempt = 0; attempt < 3; attempt++) {
-    const spot = await placeFor(folderId, filename, size, opts); if (spot.existing) return spot.existing;
+    const spot = await placeFor(folderId, filename, size, { ...opts, filePath }); if (spot.existing) return spot.existing;
     try { return await putPath(d, folderId, spot.name, filePath, size); } catch (e) { if (e.graph !== 409) throw e; }
   }
   throw new HttpError(409, `${filename} could not be saved: its name kept being taken.`);

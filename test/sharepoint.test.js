@@ -565,3 +565,22 @@ test('a revised plan set whose copy did not reach SharePoint is never tied to th
   const del = await call('POST', `/api/opportunities/${id}/proposals/remove`, { fileId: x2.id }, est); assert.equal(del.status, 200, JSON.stringify(del.body)); assert.equal(del.body.library, false);
   assert.ok(nodes.get(a.id)); assert.equal((await q('SELECT count(*)::int AS n FROM opportunity_files WHERE id=$1', [x1.id]))[0].n, 1);
 });
+
+test('a big plan set of the same name and size but different content is its own file; removing a record never deletes a hand-saved file that only shares its name', async () => {
+  const fs = await import('node:fs'), path = await import('node:path'), { UPLOAD_DIR } = await import('../server/documents.js');
+  const id = await mk({ name: 'Big Same', gc: 'Big GC', addr: await addrOk('13 Big St', 'Orlando', '32801') });
+  await syncNow(id, true); const dl = find('ByOther', YEAR, 'Big GC', 'Big Same_Orlando', '01. DL');
+  const size = 5 * 1024 * 1024, A = Buffer.alloc(size, 1), B = Buffer.alloc(size, 2);
+  add(dl.id, 'Bid Set.zip', false, { size, bytes: A });
+  await fs.promises.writeFile(path.join(UPLOAD_DIR, 'big-b.zip'), B); await fs.promises.writeFile(path.join(UPLOAD_DIR, 'big-a.zip'), A);
+  const other = await folders.pushOpportunityFilePath(id, { kind: 'Plans', filename: 'Bid Set.zip', filePath: path.join(UPLOAD_DIR, 'big-b.zip'), size, mime: 'application/zip' });
+  assert.equal(other.name, 'Bid Set (2).zip');   // same name and size, different bytes
+  const same = await folders.pushOpportunityFilePath(id, { kind: 'Plans', filename: 'Bid Set.zip', filePath: path.join(UPLOAD_DIR, 'big-a.zip'), size, mime: 'application/zip' });
+  assert.equal(same.existed, true); assert.equal(same.name, 'Bid Set.zip');   // the very same file is used as it is
+  // a record whose copy never reached the library, and a different file of that name saved by hand: removing the record leaves the file
+  const pd = find('ByOther', YEAR, 'Big GC', 'Big Same_Orlando', '02. Proposal'), hand = add(pd.id, 'Proposal.pdf', false, { size: 9 });
+  await fs.promises.writeFile(path.join(UPLOAD_DIR, 'rec-p.pdf'), '%PDF-1.4 mine');
+  const [rec] = await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,storage_key,mime,size) VALUES ($1,'Proposal','Proposal.pdf','rec-p.pdf','application/pdf',13) RETURNING id`, [id]);
+  const del = await call('POST', `/api/opportunities/${id}/proposals/remove`, { fileId: rec.id, itemId: hand.id }, est); assert.equal(del.status, 200, JSON.stringify(del.body));
+  assert.equal(del.body.library, false); assert.ok(nodes.get(hand.id));
+});

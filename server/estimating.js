@@ -469,14 +469,15 @@ export async function removeProposal(user, id, b) {
   const [f] = fileId ? await q(`SELECT ${cols} FROM opportunity_files WHERE id=$1 AND opportunity_id=$2 AND kind='Proposal'`, [fileId, id]) : await q(`SELECT ${cols} FROM opportunity_files WHERE sp_item_id=$1 AND opportunity_id=$2 AND kind='Proposal'`, [itemId, id]);
   if (fileId && !f) throw new HttpError(404, 'File not found.');
   // the record's own SharePoint file is the one removed (never another item sent from the page); a SharePoint error stops here: nothing is half removed
-  const lib = await folders.removeLibraryProposal(id, { itemId: f?.sp_item_id ?? itemId ?? null, name: f?.sp_item_id ? null : f?.name ?? null, rowId: f?.id ?? null });
+  // a record whose copy never reached the library has nothing there to remove (a file of the same name saved by hand is someone else's)
+  const lib = await folders.removeLibraryProposal(id, f ? { itemId: f.sp_item_id ?? null, rowId: f.id } : { itemId });
   const gone = !!lib && !lib.shared;
   if (!f && !lib) throw new HttpError(404, 'That file is not in the proposal folder of this lead.');
   const name = f?.name ?? lib.name;
   await tx(async (t) => {
     if (f?.submission_id) await t('UPDATE opportunity_files SET sp_removed_at=now(), sp_url=NULL, sp_item_id=NULL WHERE id=$1', [f.id]);
     else if (f) await t('DELETE FROM opportunity_files WHERE id=$1', [f.id]);
-    await sys(t, id, user, `Proposal file "${name}" removed by ${who(user)}${lib ? ' (also from the SharePoint folder; it is in the SharePoint recycle bin)' : lib?.shared ? ' (the SharePoint file stays: another record on this lead still uses it)' : ''}.${f?.submission_id ? ' It was submitted, so it stays on that submission\'s record.' : ''}`);
+    await sys(t, id, user, `Proposal file "${name}" removed by ${who(user)}${gone ? ' (also from the SharePoint folder; it is in the SharePoint recycle bin)' : lib?.shared ? ' (the SharePoint file stays: another record on this lead still uses it)' : ''}.${f?.submission_id ? ' It was submitted, so it stays on that submission\'s record.' : ''}`);
   });
   if (f && !f.submission_id && f.storage_key) { const fs = await import('node:fs'); await fs.promises.rm(path.join(UPLOAD_DIR, path.basename(f.storage_key)), { force: true }); }
   return { ok: true, name, library: gone, kept: !!f?.submission_id };

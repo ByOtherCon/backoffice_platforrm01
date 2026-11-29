@@ -30,9 +30,11 @@ export function likeness(x, y) {   // 0..1, Dice similarity of letter pairs
 }
 // How closely a found address matches what was typed: the street number must be the same; the street name and city count for the rest.
 export function matchConfidence(typed, found) {
-  const t = words(typed.street), f = words(found.street), num = (w) => w.find((x) => /^\d/.test(x)) || '';
+  // the suite / unit is not part of the street; a house number is compared by its digits ("12-A" is 12)
+  const t = words(forGeocoder(typed.street)), f = words(forGeocoder(found.street)), num = (w) => (w.find((x) => /^\d/.test(x)) || '').match(/^\d+/)?.[0] || '';
+  const rest = (w) => { const n = num(w); let gone = false; return w.filter((x) => { if (!gone && n && /^\d/.test(x) && x.match(/^\d+/)[0] === n) { gone = true; return false; } return true; }).join(' '); };
   if (num(t) && num(t) !== num(f)) return Math.round(0.3 * likeness(t.join(' '), f.join(' ')) * 100) / 100;
-  const street = likeness(t.filter((x) => x !== num(t)).join(' '), f.filter((x) => x !== num(f)).join(' '));
+  const street = likeness(rest(t), rest(f));
   const city = typed.city ? likeness(typed.city.toLowerCase(), String(found.city || '').toLowerCase()) : 1;
   const zip = typed.zip && found.zip ? (typed.zip.slice(0, 5) === found.zip.slice(0, 5) ? 1 : 0.5) : 1;
   return Math.round((0.3 + 0.45 * street + 0.25 * city) * zip * 100) / 100;
@@ -44,18 +46,23 @@ export async function suggestAddresses(b, { florida = false } = {}) {
   try {
     const r = await afetch('https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?' + new URLSearchParams({ address: line, benchmark: 'Public_AR_Current', format: 'json' }), { signal: AbortSignal.timeout(8000) });
     if (!r.ok) return [];
-    const out = [];
+    const found = [];
     for (const m of ((await r.json())?.result?.addressMatches || []).slice(0, 4)) {
       const c = m.addressComponents || {}, matchedStreet = String(m.matchedAddress || '').split(',')[0];
-      const found = cleanAddr({ street: titleCase(matchedStreet), city: titleCase(c.city), state: String(c.state || '').toUpperCase(), zip: String(c.zip || '') });
-      if (checkAddr(found, { florida }).length) continue;
-      const confidence = matchConfidence(a, found);
-      // the street keeps the person's own wording (and suite number) when it is the same street; otherwise the one found is shown
-      const use = cleanAddr({ ...found, street: confidence >= 0.85 ? a.street : found.street });
-      if (out.some((x) => sameAddr(x.address, use))) continue;
-      out.push({ address: use, line: addrLine(use), confidence, token: tokenFor(use, 'census') });
+      const x = cleanAddr({ street: titleCase(matchedStreet), city: titleCase(c.city), state: String(c.state || '').toUpperCase(), zip: String(c.zip || '') });
+      if (!x.street || checkAddr(x, { florida }).length || found.some((y) => sameAddr(y.x, x))) continue;
+      found.push({ x, confidence: matchConfidence(a, x) });
     }
-    return out.sort((x, y) => y.confidence - x.confidence);
+    // two or more close matches (East and West Main St): only the very street typed stays sure; without it, each is only a possible one
+    const typedWords = words(forGeocoder(a.street)).join(' '), exact = found.find((y) => words(y.x.street).join(' ') === typedWords);
+    if (found.filter((y) => y.confidence >= 0.85).length > 1) for (const y of found) if (y !== exact) y.confidence = Math.min(y.confidence, 0.84);
+    const unit = (a.street.match(/\b(suite|ste|unit|apt|apartment|bldg|building|space|spc|room|rm|floor)\b\.?\s*#?\s*[\w-]+|#\s*[\w-]+/i) || [''])[0];
+    return found.map(({ x, confidence }) => {
+      // the person's own wording is kept only when it is the very same street; otherwise the street Census found (plus the typed suite)
+      const same = words(forGeocoder(a.street)).join(' ') === words(x.street).join(' ');
+      const use = cleanAddr({ ...x, street: same ? a.street : unit && !x.street.toLowerCase().includes(unit.toLowerCase()) ? `${x.street} ${unit}` : x.street });
+      return { address: use, line: addrLine(use), confidence, token: tokenFor(use, 'census') };
+    }).sort((x, y) => y.confidence - x.confidence);
   } catch { return []; }
 }
 

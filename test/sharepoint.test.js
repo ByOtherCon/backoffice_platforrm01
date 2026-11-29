@@ -17,7 +17,7 @@ const today = todayEastern(), YEAR = today.slice(0, 4);
 let nodes, seq, graphDown, uploads;
 const reset = () => { nodes = new Map([['root', { id: 'root', name: '', parent: null, folder: true }]]); seq = 0; graphDown = false; uploads = {}; };
 const pathOf = (n) => (n.parent ? [...pathOf(nodes.get(n.parent)), n.name] : []);
-const item = (n) => ({ id: n.id, name: n.name, webUrl: 'https://byother.sharepoint.com/sites/ByOther/Shared Documents/' + pathOf(n).map(encodeURIComponent).join('/'), size: n.size ?? 0, lastModifiedDateTime: n.mtime, ...(n.folder ? { folder: {} } : { file: {} }) });
+const item = (n) => ({ id: n.id, name: n.name, webUrl: 'https://byother.sharepoint.com/sites/ByOther/Shared Documents/' + pathOf(n).map(encodeURIComponent).join('/'), size: n.size ?? 0, lastModifiedDateTime: n.mtime, ...(n.folder ? { folder: {} } : { file: { hashes: { quickXorHash: n.hash ?? 'q' + (n.size ?? 0) } } }) });
 const kids = (id) => [...nodes.values()].filter((n) => n.parent === id);
 const T0 = Date.now();
 const add = (parent, name, folder = true, extra = {}) => { const n = { id: 'i' + ++seq, name, parent, folder, mtime: new Date(T0 + seq * 1000).toISOString(), ...extra }; nodes.set(n.id, n); return n; };   // each new item is a second newer than the last
@@ -494,22 +494,50 @@ test('a subcontractor\'s W-9 and insurance are filed in ByOther / Subcontractors
   assert.deepEqual(await sv.fileComplianceDocs(), { filed: 0, removed: 0 });   // run again: nothing to do
 });
 
-test('no "name 1.pdf": the same file again is not saved twice, a changed one replaces it as its newest version, and copies made before are removed', async () => {
+test('no "name 1.pdf": the same file again is used as it is, a different file of the same name gets "name (2)", and copies made before are removed', async () => {
   const id = await mk({ name: 'No Copies', gc: 'Copy GC', addr: await addrOk('7 Copy St', 'Orlando', '32801') });
   const f = await syncNow(id, true); assert.equal(f.linked, true);
   const dir = find('ByOther', YEAR, 'Copy GC', 'No Copies_Orlando', '02. Proposal'); assert.ok(dir);
   const pdfA = Buffer.from('%PDF-1.4 the proposal'), pdfB = Buffer.from('%PDF-1.4 the proposal, changed');
   const a = await SP.uploadFile(dir.id, 'byOther Proposal-No Copies.pdf', pdfA, 'application/pdf');
   const again = await SP.uploadFile(dir.id, 'byOther Proposal-No Copies.pdf', pdfA, 'application/pdf'); assert.equal(again.existed, true); assert.equal(again.id, a.id);
-  const changed = await SP.uploadFile(dir.id, 'BYOTHER Proposal-No Copies.pdf', pdfB, 'application/pdf'); assert.equal(changed.id, a.id);   // names are not case sensitive
-  assert.deepEqual(kids(dir.id).map((n) => n.name), ['byOther Proposal-No Copies.pdf']); assert.equal(nodes.get(a.id).size, pdfB.length); assert.equal(nodes.get(a.id).versions, 2);
-  // the backup copy made by the sync never writes over the library's file
-  assert.equal((await SP.uploadFile(dir.id, 'byOther Proposal-No Copies.pdf', pdfA, 'application/pdf', { ifExists: 'keep' })).existed, true); assert.equal(nodes.get(a.id).size, pdfB.length);
-  // a copy SharePoint made before ("name 1.pdf", same size) is removed by the next sync, and what pointed at it points at the original
-  const copy = add(dir.id, 'byOther Proposal-No Copies 1.pdf', false, { size: pdfB.length }), other = add(dir.id, 'Unit 1.pdf', false, { size: 5 });
-  const [{ id: fid }] = await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,mime,size,sp_item_id,sp_url) VALUES ($1,'Proposal','byOther Proposal-No Copies 1.pdf','application/pdf',$2,$3,$4) RETURNING id`, [id, pdfB.length, copy.id, item(copy).webUrl]);
+  const other = await SP.uploadFile(dir.id, 'BYOTHER Proposal-No Copies.pdf', pdfB, 'application/pdf');   // names are not case sensitive; nothing is written over
+  assert.equal(other.name, 'BYOTHER Proposal-No Copies (2).pdf'); assert.notEqual(other.id, a.id); assert.equal(nodes.get(a.id).size, pdfA.length);
+  // a file that is already another record's is never "the same file"
+  const mine = await SP.uploadFile(dir.id, 'byOther Proposal-No Copies.pdf', pdfA, 'application/pdf', { skip: [a.id] }); assert.equal(mine.name, 'byOther Proposal-No Copies (3).pdf');
+  assert.deepEqual(kids(dir.id).map((n) => n.name).sort(), ['BYOTHER Proposal-No Copies (2).pdf', 'byOther Proposal-No Copies (3).pdf', 'byOther Proposal-No Copies.pdf']);
+  for (const x of [other, mine]) drop(x.id);
+  // a copy SharePoint made before ("name 1.pdf", same size and content) is removed by the next sync; the lead's record of it points at the original
+  const copy = add(dir.id, 'byOther Proposal-No Copies 1.pdf', false, { size: pdfA.length }), unit = add(dir.id, 'Unit 1.pdf', false, { size: 5 });
+  const look = add(dir.id, 'byOther Proposal-No Copies 2.pdf', false, { size: pdfA.length, hash: 'different' });   // same size, different content: kept
+  const [{ id: fid }] = await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,mime,size,sp_item_id,sp_url) VALUES ($1,'Proposal','byOther Proposal-No Copies 1.pdf','application/pdf',$2,$3,$4) RETURNING id`, [id, pdfA.length, copy.id, item(copy).webUrl]);
   const s = await syncNow(id, true); assert.equal(s.sync.copies, 1, JSON.stringify(s.sync));
-  assert.deepEqual(kids(dir.id).map((n) => n.name).sort(), ['Unit 1.pdf', 'byOther Proposal-No Copies.pdf']); assert.ok(nodes.get(other.id));   // "Unit 1.pdf" has no "Unit.pdf": left alone
-  assert.equal((await q('SELECT sp_item_id FROM opportunity_files WHERE id=$1', [fid]))[0].sp_item_id, a.id);
+  assert.deepEqual(kids(dir.id).map((n) => n.name).sort(), ['Unit 1.pdf', 'byOther Proposal-No Copies 2.pdf', 'byOther Proposal-No Copies.pdf']); assert.ok(nodes.get(unit.id)); assert.ok(nodes.get(look.id));
+  assert.deepEqual(await q('SELECT name, sp_item_id FROM opportunity_files WHERE id=$1', [fid]), [{ name: 'byOther Proposal-No Copies.pdf', sp_item_id: a.id }]);
   assert.ok((await q('SELECT body FROM opportunity_notes WHERE opportunity_id=$1', [id])).some((n) => /^Duplicate copies removed from the SharePoint folder/.test(n.body)));
+  // when the original already belongs to another record, the copy's record is no longer listed (and removing that record never deletes the original)
+  const copy2 = add(dir.id, 'byOther Proposal-No Copies 1.pdf', false, { size: pdfA.length });
+  const [{ id: f2 }] = await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,mime,size,sp_item_id,sp_url) VALUES ($1,'Proposal','dup.pdf','application/pdf',$2,$3,$4) RETURNING id`, [id, pdfA.length, copy2.id, item(copy2).webUrl]);
+  assert.equal((await syncNow(id, true)).sync.copies, 1); assert.ok(!nodes.get(copy2.id));
+  const r2 = (await q('SELECT sp_item_id, sp_removed_at FROM opportunity_files WHERE id=$1', [f2]))[0]; assert.equal(r2.sp_item_id, null); assert.ok(r2.sp_removed_at);
+});
+
+test('two different plan sets with the same name (an original and a revised one) each keep their own file; nothing is written over or lost', async () => {
+  const fs = await import('node:fs'), path = await import('node:path'), { UPLOAD_DIR } = await import('../server/documents.js');
+  const id = await mk({ name: 'Two Sets', gc: 'Set GC', addr: await addrOk('9 Set St', 'Orlando', '32801') });
+  await fs.promises.mkdir(UPLOAD_DIR, { recursive: true });
+  const put = async (key, text) => { await fs.promises.writeFile(path.join(UPLOAD_DIR, key), Buffer.from(text)); return Buffer.byteLength(text); };
+  // both were uploaded before SharePoint was connected: waiting for the sync to back them up
+  const s1 = await put('two-a.pdf', '%PDF-1.4 original set'), s2 = await put('two-b.pdf', '%PDF-1.4 revised set, more sheets');
+  const [r1] = await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,storage_key,mime,size,created_at) VALUES ($1,'Plans','Bid Set.pdf','two-a.pdf','application/pdf',$2,now()-interval '1 hour') RETURNING id`, [id, s1]);
+  const [r2] = await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,storage_key,mime,size,meta) VALUES ($1,'Plans','Bid Set.pdf','two-b.pdf','application/pdf',$2,'{"revision":true}') RETURNING id`, [id, s2]);
+  await syncNow(id, true);
+  const dl = find('ByOther', YEAR, 'Set GC', 'Two Sets_Orlando', '01. DL'); assert.deepEqual(kids(dl.id).map((n) => [n.name, n.size]).sort(), [['Bid Set (2).pdf', s2], ['Bid Set.pdf', s1]]);
+  const rows = await q('SELECT id, name, sp_item_id FROM opportunity_files WHERE id = ANY($1::uuid[]) ORDER BY created_at', [[r1.id, r2.id]]);
+  assert.deepEqual(rows.map((r) => r.name), ['Bid Set.pdf', 'Bid Set (2).pdf']); assert.notEqual(rows[0].sp_item_id, rows[1].sp_item_id);
+  // the same plans pushed again after an upload are recognised, a different file of that name gets its own name
+  const again = await folders.pushOpportunityFilePath(id, { kind: 'Plans', filename: 'Bid Set.pdf', filePath: path.join(UPLOAD_DIR, 'two-x.pdf'), size: await put('two-x.pdf', '%PDF-1.4 original set'), mime: 'application/pdf' });
+  assert.equal(again.existed, true); assert.equal(again.name, 'Bid Set.pdf');
+  const third = await folders.pushOpportunityFilePath(id, { kind: 'Plans', filename: 'Bid Set.pdf', filePath: path.join(UPLOAD_DIR, 'two-y.pdf'), size: await put('two-y.pdf', '%PDF-1.4 a third set'), mime: 'application/pdf' });
+  assert.equal(third.name, 'Bid Set (3).pdf'); assert.equal(kids(dl.id).length, 3);
 });

@@ -120,35 +120,57 @@ export async function fileNamed(folderId, filename) {
   const r = await graph('GET', `/drives/${d}/items/${encodeURIComponent(folderId)}:/${encodeURIComponent(name)}?$select=id,name,webUrl,size,folder`);
   return r && r.id && !r.folder ? { id: r.id, name: r.name, webUrl: r.webUrl, size: r.size ?? null } : null;
 }
-// Uploads a file into a folder. Files over 4 MB go up in pieces. SharePoint is never left to save a second copy as "name 1.pdf": when a
-// file of that name is already there, the same file (same size) is used as it is; a different one is saved over it as its newest
-// version (SharePoint keeps the earlier one in the file's Version History). ifExists: 'keep' uses the one there whatever its size.
-export async function uploadFile(folderId, filename, bytes, mime = 'application/octet-stream', { ifExists = 'replace' } = {}) {
-  const d = await driveId(), name = cleanFileName(filename) || 'file', base = `/drives/${d}/items/${folderId}:/${encodeURIComponent(name)}:`;
-  const there = await fileNamed(folderId, name);
-  if (there && (ifExists === 'keep' || Number(there.size) === bytes.length)) return { ...there, existed: true };
-  const how = there ? 'replace' : 'fail';
-  if (bytes.length <= 4 * 1024 * 1024) { const r = await graph('PUT', base + `/content?@microsoft.graph.conflictBehavior=${how}`, { body: bytes, raw: true, headers: { 'content-type': mime } }).catch(async (e) => { if (e.graph === 409) { const x = await fileNamed(folderId, name); if (x) return { ...x, existed: true }; } throw e; }); return { id: r.id, name: r.name, webUrl: r.webUrl, ...(r.existed ? { existed: true } : {}) }; }
-  const sess = await graph('POST', base + '/createUploadSession', { body: { item: { '@microsoft.graph.conflictBehavior': how } } }); const chunk = 10 * 327680; let last = null;
+// Where a file goes in a folder. SharePoint is never left to save "name 1.pdf": the same file (same name and size) already there is used
+// as it is ({ existed: true }); a different file of that name gets its own name, "name (2).pdf", picked here. `skip` lists item ids that
+// are already another record's file and so are never "the same file".
+const withNumber = (name, n) => { const dot = name.lastIndexOf('.'); return dot > 0 ? `${name.slice(0, dot)} (${n})${name.slice(dot)}` : `${name} (${n})`; };
+export async function placeFor(folderId, filename, size, { skip = [] } = {}) {
+  const name = cleanFileName(filename) || 'file';
+  for (let n = 1; n <= 50; n++) {
+    const want = n === 1 ? name : withNumber(name, n), there = await fileNamed(folderId, want);
+    if (!there) return { name: want };
+    if (Number(there.size) === Number(size) && !skip.includes(there.id)) return { existing: { ...there, existed: true } };
+  }
+  throw new HttpError(409, `There are already 50 files named like ${name} in that folder.`);
+}
+// Uploads a file into a folder (by the rule above). Files over 4 MB go up in pieces. The name it was saved under is returned.
+export async function uploadFile(folderId, filename, bytes, mime = 'application/octet-stream', opts = {}) {
+  const d = await driveId();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const spot = await placeFor(folderId, filename, bytes.length, opts); if (spot.existing) return spot.existing;
+    try { return await putBytes(d, folderId, spot.name, bytes, mime); } catch (e) { if (e.graph !== 409) throw e; }   // taken a moment ago: look again
+  }
+  throw new HttpError(409, `${filename} could not be saved: its name kept being taken.`);
+}
+async function putBytes(d, folderId, name, bytes, mime) {
+  const base = `/drives/${d}/items/${folderId}:/${encodeURIComponent(name)}:`;
+  if (bytes.length <= 4 * 1024 * 1024) { const r = await graph('PUT', base + '/content?@microsoft.graph.conflictBehavior=fail', { body: bytes, raw: true, headers: { 'content-type': mime } }); return { id: r.id, name: r.name, webUrl: r.webUrl }; }
+  const sess = await graph('POST', base + '/createUploadSession', { body: { item: { '@microsoft.graph.conflictBehavior': 'fail' } } }); const chunk = 10 * 327680; let last = null;
   for (let at = 0; at < bytes.length; at += chunk) {
     const part = bytes.subarray(at, Math.min(bytes.length, at + chunk));
     const r = await gfetch(sess.uploadUrl, { method: 'PUT', headers: { 'content-length': String(part.length), 'content-range': `bytes ${at}-${at + part.length - 1}/${bytes.length}` }, body: part });
-    if (!r.ok && r.status !== 202) throw new HttpError(502, `SharePoint stopped the upload (${r.status}).`); if (r.status !== 202) last = await r.json().catch(() => null);
+    if (!r.ok && r.status !== 202) { const e = new HttpError(502, `SharePoint stopped the upload (${r.status}).`); e.graph = r.status; throw e; } if (r.status !== 202) last = await r.json().catch(() => null);
   }
   return { id: last?.id, name: last?.name ?? name, webUrl: last?.webUrl };
 }
 // Same as uploadFile, but reads the file from disk in pieces, so a large plan set never has to sit in memory.
-export async function uploadFromPath(folderId, filename, filePath, size, mime = 'application/octet-stream', { ifExists = 'replace' } = {}) {
-  const d = await driveId(), name = cleanFileName(filename) || 'file', base = `/drives/${d}/items/${folderId}:/${encodeURIComponent(name)}:`;
-  if (size <= 4 * 1024 * 1024) return uploadFile(folderId, filename, await fs.promises.readFile(filePath), mime, { ifExists });
-  const there = await fileNamed(folderId, name);
-  if (there && (ifExists === 'keep' || Number(there.size) === Number(size))) return { ...there, existed: true };
-  const sess = await graph('POST', base + '/createUploadSession', { body: { item: { '@microsoft.graph.conflictBehavior': there ? 'replace' : 'fail' } } }), chunk = 10 * 327680, fh = await fs.promises.open(filePath, 'r'); let last = null;
+export async function uploadFromPath(folderId, filename, filePath, size, mime = 'application/octet-stream', opts = {}) {
+  if (size <= 4 * 1024 * 1024) return uploadFile(folderId, filename, await fs.promises.readFile(filePath), mime, opts);
+  const d = await driveId();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const spot = await placeFor(folderId, filename, size, opts); if (spot.existing) return spot.existing;
+    try { return await putPath(d, folderId, spot.name, filePath, size); } catch (e) { if (e.graph !== 409) throw e; }
+  }
+  throw new HttpError(409, `${filename} could not be saved: its name kept being taken.`);
+}
+async function putPath(d, folderId, name, filePath, size) {
+  const base = `/drives/${d}/items/${folderId}:/${encodeURIComponent(name)}:`;
+  const sess = await graph('POST', base + '/createUploadSession', { body: { item: { '@microsoft.graph.conflictBehavior': 'fail' } } }), chunk = 10 * 327680, fh = await fs.promises.open(filePath, 'r'); let last = null;
   try {
     for (let at = 0; at < size; at += chunk) {
       const len = Math.min(chunk, size - at), buf = Buffer.alloc(len); await fh.read(buf, 0, len, at);
       const r = await gfetch(sess.uploadUrl, { method: 'PUT', headers: { 'content-length': String(len), 'content-range': `bytes ${at}-${at + len - 1}/${size}` }, body: buf });
-      if (!r.ok && r.status !== 202) throw new HttpError(502, `SharePoint stopped the upload (${r.status}).`); if (r.status !== 202) last = await r.json().catch(() => null);
+      if (!r.ok && r.status !== 202) { const e = new HttpError(502, `SharePoint stopped the upload (${r.status}).`); e.graph = r.status; throw e; } if (r.status !== 202) last = await r.json().catch(() => null);
     }
   } finally { await fh.close(); }
   return { id: last?.id, name: last?.name ?? name, webUrl: last?.webUrl };
@@ -167,9 +189,10 @@ export async function findFiles(folderId, match, depth = 3) {
 export async function listFolder(itemId) { return (await children(itemId)).map((c) => ({ id: c.id, name: c.name, folder: !!c.folder, webUrl: c.webUrl, modified: c.lastModifiedDateTime ?? null, size: c.size ?? null })); }
 // What is in a folder reached by name below a known folder ("02. Proposal" inside a job folder), in one request. Empty when it is not there.
 export async function listPath(itemId, rel) {
-  const d = await driveId(); const out = []; let next = `/drives/${d}/items/${encodeURIComponent(itemId)}:/${String(rel).split('/').map(encodeURIComponent).join('/')}:/children?$top=200&$select=id,name,folder,webUrl,size,lastModifiedDateTime`;
+  const d = await driveId(); const out = []; let next = `/drives/${d}/items/${encodeURIComponent(itemId)}:/${String(rel).split('/').map(encodeURIComponent).join('/')}:/children?$top=200&$select=id,name,folder,file,webUrl,size,lastModifiedDateTime`;
   for (let i = 0; i < 10 && next; i++) { const r = await graph('GET', next, { absolute: next.startsWith('http') }); if (!r) break; out.push(...(r.value || [])); next = r['@odata.nextLink'] || null; }
-  return out.map((c) => ({ id: c.id, name: c.name, folder: !!c.folder, webUrl: c.webUrl, modified: c.lastModifiedDateTime ?? null, size: c.size ?? null }));
+  // hash: SharePoint's content fingerprint of a file (the same bytes give the same one)
+  return out.map((c) => ({ id: c.id, name: c.name, folder: !!c.folder, webUrl: c.webUrl, modified: c.lastModifiedDateTime ?? null, size: c.size ?? null, hash: c.file?.hashes?.quickXorHash ?? c.file?.hashes?.sha256Hash ?? c.file?.hashes?.sha1Hash ?? null }));
 }
 // The item a SharePoint web address points to, or null (Graph's /shares lookup).
 export async function itemFromUrl(url) {

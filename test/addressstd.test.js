@@ -90,7 +90,7 @@ test('an address missing its state (or not found) is looked up and offered with 
     // a GC address with no state: two found, the right street number first and confident, the other one a poor match
     let r = (await call('POST', '/api/address/verify', { street: '35995 Highway 27 North', city: 'Haines City', state: '', zip: '', kind: 'gc' }, asst)).body;
     assert.equal(r.verified, false); assert.match(r.errors[0], /state/); assert.equal(r.suggestions.length, 2);
-    assert.equal(r.suggestions[0].address.street, '35995 Highway 27 North'); assert.equal(r.suggestions[0].address.zip, '33844'); assert.equal(r.suggestions[0].address.state, 'FL'); assert.ok(r.suggestions[0].confidence >= 0.85, String(r.suggestions[0].confidence));
+    assert.equal(r.suggestions[0].address.street, '35995 Us Hwy 27');   // not the same street as typed: the one Census found assert.equal(r.suggestions[0].address.zip, '33844'); assert.equal(r.suggestions[0].address.state, 'FL'); assert.ok(r.suggestions[0].confidence >= 0.85, String(r.suggestions[0].confidence));
     assert.ok(r.suggestions[1].confidence < 0.5); assert.equal(r.suggestions[1].address.street, '35959 Us Hwy 27');
     // the one picked saves with its token, like any checked address
     const pick = r.suggestions[0], p = await call('POST', '/api/projects', { name: 'Taco Bell', gcId: gc.id, client: 'C', retainagePct: 10, trades: [{ tradeId: trade.id, amount: 1000 }], addr: { ...pick.address, token: pick.token } }, asst); assert.equal(p.status, 200, JSON.stringify(p.body));
@@ -101,6 +101,14 @@ test('an address missing its state (or not found) is looked up and offered with 
     r = (await call('POST', '/api/address/verify', { street: 'Main', city: 'Tampa', state: '', zip: '', kind: 'gc' }, asst)).body; assert.equal(r.suggestions, undefined);
   } finally { addr.setAddressFetch(census); }
   assert.ok(seen.some((p) => p.endsWith('/onelineaddress')));
+  // East and West Main: both offered as possible, with the street Census found; a typed suite is kept
+  addr.setAddressFetch(async () => ({ ok: true, json: async () => ({ result: { addressMatches: [{ matchedAddress: '100 E MAIN ST, TAMPA, FL, 33602', addressComponents: { city: 'TAMPA', state: 'FL', zip: '33602' } }, { matchedAddress: '100 W MAIN ST, TAMPA, FL, 33602', addressComponents: { city: 'TAMPA', state: 'FL', zip: '33602' } }] } }) }));
+  try {
+    const r = (await call('POST', '/api/address/verify', { street: '100 Main St Suite 210', city: 'Tampa', state: '', zip: '', kind: 'gc' }, asst)).body;
+    assert.deepEqual(r.suggestions.map((x) => x.address.street).sort(), ['100 E Main St Suite 210', '100 W Main St Suite 210']); assert.ok(r.suggestions.every((x) => x.confidence < 0.85));
+    const one = await addr.suggestAddresses({ street: '100 E Main St Suite 210', city: 'Tampa' }); assert.equal(one[0].address.street, '100 E Main St Suite 210'); assert.ok(one[0].confidence >= 0.85); assert.ok(one[1].confidence < 0.85);   // typed exactly: that one stays sure
+  } finally { addr.setAddressFetch(census); }
+  assert.equal(addr.matchConfidence({ street: '12-A Oak St Suite 4', city: 'Tampa' }, { street: '12 Oak St', city: 'Tampa', zip: '33602' }), 1);
   assert.ok(addr.matchConfidence({ street: '100 Main St', city: 'Tampa' }, { street: '100 Main Ave', city: 'Tampa', zip: '33602' }) < 0.85);
   assert.equal(addr.matchConfidence({ street: '1401 S Hiawassee Rd', city: 'Orlando' }, { street: '1401 South Hiawassee Road', city: 'Orlando', zip: '32835' }), 1);
 });

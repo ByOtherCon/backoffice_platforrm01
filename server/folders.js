@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { q } from './db.js';
+import { q, tx } from './db.js';
 import { HttpError } from './http.js';
 import * as SP from './sharepoint.js';
 import { cleanName, cleanFileName, todayEastern } from '../src/lib/estimating.ts';
@@ -135,7 +135,7 @@ export async function pushOpportunityFile(oppId, { kind, filename, bytes, mime, 
 export async function pushOpportunityFilePath(oppId, { kind, filename, filePath, size, mime }) {
   if (!enabled()) return null;
   // the same file (same name and size) already in the folder is used as it is: SharePoint would otherwise save a second copy as "name 1.pdf"
-  const put = async (folderId) => { const same = (await SP.listFolder(folderId)).find((k) => !k.folder && k.name.toLowerCase() === String(filename).toLowerCase() && Number(k.size) === Number(size)); return same ? { id: same.id, name: same.name, webUrl: same.webUrl, existed: true } : SP.uploadFromPath(folderId, filename, filePath, size, mime); };
+  const put = (folderId) => SP.uploadFromPath(folderId, filename, filePath, size, mime);   // the same file already there is used; a different one of that name gets "name (2)"
   try { const dir = await ensureOpportunityFolder(oppId); const sub = await SP.ensureFolder(dir.id, SUBFOLDER[kind] || SUBFOLDER.Other); const up = await put(sub.id);
     if (mirrored(kind)) for (const x of await extraFolders(oppId)) { try { const xs = await SP.ensureFolder(x.sp_item_id, SUBFOLDER[kind] || SUBFOLDER.Other); await put(xs.id); } catch (e) { await note(oppId, `Not copied to the ${x.gc_name} folder: ${oneLine(e)}`).catch(() => {}); } }
     return up; }
@@ -260,7 +260,7 @@ export async function syncOpportunity(id, { force = false } = {}) {
         if (old) { try { up = await SP.renameFile(old.id, target); old.name = up.name; how = broken ? 'fixed' : 'there'; } catch { target = f.name; up = prev; how = 'there'; } }   // a rename that is refused (the file is open) leaves everything as it was
         if (up) (there || old).claimed = true;
         if (!up && f.sp_url) { await gone(f); continue; }   // it was copied before and is not there any more: taken out by hand, so it is not put back
-        if (!up) { up = await SP.uploadFromPath(sub.id, target, file, Number(f.size) || fs.statSync(file).size, f.mime || 'application/octet-stream', { ifExists: 'keep' }); sub.kids.push({ id: up.id, name: up.name ?? target, folder: false, webUrl: up.webUrl, size: f.size, claimed: true }); how = 'copied'; }
+        if (!up) { up = await SP.uploadFromPath(sub.id, target, file, Number(f.size) || fs.statSync(file).size, f.mime || 'application/octet-stream', { skip: sub.kids.filter((k) => k.claimed).map((k) => k.id) }); if (up.name && up.name !== target && !taken.has(up.name.toLowerCase())) target = up.name; sub.kids.push({ id: up.id, name: up.name ?? target, folder: false, webUrl: up.webUrl, size: f.size, claimed: true }); how = 'copied'; }
         if (target !== f.name) { await rename(f, target); shortened.push(target); }
         if (f.kind === 'Plans') { await q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3, storage_key=NULL WHERE id=$1', [f.id, up.webUrl ?? null, up.id ?? null]); await fs.promises.rm(file, { force: true }); }   // big plan sets live in the library only, as when they are uploaded
         else await q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3 WHERE id=$1', [f.id, up.webUrl ?? null, up.id ?? null]);
@@ -317,15 +317,25 @@ export async function removeCopies(id, dir, extras = []) {
       let kids = []; try { kids = (await SP.listPath(folderId, sub)).filter((k) => !k.folder); } catch { continue; }
       for (const k of kids) {
         const m = k.name.match(COPY); if (!m) continue;
-        const orig = kids.find((x) => x.id !== k.id && x.name.toLowerCase() === (m[1] + m[3]).toLowerCase() && Number(x.size) === Number(k.size) && x.size != null);
+        // the same file: same size and the same content fingerprint SharePoint keeps for every file (no fingerprint, no removal)
+        const orig = kids.find((x) => x.id !== k.id && x.name.toLowerCase() === (m[1] + m[3]).toLowerCase() && x.size != null && Number(x.size) === Number(k.size) && x.hash && x.hash === k.hash);
         if (!orig) continue;
         try {
           await SP.deleteItem(k.id); out.push(k.name);
-          await q('UPDATE opportunity_files SET sp_item_id=$3, sp_url=$4 WHERE opportunity_id=$1 AND sp_item_id=$2', [id, k.id, orig.id, orig.webUrl ?? null]);
+          await tx(async (t) => {
+            const owner = (await t('SELECT id FROM opportunity_files WHERE opportunity_id=$1 AND sp_item_id=$2 LIMIT 1', [id, orig.id]))[0];
+            for (const r of await t('SELECT id, submission_id, storage_key FROM opportunity_files WHERE opportunity_id=$1 AND sp_item_id=$2', [id, k.id])) {
+              if (!owner) { await t('UPDATE opportunity_files SET sp_item_id=$2, sp_url=$3, name=$4 WHERE id=$1', [r.id, orig.id, orig.webUrl ?? null, orig.name]); continue; }
+              // the original is already another row's file: this row was only the copy, so it is no longer listed (a submitted one keeps its record)
+              await t('UPDATE opportunity_files SET sp_item_id=NULL, sp_url=NULL, sp_removed_at=now() WHERE id=$1', [r.id]);
+            }
+            if (k.webUrl) await t('UPDATE documents SET sp_url=$2 WHERE sp_url=$1', [k.webUrl, orig.webUrl ?? null]);
+          });
         } catch { /* open somewhere: tried again next time */ }
       }
     }
   }
+  if (out.length) pdfSeen.delete(id);
   return out;
 }
 
@@ -387,7 +397,8 @@ export async function removeLibraryProposal(oppId, { itemId = null, name = null 
   const want = name ? (cleanFileName(name) || name).toLowerCase() : null;
   for (const folderId of [o.sp_item_id, ...(await extraFolders(oppId)).map((x) => x.sp_item_id)].filter(Boolean)) {
     const kids = (await SP.listPath(folderId, SUBFOLDER.Proposal)).filter((k) => !k.folder), hit = (itemId && kids.find((k) => k.id === itemId)) || (!itemId && want && kids.find((k) => k.name.toLowerCase() === want));
-    if (hit) { await SP.deleteItem(hit.id); return { name: hit.name }; }
+    if (hit) { const [{ n }] = await q('SELECT count(*)::int AS n FROM opportunity_files WHERE opportunity_id=$1 AND sp_item_id=$2 AND sp_removed_at IS NULL', [oppId, hit.id]); if (n > 1) return { name: hit.name, shared: true };   // still another record's file: left in the folder
+      await SP.deleteItem(hit.id); return { name: hit.name }; }
   }
   return null;
 }

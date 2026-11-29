@@ -103,7 +103,9 @@ const openPlansButton = (o) => h('button', { type: 'button', class: 'small', onc
 // For one record's page: SharePoint link, File Explorer shortcut, the path to copy. (A project that has no folder can still be given one.)
 export function folderButtons(o, w, kind = 'opportunity', sharepointOn = true) {
   const err = h('div');
-  if (o.folderUrl) return h('div', {}, h('div', { class: 'row', style: 'flex-wrap:wrap;gap:.4rem' }, h('a', { class: 'small', href: o.folderUrl, target: '_blank', rel: 'noopener' }, 'Open The Project Folder')), err);
+  const extra = (o.gcFolders || []).filter((x) => /^https:\/\//.test(x.url || ''));
+  if (o.folderUrl) return h('div', {}, h('div', { class: 'row', style: 'flex-wrap:wrap;gap:.6rem' }, h('a', { class: 'small', href: o.folderUrl, target: '_blank', rel: 'noopener' }, extra.length ? `Open The Project Folder · ${o.gc}` : 'Open The Project Folder'),
+    extra.map((x) => h('a', { class: 'small', href: x.url, target: '_blank', rel: 'noopener' }, `Open The Project Folder · ${x.gc}`))), err);
   if (kind === 'project' && w && sharepointOn) return h('div', {}, h('button', { type: 'button', class: 'small', onclick: guard(err, async () => { await api('POST', `/projects/${o.id}/folder`, {}); render(); }) }, 'Create folder in SharePoint'), err);
   return h('span', { class: 'muted' }, !sharepointOn ? 'SharePoint is not connected yet' : kind === 'project' ? 'No folder yet' : 'The folder is created automatically when the lead is Reviewed or Accepted.');
 }
@@ -151,7 +153,8 @@ function buildOpportunityForm(full, op, known, { readonly = false, canFix = fals
   const roText = (v, kind) => { const s = String(v ?? '').trim(); if (!s) return h('div', { class: 'ro-val muted' }, '—');
     if (kind === 'url') return /^https:\/\//i.test(s) ? h('div', { class: 'ro-val' }, h('a', { href: s, target: '_blank', rel: 'noopener', title: s }, s)) : h('div', { class: 'ro-val' }, s);
     if (kind === 'email') return h('div', { class: 'ro-val' }, h('a', { href: 'mailto:' + s }, s));
-    if (kind === 'tel') return h('div', { class: 'ro-val' }, h('a', { href: 'tel:' + s.replace(/[^\d+]/g, '') }, s));
+    if (kind === 'tel') { const [main, ext] = s.split(/\s*(?:x|ext\.?|extension)\s*(?=\d)/i), digits = main.replace(/[^\d+]/g, '');
+      return h('div', { class: 'ro-val' }, digits.replace(/\D/g, '').length >= 7 ? h('a', { href: 'tel:' + digits + (ext && /\d/.test(ext) ? ',' + ext.replace(/\D/g, '') : '') }, s) : s); }
     return h('div', { class: 'ro-val' }, s); };
   const show = (el, kind) => (readonly ? roText(el.tagName === 'SELECT' ? (el.value ? el.selectedOptions[0]?.textContent : '') : el.value, kind) : el);
   const nodes = [h('datalist', { id: 'gc-list' }, known.map((g) => h('option', { value: g.name }))),
@@ -692,7 +695,7 @@ export async function originCard(projectId) {
   if (!o) return h('div', { class: 'card soon' }, h('h2', {}, 'Bid History'), h('p', {}, 'This project was not created from an estimate, so there is no lead or proposal history.'));
   const row = (l, v) => h('div', {}, h('label', {}, l), h('div', {}, v || '—'));
   // the latest proposal (PDF and Word), including one saved straight into the library folder after the award
-  const latestBox = h('div'); api('GET', `/projects/${projectId}/lead-proposals`).then((v) => { if (!v.latestPdf && !v.latestWord && !v.proposalFolderUrl) return;
+  const latestBox = h('div'); api('GET', `/projects/${projectId}/lead-proposals`).then((v) => { if (!v.latestPdf && !v.latestWord) return;
     latestBox.replaceChildren(h('label', { style: 'margin-top:.6rem' }, 'Latest proposal'), ...[['Latest PDF', v.latestPdf], ['Latest Word', v.latestWord]].filter((x) => x[1]).map(([l, f]) => h('div', {}, h('span', { class: 'pill' }, l), ' ', h('a', { href: f.href, target: '_blank', rel: 'noopener' }, f.name), h('span', { class: 'muted', style: 'font-size:12px' }, f.at ? '  ' + when(f.at) : ''))),
       ''); }).catch(() => {});
   return h('div', {}, h('div', { class: 'card' }, h('h2', {}, 'From the lead'), h('div', { class: 'form' }, row('Client', o.client), row('GC', o.gc), row('GC contact', [o.contact, o.email, o.phone].filter(Boolean).join(' · ')), row('Project address', o.address), row('Source', o.sourceType), row('Invitation', o.link && h('a', { href: o.link, target: '_blank', rel: 'noopener' }, 'Open invitation')),

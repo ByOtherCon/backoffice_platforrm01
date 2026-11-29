@@ -107,7 +107,9 @@ export async function get(id) {
   // other leads at the same street in the same city: the same job filed under another name, or another store at the same mall
   const sk = R.streetKey(o.address), sameSite = sk ? (await q(`SELECT id, name, gc_name AS gc, proposal_id AS "proposalId", status, address, city, client_name AS client FROM opportunities WHERE merged_into IS NULL AND id<>$1 AND (split_group IS NULL OR split_group IS DISTINCT FROM $2::uuid) AND address IS NOT NULL ORDER BY created_at DESC LIMIT 2000`, [id, o.splitGroup ?? null]))
     .filter((x) => R.cityKey(x.city) === R.cityKey(o.city) && R.streetKey(x.address) === sk).slice(0, 12).map((x) => ({ id: x.id, name: x.name, gc: x.gc, proposalId: x.proposalId, client: x.client, address: x.address, statusLabel: W.statusName(x.status) })) : [];
-  return { ...o, bundled, siblings, sameSite, notes, folderPlan: E.folderPlan({ proposalId: o.proposalId, name: o.name, city: o.city, gc: o.gc, year: Number((o.acceptedDate || E.todayEastern()).slice(0, 4)) }) };
+  // a job pitched to several GCs with a folder under each: every GC's folder
+  const gcFolders = (await q('SELECT gc_name AS gc, folder_url AS url FROM opportunity_folders WHERE opportunity_id=$1 AND folder_url IS NOT NULL ORDER BY gc_name', [id])).filter((x) => R.gcKey(x.gc) !== R.gcKey(o.gc));
+  return { ...o, bundled, siblings, sameSite, notes, gcFolders, folderPlan: E.folderPlan({ proposalId: o.proposalId, name: o.name, city: o.city, gc: o.gc, year: Number((o.acceptedDate || E.todayEastern()).slice(0, 4)) }) };
 }
 // GCs we already work with, with the details last used for each, so the form can fill itself in.
 export async function knownGcs() {
@@ -422,8 +424,8 @@ export async function uploadFile(user, id, bytes, filename, kind = 'Proposal', g
       await q('UPDATE opportunity_files SET parsed=$2 WHERE id=$1', [row.id, JSON.stringify(parsed)]);
     } catch (e) { if (!(e instanceof HttpError)) throw e; aiError = e.message; }
   }
-  const up = await copy; if (up?.webUrl) await q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3 WHERE id=$1', [row.id, up.webUrl, up.id ?? null]);
-  return { fileId: row.id, name: filename, parsed, aiError, sharepoint: !!up };
+  const up = await copy; if (up?.webUrl) await q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3, name=COALESCE($4,name) WHERE id=$1', [row.id, up.webUrl, up.id ?? null, up.name && up.name !== filename ? up.name.slice(0, 200) : null]);
+  return { fileId: row.id, name: up?.name || filename, parsed, aiError, sharepoint: !!up };
 }
 // ---- plans: a ZIP or PDF from the invitation, streamed to disk (never held in memory), filed with the opportunity and copied to 01. DL
 const MAX_PLANS = 600 * 1024 * 1024;
@@ -440,8 +442,8 @@ export async function uploadPlans(user, id, req, filename, { revision = false } 
   const mb = (f.size / 1048576).toFixed(1); await q('INSERT INTO opportunity_notes(opportunity_id,user_id,kind,body) VALUES ($1,$2,$3,$4)', [id, user.id, 'System', `${revision ? 'Revised plans' : 'Plans'} "${name}" (${mb} MB) uploaded by ${who(user)}${folders.enabled() ? '. Copying to the 01. DL folder in SharePoint…' : '.'}`]);
   // The copy to SharePoint can take a while for a big file, so it runs after this answer. When it lands the app's own copy is removed to save disk.
   const copying = folders.enabled() ? folders.pushOpportunityFilePath(id, { kind: 'Plans', filename: name, filePath: path.join(UPLOAD_DIR, f.key), size: f.size, mime: f.mime }).then(async (up) => {
-    if (!up) return; await q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3, storage_key=NULL WHERE id=$1', [row.id, up.webUrl ?? null, up.id ?? null]); await fsm.promises.rm(path.join(UPLOAD_DIR, f.key), { force: true });
-    await q('INSERT INTO opportunity_notes(opportunity_id,kind,body) VALUES ($1,$2,$3)', [id, 'System', `Plans "${name}" copied to the 01. DL folder in SharePoint.`]);
+    if (!up) return; await q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3, storage_key=NULL, name=$4 WHERE id=$1', [row.id, up.webUrl ?? null, up.id ?? null, (up.name || name).slice(0, 200)]); await fsm.promises.rm(path.join(UPLOAD_DIR, f.key), { force: true });
+    await q('INSERT INTO opportunity_notes(opportunity_id,kind,body) VALUES ($1,$2,$3)', [id, 'System', up.existed ? `Plans "${name}" were already in the 01. DL folder in SharePoint (the same file); that one is used.` : `Plans "${name}" copied to the 01. DL folder in SharePoint${up.name && up.name !== name ? ` as "${up.name}" (a different file already had the name)` : ''}.`]);
   }).catch(() => {}) : Promise.resolve();
   const out = { fileId: row.id, name, size: f.size, sharepoint: folders.enabled() }; Object.defineProperty(out, 'copying', { value: copying, enumerable: false }); return out;
 }

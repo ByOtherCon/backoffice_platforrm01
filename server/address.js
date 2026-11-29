@@ -19,18 +19,63 @@ export function tokenValid(a, token) {
 
 // Street text the geocoder can match: unit / suite / space numbers are taken out (the person's own wording is what gets saved).
 const forGeocoder = (street) => street.replace(/,?\s*\b(suite|ste|unit|apt|apartment|bldg|building|space|spc|room|rm|floor|fl)\b\.?\s*#?\s*[\w-]+/gi, '').replace(/,?\s*#\s*[\w-]+/g, '').replace(/\s+/g, ' ').trim();
+// ---- suggestions: what the person typed is looked up as one line (state, ZIP or city missing, a small misspelling) and the addresses
+// found are offered with how sure the match is. Nothing is filled in until the person presses Use This Address.
+const ABBR = { north: 'n', south: 's', east: 'e', west: 'w', northeast: 'ne', northwest: 'nw', southeast: 'se', southwest: 'sw', street: 'st', road: 'rd', avenue: 'ave', drive: 'dr', boulevard: 'blvd', highway: 'hwy', parkway: 'pkwy', lane: 'ln', court: 'ct', place: 'pl', circle: 'cir', terrace: 'ter', trail: 'trl', suite: 'ste', us: '', 'u.s.': '', state: '', sr: 'hwy', route: 'hwy', rte: 'hwy' };
+const words = (s) => String(s || '').toLowerCase().replace(/[.,#]/g, ' ').split(/\s+/).filter(Boolean).map((w) => (w in ABBR ? ABBR[w] : w)).filter(Boolean);
+const pairsOf = (s) => { const t = s.replace(/\s+/g, ' '); const out = []; for (let i = 0; i < t.length - 1; i++) out.push(t.slice(i, i + 2)); return out; };
+export function likeness(x, y) {   // 0..1, Dice similarity of letter pairs
+  const a = pairsOf(String(x || '')), b = pairsOf(String(y || '')); if (!a.length || !b.length) return String(x || '') === String(y || '') && a.length ? 1 : 0;
+  const pool = [...b]; let hit = 0; for (const p of a) { const i = pool.indexOf(p); if (i >= 0) { hit++; pool.splice(i, 1); } } return (2 * hit) / (a.length + b.length);
+}
+// How closely a found address matches what was typed: the street number must be the same; the street name and city count for the rest.
+export function matchConfidence(typed, found) {
+  const t = words(typed.street), f = words(found.street), num = (w) => w.find((x) => /^\d/.test(x)) || '';
+  if (num(t) && num(t) !== num(f)) return Math.round(0.3 * likeness(t.join(' '), f.join(' ')) * 100) / 100;
+  const street = likeness(t.filter((x) => x !== num(t)).join(' '), f.filter((x) => x !== num(f)).join(' '));
+  const city = typed.city ? likeness(typed.city.toLowerCase(), String(found.city || '').toLowerCase()) : 1;
+  const zip = typed.zip && found.zip ? (typed.zip.slice(0, 5) === found.zip.slice(0, 5) ? 1 : 0.5) : 1;
+  return Math.round((0.3 + 0.45 * street + 0.25 * city) * zip * 100) / 100;
+}
+const titleCase = (x) => String(x || '').toLowerCase().replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+export async function suggestAddresses(b, { florida = false } = {}) {
+  const a = cleanAddr(b || {}); if (a.street.length < 3 || !/\d/.test(a.street) || !(a.city || a.zip)) return [];
+  const line = [forGeocoder(a.street), a.city, a.state || (florida ? 'FL' : ''), a.zip].filter(Boolean).join(', ');
+  try {
+    const r = await afetch('https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?' + new URLSearchParams({ address: line, benchmark: 'Public_AR_Current', format: 'json' }), { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return [];
+    const out = [];
+    for (const m of ((await r.json())?.result?.addressMatches || []).slice(0, 4)) {
+      const c = m.addressComponents || {}, matchedStreet = String(m.matchedAddress || '').split(',')[0];
+      const found = cleanAddr({ street: titleCase(matchedStreet), city: titleCase(c.city), state: String(c.state || '').toUpperCase(), zip: String(c.zip || '') });
+      if (checkAddr(found, { florida }).length) continue;
+      const confidence = matchConfidence(a, found);
+      // the street keeps the person's own wording (and suite number) when it is the same street; otherwise the one found is shown
+      const use = cleanAddr({ ...found, street: confidence >= 0.85 ? a.street : found.street });
+      if (out.some((x) => sameAddr(x.address, use))) continue;
+      out.push({ address: use, line: addrLine(use), confidence, token: tokenFor(use, 'census') });
+    }
+    return out.sort((x, y) => y.confidence - x.confidence);
+  } catch { return []; }
+}
+
 export async function verifyAddress(b, { florida = false, label = 'Address' } = {}) {
   let a = cleanAddr(b || {});
   const sp = splitAddress(a.street); if (sp) a = cleanAddr({ street: sp.street, city: sp.city || a.city, state: sp.state || a.state, zip: sp.zip || a.zip });   // a whole address typed into the street box is split up
   if (!a.state) a.state = florida ? 'FL' : '';
   const errors = checkAddr(a, { florida, label }).filter((e) => !(!a.zip && /ZIP/.test(e)));                                  // a missing ZIP is looked up below
-  if (errors.length) return { verified: false, errors };
+  if (errors.length) {
+    // only the state (or the city) is missing: look the address up and offer what was found, for the person to confirm
+    const suggestions = errors.every((e) => /state|city/.test(e)) ? await suggestAddresses(a, { florida }) : [];
+    return { verified: false, errors, ...(suggestions.length ? { suggestions } : {}) };
+  }
   try {
     const q = { street: forGeocoder(a.street), city: a.city, state: a.state, benchmark: 'Public_AR_Current', format: 'json' }; if (a.zip) q.zip = a.zip.slice(0, 5);
     const r = await afetch('https://geocoding.geo.census.gov/geocoder/addresses?' + new URLSearchParams(q), { signal: AbortSignal.timeout(8000) });
     if (!r.ok) throw new Error('status ' + r.status);
     const j = await r.json(); const m = j?.result?.addressMatches?.[0];
-    if (!m) return { verified: false, noMatch: true, errors: [`${label}: that address was not found. Check the street number, city and ZIP, or use it as entered.`], address: a, line: addrLine(a), token: a.zip ? tokenFor(a, 'format') : null };
+    if (!m) { const suggestions = await suggestAddresses(a, { florida });
+      return { verified: false, noMatch: true, errors: [`${label}: that address was not found${suggestions.length ? '. Did you mean one of these?' : '. Check the street number, city and ZIP, or use it as entered.'}`], address: a, line: addrLine(a), token: a.zip ? tokenFor(a, 'format') : null, ...(suggestions.length ? { suggestions } : {}) }; }
     const c = m.addressComponents || {}, title = (x) => String(x || '').toLowerCase().replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
     // keep the street as typed; take city, state and ZIP from the matched record
     const out = cleanAddr({ street: a.street, city: c.city ? title(c.city) : a.city, state: c.state || a.state, zip: c.zip || a.zip });

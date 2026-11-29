@@ -260,7 +260,7 @@ export async function syncOpportunity(id, { force = false } = {}) {
         if (old) { try { up = await SP.renameFile(old.id, target); old.name = up.name; how = broken ? 'fixed' : 'there'; } catch { target = f.name; up = prev; how = 'there'; } }   // a rename that is refused (the file is open) leaves everything as it was
         if (up) (there || old).claimed = true;
         if (!up && f.sp_url) { await gone(f); continue; }   // it was copied before and is not there any more: taken out by hand, so it is not put back
-        if (!up) { up = await SP.uploadFromPath(sub.id, target, file, Number(f.size) || fs.statSync(file).size, f.mime || 'application/octet-stream'); sub.kids.push({ id: up.id, name: up.name ?? target, folder: false, webUrl: up.webUrl, size: f.size, claimed: true }); how = 'copied'; }
+        if (!up) { up = await SP.uploadFromPath(sub.id, target, file, Number(f.size) || fs.statSync(file).size, f.mime || 'application/octet-stream', { ifExists: 'keep' }); sub.kids.push({ id: up.id, name: up.name ?? target, folder: false, webUrl: up.webUrl, size: f.size, claimed: true }); how = 'copied'; }
         if (target !== f.name) { await rename(f, target); shortened.push(target); }
         if (f.kind === 'Plans') { await q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3, storage_key=NULL WHERE id=$1', [f.id, up.webUrl ?? null, up.id ?? null]); await fs.promises.rm(file, { force: true }); }   // big plan sets live in the library only, as when they are uploaded
         else await q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3 WHERE id=$1', [f.id, up.webUrl ?? null, up.id ?? null]);
@@ -293,14 +293,40 @@ export async function syncOpportunity(id, { force = false } = {}) {
     // SharePoint then cannot open. The real kind is read from the file itself and it is given a proper proposal name.
     let renamedShort = [];
     try { renamedShort = await repairShortNames(id, lead, dir, extras); } catch (e) { failed.push(`Short file names: ${oneLine(e)}`); }
+    // second copies SharePoint saved as "name 1.pdf" next to "name.pdf" (the same file, same size) are taken out (to the recycle bin)
+    let copies = [];
+    try { copies = await removeCopies(id, dir, extras); } catch (e) { failed.push(`Duplicate copies: ${oneLine(e)}`); }
+    if (copies.length) await note(id, `Duplicate copies removed from the SharePoint folder (the same file saved twice, as "name 1"; they are in the SharePoint recycle bin): ${copies.slice(0, 12).join(', ')}${copies.length > 12 ? ` and ${copies.length - 12} more` : ''}.`);
     if (renamedShort.length) await note(id, `Files saved by Windows under a short name were given their proper name and type: ${renamedShort.join('; ')}. This happens when the full path on the PC is too long for Word; keep proposal names short when saving into the folder.`);
     if (removed.length) await note(id, `Deleted from the SharePoint folder by hand, so no longer listed on the lead and not copied back: ${removed.slice(0, 12).join(', ')}${removed.length > 12 ? ` and ${removed.length - 12} more` : ''}.`);
     if (done.length) await note(id, `Copied to the SharePoint folder as a backup: ${done.slice(0, 12).join(', ')}${done.length > 12 ? ` and ${done.length - 12} more` : ''}.`);
     if (fixed.length) await note(id, `Files in the SharePoint folder that had lost their ending (.pdf, .docx) were given their full name: ${fixed.slice(0, 12).join(', ')}.`);
     if (shortened.length) await note(id, `Proposal files were given a shorter name so Word can open and save them from File Explorer (the GC and the project are already in the folder path): ${shortened.slice(0, 12).join(', ')}.`);
     if (failed.length) await note(id, `Not copied to SharePoint: ${failed.slice(0, 5).join('; ')}`);
-    return { enabled: true, linked: true, pushed: done.length, fixed: fixed.length, shortened: shortened.length, plansCopied, removed: removed.length, renamedShort: renamedShort.length, failed, folderUrl: dir.webUrl };
+    return { enabled: true, linked: true, pushed: done.length, fixed: fixed.length, shortened: shortened.length, plansCopied, removed: removed.length, renamedShort: renamedShort.length, copies: copies.length, failed, folderUrl: dir.webUrl };
   } finally { syncing.delete(id); }
+}
+
+// "name 1.pdf" (or "name 2.pdf") beside "name.pdf" of the same size, in 01. DL and 02. Proposal of the job's folders: the copy SharePoint
+// made when the same file was saved twice. It is deleted (to the recycle bin) and anything on the lead that pointed at it points at the original.
+const COPY = /^(.*\S) (\d{1,2})(\.[a-z0-9]{1,8})$/i;
+export async function removeCopies(id, dir, extras = []) {
+  const out = [];
+  for (const folderId of [dir.id, ...extras.map((x) => x.sp_item_id)]) {
+    for (const sub of [SUBFOLDER.Plans, SUBFOLDER.Proposal]) {
+      let kids = []; try { kids = (await SP.listPath(folderId, sub)).filter((k) => !k.folder); } catch { continue; }
+      for (const k of kids) {
+        const m = k.name.match(COPY); if (!m) continue;
+        const orig = kids.find((x) => x.id !== k.id && x.name.toLowerCase() === (m[1] + m[3]).toLowerCase() && Number(x.size) === Number(k.size) && x.size != null);
+        if (!orig) continue;
+        try {
+          await SP.deleteItem(k.id); out.push(k.name);
+          await q('UPDATE opportunity_files SET sp_item_id=$3, sp_url=$4 WHERE opportunity_id=$1 AND sp_item_id=$2', [id, k.id, orig.id, orig.webUrl ?? null]);
+        } catch { /* open somewhere: tried again next time */ }
+      }
+    }
+  }
+  return out;
 }
 
 const SHORT = /^[A-Z0-9_$&#!@%'()-]{1,8}[~-]\d{1,3}\.[A-Z0-9]{1,4}$/;   // BYOTHE~1.PDF, BYOTHE-1.PDF: Windows' short form of a long name

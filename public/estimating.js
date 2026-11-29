@@ -1,7 +1,7 @@
 // Estimating screens: Bid Opportunities, Proposal Tracker, Submittal Tracker, Follow Ups, Insights, and the one opportunity form
 // that every tracker uses. Everything is inserted with textContent (never innerHTML).
 import { h, usd, notice, guard, oneAtATime, folderError, modal, formModal, field, todayStr, num } from '/ui.js';
-import { addressBlock as makeAddressBlock } from '/address.js';
+import { addressBlock as makeAddressBlock, suggestionList, nameLikeness } from '/address.js';
 import * as estchat from '/estchat.js';
 let C;
 export const init = (c) => { C = c; estchat.init(c); };
@@ -41,6 +41,7 @@ function notesPanel(o, canWrite) {
   const add = guard(err, async () => { if (!text.value.trim()) return; await api('POST', `/opportunities/${o.id}/notes`, { body: text.value }); text.value = ''; draw((await api('GET', '/opportunities/' + o.id)).notes); });
   return h('details', { class: 'notes-d' }, sum, box, canWrite ? h('div', {}, text, h('button', { type: 'button', class: 'small', style: 'margin-top:.3rem', onclick: add }, 'Add note')) : '', err);
 }
+const isBidSet = (n) => /bid[\s_-]*set/i.test(String(n || ''));   // a file in the job folder counts as the plans when BID SET is in its name
 // Plans and files. "Open Plans" appears once a PDF with BID SET in its name is in the job's 01. DL folder; the proposal PDFs listed
 // are whatever is in the job's 02. Proposal folder, plus anything uploaded here.
 function filesPanel(o, canWrite, err) {
@@ -50,9 +51,14 @@ function filesPanel(o, canWrite, err) {
   const rowOf = (f) => h('tr', {}, h('td', {}, link(f), f.local === false ? h('span', { class: 'muted', style: 'font-size:12px' }, '  (in SharePoint)') : ''), h('td', { class: 'muted' }, when(f.at)), h('td', {}, del(f)));
   const live = o.files.filter((f) => !f.removed), plans = live.filter((f) => f.kind === 'Plans'), others = live.filter((f) => f.kind !== 'Plans' && f.kind !== 'Proposal'), props = live.filter((f) => f.kind === 'Proposal').sort((a, b) => String(b.at).localeCompare(String(a.at)));
   // ---- Plans
-  const plansLive = h('div');
-  const plansBox = h('div', {}, h('div', { class: 'row spread' }, h('label', {}, 'Plans'), canWrite ? h('span', {}, plansIn, h('button', { type: 'button', class: 'small primary', onclick: () => plansIn.click(), title: 'The zip from the BuildingConnected Files tab (Download All), or a PDF' }, 'Upload Plans')) : ''), plansLive,
-    plans.length ? h('table', {}, h('tbody', {}, plans.map(rowOf))) : h('p', { class: 'muted', style: 'margin:.2rem 0' }, 'No plans uploaded here yet.'));
+  // Plans: the ones uploaded here, and the files with BID SET in their name saved in the job's 01. DL folder, listed once each.
+  const plansList = h('div'), bidSets = plans;
+  const drawPlans = (lib, pending) => {
+    const extra = (lib || []).filter((p) => isBidSet(p.name) && !bidSets.some((x) => x.name.toLowerCase() === p.name.toLowerCase()));
+    plansList.replaceChildren(bidSets.length || extra.length ? h('table', {}, h('tbody', {}, bidSets.map(rowOf), extra.map((p) => h('tr', {}, h('td', {}, h('a', { href: p.webUrl, target: '_blank', rel: 'noopener' }, p.name)), h('td', { class: 'muted' }, p.modified ? when(p.modified) : ''), h('td', {})))))
+      : h('p', { class: 'muted', style: 'margin:.2rem 0' }, pending ? 'Checking the job folder…' : 'No plans yet. Upload them here, or save a PDF with BID SET in its name into the job folder.')); };
+  drawPlans([], !bidSets.length);
+  const plansBox = h('div', {}, h('label', {}, 'Plans'), canWrite ? h('div', { style: 'margin:.1rem 0 .35rem' }, plansIn, h('button', { type: 'button', class: 'small primary', onclick: () => plansIn.click(), title: 'The zip from the BuildingConnected Files tab (Download All), or a PDF.' }, 'Upload Plans')) : '', plansList);
   // ---- Proposals: only the latest PDF and the latest Word file, wherever they were saved (made here, or saved into the library folder)
   const propLive = h('div', {}, h('p', { class: 'muted', style: 'margin:.2rem 0' }, 'Checking the SharePoint folder…')), gcLive = h('div'), propLabel = h('label', {}, 'Proposals');
   // Remove takes the file off the lead and out of the SharePoint folder (to its recycle bin); the next newest one then shows as the latest.
@@ -67,27 +73,24 @@ function filesPanel(o, canWrite, err) {
     const none = !v.latestPdf && !v.latestWord;
     propLive.replaceChildren(
       v.latestPdf ? fileLine('Latest PDF', v.latestPdf) : '', v.latestWord ? fileLine('Latest Word', v.latestWord) : '', none ? h('p', { class: 'muted', style: 'margin:.2rem 0' }, 'No proposal yet. Upload one here, write one in the estimating chat, or save one into the 02. Proposal folder.') : '',
-      h('div', { class: 'row', style: 'gap:.6rem;flex-wrap:wrap;margin-top:.3rem;font-size:14px' },
-        v.proposalFolderUrl ? h('a', { href: v.proposalFolderUrl, target: '_blank', rel: 'noopener' }, `Open The Proposal Folder In SharePoint${v.total > 2 ? ` (all ${v.total} files)` : ''}`) : '',
-        !v.enabled ? h('span', { class: 'muted' }, 'SharePoint is not connected.') : !v.linked ? h('span', { class: 'muted' }, 'This lead has no SharePoint folder yet. It is made when the lead is Reviewed, Accepted or Started.') : '',
-        canWrite && v.enabled ? h('button', { type: 'button', class: 'small', title: 'Makes the folder if it is missing, copies files kept here into it as a backup, and reads what was saved into it.', onclick: () => sync(true) }, 'Sync With SharePoint') : ''),
+      !v.enabled ? h('p', { class: 'muted', style: 'margin:.2rem 0;font-size:14px' }, 'SharePoint is not connected.') : !v.linked ? h('p', { class: 'muted', style: 'margin:.2rem 0;font-size:14px' }, 'This lead has no SharePoint folder yet. It is made when the lead is Reviewed, Accepted or Started.') : '',
       v.error ? h('div', { class: 'err' }, v.error) : '', msg ? h('div', { class: msg.bad ? 'err' : 'ok' }, msg.text) : '',
       earlierList(v.earlier));
     // a bundled job: each other GC has its own proposals, in its own folder
     gcLive.replaceChildren(...(v.gcs || []).map((g) => { const up = h('input', { type: 'file', accept: '.pdf,.docx', style: 'display:none', onchange: guard(err, async () => { const f = up.files[0]; up.value = ''; if (!f) return; notice(err, `Uploading ${f.name} for ${g.gc}…`, 'ok'); const r = await uploadFile(`/opportunities/${o.id}/files?kind=Proposal&gc=${encodeURIComponent(g.gc)}`, f); notice(err, r.sharepoint ? `${f.name} is saved in the ${g.gc} folder.` : `${f.name} is saved here. It was not copied to the ${g.gc} folder; press Sync With SharePoint.`, r.sharepoint ? 'ok' : 'err'); sync(false); }) });
-      return h('div', { style: 'margin-top:.9rem' }, h('div', { class: 'row spread' }, h('label', {}, `Proposals · ${g.gc}`), canWrite ? h('span', {}, up, h('button', { type: 'button', class: 'small', onclick: () => up.click() }, `Upload Proposal For ${g.gc}`)) : ''),
+      return h('div', { style: 'margin-top:.9rem' }, h('label', {}, `Proposals · ${g.gc}`), canWrite ? h('div', { style: 'margin:.1rem 0 .35rem' }, up, h('button', { type: 'button', class: 'small primary', onclick: () => up.click() }, `Upload Proposal For ${g.gc}`)) : '',
         g.latestPdf ? fileLine('Latest PDF', g.latestPdf) : '', g.latestWord ? fileLine('Latest Word', g.latestWord) : '', !g.latestPdf && !g.latestWord ? h('p', { class: 'muted', style: 'margin:.2rem 0' }, `No proposal for ${g.gc} yet. Upload its PDF here, save it into its 02. Proposal folder, or ask for it in the estimating chat ("make the proposal for ${g.gc}").`) : '',
-        earlierList(g.earlier), g.proposalFolderUrl ? h('div', { style: 'font-size:14px;margin-top:.3rem' }, h('a', { href: g.proposalFolderUrl, target: '_blank', rel: 'noopener' }, `Open The ${g.gc} Proposal Folder In SharePoint${g.total > 2 ? ` (all ${g.total} files)` : ''}`)) : '', g.error ? h('div', { class: 'err' }, g.error) : ''); }));
+        earlierList(g.earlier), g.error ? h('div', { class: 'err' }, g.error) : ''); }));
     propLabel.textContent = (v.gcs || []).length ? `Proposals · ${v.gc || o.gc}` : 'Proposals';
-    plansLive.replaceChildren((v.plans || []).filter((p) => !plans.some((x) => x.name.toLowerCase() === p.name.toLowerCase())).length ? h('div', { style: 'margin:.2rem 0' }, (v.plans || []).filter((p) => !plans.some((x) => x.name.toLowerCase() === p.name.toLowerCase())).map((p) => h('div', {}, h('a', { href: p.webUrl, target: '_blank', rel: 'noopener' }, p.name), h('span', { class: 'muted', style: 'font-size:12px' }, '  (in SharePoint)')))) : '',
-      v.plansFolderUrl ? h('div', { style: 'font-size:14px;margin:.2rem 0' }, h('a', { href: v.plansFolderUrl, target: '_blank', rel: 'noopener' }, 'Open The Plans Folder In SharePoint')) : '');
+    drawPlans(v.plans || [], false);
   };
   // Opening the lead brings the two in step: the folder is made if it should exist, files kept here are backed up, and the library is read.
   const sync = async (force) => { try { if (force) propLive.append(h('p', { class: 'muted' }, 'Syncing…')); const v = canWrite ? await api('POST', `/opportunities/${o.id}/sync`, { force: !!force }) : await api('GET', `/opportunities/${o.id}/proposal-files`); const sy = v.sync;
-    drawProps(v, sy?.error ? { bad: true, text: `The SharePoint folder could not be made: ${sy.error}` } : sy?.failed?.length ? { bad: true, text: `Not copied: ${sy.failed.join('; ')}` } : sy?.pushed || sy?.fixed || sy?.shortened || sy?.plansCopied || sy?.removed || sy?.renamedShort ? { text: [sy.pushed ? `${sy.pushed} file${sy.pushed === 1 ? '' : 's'} copied to SharePoint as a backup.` : '', sy.fixed ? `${sy.fixed} file${sy.fixed === 1 ? '' : 's'} in SharePoint given ${sy.fixed === 1 ? 'its' : 'their'} full name (.pdf, .docx).` : '', sy.renamedShort ? `${sy.renamedShort} file${sy.renamedShort === 1 ? '' : 's'} saved by Windows under a short name (like BYOTHE-1.PDF) ${sy.renamedShort === 1 ? 'was' : 'were'} given ${sy.renamedShort === 1 ? 'its' : 'their'} proper name and type.` : '', sy.removed ? `${sy.removed} file${sy.removed === 1 ? '' : 's'} you deleted in SharePoint ${sy.removed === 1 ? 'is' : 'are'} no longer listed here and will not be copied back.` : '', sy.plansCopied ? `${sy.plansCopied} plan file${sy.plansCopied === 1 ? '' : 's'} copied to the other GC folders.` : '', sy.shortened ? `${sy.shortened} proposal file${sy.shortened === 1 ? '' : 's'} given a shorter name so Word can open and save ${sy.shortened === 1 ? 'it' : 'them'}.` : ''].filter(Boolean).join(' ') } : force ? { text: 'In step with SharePoint.' } : null);
-  } catch (e) { drawProps({ enabled: true, linked: false, earlier: props.map((f) => ({ name: f.name, href: f.local === false ? f.spUrl : '/api/opportunity-files/' + f.id })), latestPdf: null, latestWord: null, total: props.length }, { bad: true, text: e.message }); } };
+    drawProps(v, sy?.error ? { bad: true, text: `The SharePoint folder could not be made: ${sy.error}` } : sy?.failed?.length ? { bad: true, text: `Not copied: ${sy.failed.join('; ')}` } : sy?.pushed || sy?.fixed || sy?.shortened || sy?.plansCopied || sy?.removed || sy?.renamedShort || sy?.copies ? { text: [sy.copies ? `${sy.copies} duplicate cop${sy.copies === 1 ? 'y' : 'ies'} ("name 1") removed from the SharePoint folder.` : '', sy.pushed ? `${sy.pushed} file${sy.pushed === 1 ? '' : 's'} copied to SharePoint as a backup.` : '', sy.fixed ? `${sy.fixed} file${sy.fixed === 1 ? '' : 's'} in SharePoint given ${sy.fixed === 1 ? 'its' : 'their'} full name (.pdf, .docx).` : '', sy.renamedShort ? `${sy.renamedShort} file${sy.renamedShort === 1 ? '' : 's'} saved by Windows under a short name (like BYOTHE-1.PDF) ${sy.renamedShort === 1 ? 'was' : 'were'} given ${sy.renamedShort === 1 ? 'its' : 'their'} proper name and type.` : '', sy.removed ? `${sy.removed} file${sy.removed === 1 ? '' : 's'} you deleted in SharePoint ${sy.removed === 1 ? 'is' : 'are'} no longer listed here and will not be copied back.` : '', sy.plansCopied ? `${sy.plansCopied} plan file${sy.plansCopied === 1 ? '' : 's'} copied to the other GC folders.` : '', sy.shortened ? `${sy.shortened} proposal file${sy.shortened === 1 ? '' : 's'} given a shorter name so Word can open and save ${sy.shortened === 1 ? 'it' : 'them'}.` : ''].filter(Boolean).join(' ') } : force ? { text: 'In step with SharePoint.' } : null);
+  } catch (e) { drawPlans([], false); drawProps({ enabled: true, linked: false, earlier: props.map((f) => ({ name: f.name, href: f.local === false ? f.spUrl : '/api/opportunity-files/' + f.id })), latestPdf: null, latestWord: null, total: props.length }, { bad: true, text: e.message }); } };
   sync(false);
-  const propsBox = h('div', { style: 'margin-top:.9rem' }, h('div', { class: 'row spread' }, propLabel, canWrite ? h('span', {}, propIn, h('button', { type: 'button', class: 'small primary', onclick: () => propIn.click(), title: 'A PDF or a Word (.docx) file. It is saved on this lead and in the 02. Proposal folder.' }, 'Upload Proposal')) : ''), propLive);
+  const propsBox = h('div', { style: 'margin-top:.9rem' }, propLabel, canWrite ? h('div', { class: 'row', style: 'gap:.4rem;margin:.1rem 0 .35rem;flex-wrap:wrap' }, propIn, h('button', { type: 'button', class: 'small primary', onclick: () => propIn.click(), title: 'A PDF or a Word (.docx) file. It is saved on this lead and in the 02. Proposal folder.' }, 'Upload Proposal'),
+    OPTS?.sharepoint !== false ? h('button', { type: 'button', class: 'small', title: 'Makes the folder if it is missing, copies files kept here into it as a backup, and reads what was saved into it.', onclick: () => sync(true) }, 'Sync With SharePoint') : '') : '', propLive);
   return h('div', {}, plansBox, propsBox, gcLive,
     others.length ? h('div', { style: 'margin-top:.9rem' }, h('label', {}, 'Other files'), h('table', {}, h('tbody', {}, others.map(rowOf)))) : '',
     // once the job is a project, its own documents (contract, change orders, insurance) show here too
@@ -100,7 +103,7 @@ const openPlansButton = (o) => h('button', { type: 'button', class: 'small', onc
 // For one record's page: SharePoint link, File Explorer shortcut, the path to copy. (A project that has no folder can still be given one.)
 export function folderButtons(o, w, kind = 'opportunity', sharepointOn = true) {
   const err = h('div');
-  if (o.folderUrl) return h('div', {}, h('div', { class: 'row', style: 'flex-wrap:wrap;gap:.4rem' }, h('a', { class: 'small', href: o.folderUrl, target: '_blank', rel: 'noopener' }, 'Open in SharePoint')), err);
+  if (o.folderUrl) return h('div', {}, h('div', { class: 'row', style: 'flex-wrap:wrap;gap:.4rem' }, h('a', { class: 'small', href: o.folderUrl, target: '_blank', rel: 'noopener' }, 'Open The Project Folder')), err);
   if (kind === 'project' && w && sharepointOn) return h('div', {}, h('button', { type: 'button', class: 'small', onclick: guard(err, async () => { await api('POST', `/projects/${o.id}/folder`, {}); render(); }) }, 'Create folder in SharePoint'), err);
   return h('span', { class: 'muted' }, !sharepointOn ? 'SharePoint is not connected yet' : kind === 'project' ? 'No folder yet' : 'The folder is created automatically when the lead is Reviewed or Accepted.');
 }
@@ -108,7 +111,7 @@ export function folderButtons(o, w, kind = 'opportunity', sharepointOn = true) {
 // ---------------------------------------------------------------- the one opportunity form: the same layout to read it (Open) and to change it (Edit)
 // In Open mode an empty field reads as a dash, not a blank date picker.
 const dash = (readonly, value, attrs) => (readonly && !value ? h('input', { value: '—', disabled: true }) : h('input', { ...attrs, value: value ?? '', disabled: readonly || null }));
-function buildOpportunityForm(full, op, known, { readonly = false } = {}) {
+function buildOpportunityForm(full, op, known, { readonly = false, canFix = false } = {}) {
   const isNew = !full, me = state.user, canAddTrade = ['Super Admin', 'Sub Admin', 'Exec Assistant'].includes(me.role), ro = readonly || null;
   const f = { name: h('input', { value: full?.name ?? '', required: true, disabled: ro }), client: h('input', { value: full?.client ?? '', required: true, disabled: ro }), gc: h('input', { value: full?.gc ?? '', required: true, list: 'gc-list', autocomplete: 'off', disabled: ro }),
     contact: h('input', { value: full?.contact ?? '', disabled: ro }), email: h('input', { type: 'email', value: full?.email ?? '', disabled: ro }), phone: h('input', { type: 'tel', value: full?.phone ?? '', disabled: ro }),
@@ -122,15 +125,41 @@ function buildOpportunityForm(full, op, known, { readonly = false } = {}) {
   const picker = tradePicker(op.trades, (full?.consideredTrades || []).map((t) => t.tradeId), canAddTrade && !readonly); const linkLabel = h('label', {}, 'Invitation link');
   const sync = () => { const need = ['Building Connected', 'GC Bid Portal'].includes(f.source.value); linkLabel.replaceChildren(f.source.value === 'GC Bid Portal' ? 'Bid portal link' : 'Invitation link', need && !readonly ? star() : ''); f.link.required = need; }; f.source.onchange = sync; sync();
   const hint = h('div', { class: 'muted wide', style: 'font-size:13px' });
-  f.gc.onchange = () => { if (readonly) return; const g = known.find((x) => x.name.toLowerCase() === f.gc.value.trim().toLowerCase()); if (!g) { hint.textContent = f.gc.value.trim() ? 'A new GC. It joins the list when you save.' : ''; return; } hint.textContent = 'A GC we already work with. Its details were filled in.';
-    f.gc.value = g.name; if (gcb.empty() && g.addr) gcb.set(g.addr, null, true); if (!f.contact.value) f.contact.value = g.contact; if (!f.email.value) f.email.value = g.email; if (!f.phone.value) f.phone.value = g.phone; };
+  // A GC we already work with: its saved address and contact are filled in. A name typed a little differently ("CW Hayes" for "CW Hayes
+  // Construction Company") is offered as a match: 85% alike or more is shown first, as the likely one; 70% and up as possible ones.
+  const useGc = (g) => { hint.textContent = 'A GC we already work with. Its details were filled in.'; f.gc.value = g.name;
+    if (gcb.empty() && g.addr) { gcb.set(g.addr, null, true); gcb.verifyNow(); } if (!f.contact.value) f.contact.value = g.contact; if (!f.email.value) f.email.value = g.email; if (!f.phone.value) f.phone.value = g.phone; };
+  const nearGcs = (name) => known.map((k) => ({ k, s: nameLikeness(name, k.name) })).filter((x) => x.s >= 0.7 && x.k.name.toLowerCase() !== String(name).trim().toLowerCase()).sort((a, b) => b.s - a.s).slice(0, 3);
+  f.gc.onchange = () => { if (readonly) return; const typed = f.gc.value.trim(), g = known.find((x) => x.name.toLowerCase() === typed.toLowerCase()); if (g) return useGc(g);
+    const near = typed ? nearGcs(typed) : [];
+    hint.replaceChildren(...(!typed ? [] : near.length ? [h('span', {}, near[0].s >= 0.85 ? 'This looks like a GC we already work with: ' : 'Is it one of these GCs? '),
+      ...near.map((x) => h('button', { type: 'button', class: 'small' + (x.s >= 0.85 ? ' primary' : ''), style: 'margin:.1rem .3rem .1rem 0', onclick: () => useGc(x.k) }, `${x.k.name} (${Math.round(x.s * 100)}% match)`)), h('span', {}, ' If not, it joins the list as a new GC when you save.')]
+      : [h('span', {}, 'A new GC. It joins the list when you save.')])); };
   const req = (t) => (readonly ? t : lbl(t, true));
+  // ---- address help: a GC address missing (and one on file for this GC) or incomplete, a project address not yet checked. The address
+  // found is offered with how sure the match is; it is used only when the person presses Use This Address.
+  const gcHelp = h('div'), siteHelp = h('div'), help = { gc: gcHelp, project: siteHelp };
+  const offer = (kind, list, title, use) => help[kind].replaceChildren(list.length ? suggestionList(list, use, { title }) : '');
+  const saveAddr = (kind) => async (s) => { try { await api('PUT', '/opportunities/' + full.id, kind === 'gc' ? { gcAddr: { ...s.address, token: s.token } } : { addr: { ...s.address, token: s.token } }); render(); } catch (e) { help[kind].replaceChildren(h('div', { class: 'err' }, e.message)); } };
+  const lookUp = async (kind, a) => { const r = await api('POST', '/address/verify', { ...a, kind }); return r.verified ? [{ address: r.address, line: r.line, token: r.token, confidence: 1 }] : r.suggestions || []; };
+  if (full?.id && canFix) {
+    const ga = full.gcAddr || {}, onFile = (() => { const exact = known.find((x) => x.name.toLowerCase() === String(full.gc || '').toLowerCase() && x.addr?.street); if (exact) return { k: exact, s: 1 }; const n = nearGcs(full.gc || '').filter((x) => x.s >= 0.85 && x.k.addr?.street)[0]; return n || null; })();
+    if (!ga.street && onFile && (readonly || gcb.empty())) lookUp('gc', onFile.k.addr).then((list) => { const best = list[0]; if (best) offer('gc', [best], `GC address on file for ${onFile.k.name}${onFile.s < 1 ? ` (${Math.round(onFile.s * 100)}% name match)` : ''}. Use it?`, readonly ? saveAddr('gc') : (s) => { gcb.set({ ...s.address, verified: true }, s.token, true); help.gc.replaceChildren(); }); }).catch(() => {});
+    else if (readonly && ga.street && (!ga.verified || !ga.state || !ga.zip)) lookUp('gc', ga).then((list) => offer('gc', list, `The GC address is incomplete or not checked${!ga.state ? ' (no state)' : !ga.zip ? ' (no ZIP)' : ''}. Found:`, readonly ? saveAddr('gc') : (s) => { gcb.set({ ...s.address, verified: true }, s.token, true); help.gc.replaceChildren(); })).catch(() => {});
+    if (readonly && full.address && !full.addrVerified) lookUp('project', { street: full.address, city: full.city, state: 'FL', zip: full.zip || '' }).then((list) => offer('project', list, `The project address is incomplete or not checked${!full.zip ? ' (no ZIP)' : ''}. Found:`, readonly ? saveAddr('project') : (s) => { proj.set({ ...s.address, verified: true }, s.token, true); help.project.replaceChildren(); })).catch(() => {});
+  }
+  const roText = (v, kind) => { const s = String(v ?? '').trim(); if (!s) return h('div', { class: 'ro-val muted' }, '—');
+    if (kind === 'url') return /^https:\/\//i.test(s) ? h('div', { class: 'ro-val' }, h('a', { href: s, target: '_blank', rel: 'noopener', title: s }, s)) : h('div', { class: 'ro-val' }, s);
+    if (kind === 'email') return h('div', { class: 'ro-val' }, h('a', { href: 'mailto:' + s }, s));
+    if (kind === 'tel') return h('div', { class: 'ro-val' }, h('a', { href: 'tel:' + s.replace(/[^\d+]/g, '') }, s));
+    return h('div', { class: 'ro-val' }, s); };
+  const show = (el, kind) => (readonly ? roText(el.tagName === 'SELECT' ? (el.value ? el.selectedOptions[0]?.textContent : '') : el.value, kind) : el);
   const nodes = [h('datalist', { id: 'gc-list' }, known.map((g) => h('option', { value: g.name }))),
-    field(req('Project name'), f.name), field(req('Client name'), f.client), field(req('GC name'), f.gc), hint,
-    h('div', { class: 'wide' }, gcb.head, gcb.el),
-    h('div', { class: 'wide' }, h('label', {}, 'GC estimating contact')), field('Name', f.contact), field('Email', f.email), field('Phone', f.phone),
-    h('div', { class: 'wide' }, proj.head, proj.el),
-    field(req('Source'), f.source), h('div', {}, linkLabel, f.link), field(req('Estimator'), f.est),
+    field(req('Project name'), show(f.name), 'wide'), field(req('Client name'), show(f.client)), field(req('GC name'), show(f.gc)), hint,
+    h('div', { class: 'wide' }, gcb.head, gcb.el, gcHelp),
+    h('div', { class: 'wide' }, h('label', {}, 'GC estimating contact')), field('Name', show(f.contact)), field('Email', show(f.email, 'email')), field('Phone', show(f.phone, 'tel')),
+    h('div', { class: 'wide' }, proj.head, proj.el, siteHelp),
+    field(req('Source'), show(f.source)), h('div', readonly ? { class: 'wide' } : {}, linkLabel, show(f.link, 'url')), field(req('Estimator'), show(f.est)),
     field(req('Bid due date'), f.due), field('Due time (ET)', f.time), field('Planned start', f.start),
     h('div', { class: 'wide' }, h('label', {}, req('Project type')), typeBox, h('label', { style: 'text-transform:none;letter-spacing:0;font-size:15px;font-weight:400;margin-top:.5rem;display:block' }, f.mall, ' In a shopping center / mall')),
     h('div', { class: 'wide' }, h('label', {}, 'Trades being considered'), readonly && !(full?.consideredTrades || []).length ? h('span', { class: 'muted' }, 'Chosen by the estimator') : picker.el),
@@ -587,7 +616,7 @@ function bundleSection(o, w, msg) {
 }
 async function opportunityDetail(id, err, w, editing) {
   const o = await api('GET', '/opportunities/' + id), op = await opts(), known = await api('GET', '/gcs/known');
-  const built = buildOpportunityForm(o, op, known, { readonly: !editing }), msg = h('div');
+  const built = buildOpportunityForm(o, op, known, { readonly: !editing, canFix: w }), msg = h('div');
   const save = guard(msg, async () => { await api('PUT', '/opportunities/' + id, built.body()); location.hash = '#/estimating/' + id; render(); });
   return h('div', { class: 'card', style: 'border-color:var(--navy)' }, h('div', { class: 'row spread' }, h('h2', {}, `${o.proposalId ? o.proposalId + ' · ' : ''}${o.name}`), h('div', { class: 'row', style: 'gap:.6rem;align-items:center' }, w && !o.mergedInto && !o.projectId ? h('button', { class: 'small', type: 'button', title: 'Two leads for the same job that were not joined on their own', onclick: () => mergeModal(o).catch((e) => alert(e.message)) }, 'Join Another Lead') : '', h('a', { href: state.estBack || '#/estimating/' + (['New', 'Declined'].includes(o.status) ? 'bids' : o.lastSubmission ? 'submittals' : 'proposals'), onclick: (e) => { e.preventDefault(); closeLead(); } }, 'Close'))),
     h('div', { class: 'row', style: 'margin:.3rem 0 .8rem;flex-wrap:wrap;gap:.5rem' }, statusSelect(o, w), o.expiry === 'expiring' ? h('span', { class: 'neg', style: 'font-size:13px;font-weight:600' }, 'Lead is expiring') : '',
@@ -599,7 +628,7 @@ async function opportunityDetail(id, err, w, editing) {
     (o.gcs || []).length > 1 ? bundleSection(o, w, msg) : '',
     (o.sameSite || []).length ? h('div', { class: 'card', style: 'margin-top:.8rem;padding:.7rem 1rem' }, h('label', {}, 'Other leads at this address'), h('p', { class: 'muted', style: 'margin:.2rem 0;font-size:14px' }, 'The same street: another store at the same center, or the same job under another name.'), o.sameSite.map((x) => h('div', {}, h('a', { href: '#/estimating/' + x.id }, `${x.proposalId ? x.proposalId + ' · ' : ''}${x.name}`), h('span', { class: 'muted' }, ` · ${x.gc}${x.client && x.client !== x.gc ? ' · ' + x.client : ''} · ${x.address} · ${x.statusLabel}`)))) : '',
     (o.siblings || []).length ? h('div', { class: 'card', style: 'margin-top:.8rem;padding:.7rem 1rem' }, h('label', {}, 'Same job, other GCs'), h('p', { class: 'muted', style: 'margin:.2rem 0;font-size:14px' }, 'Each GC has its own proposal and is submitted on its own.'), o.siblings.map((x) => h('div', {}, h('a', { href: '#/estimating/' + x.id }, `${x.proposalId || ''} · ${x.gc}`), h('span', { class: 'muted' }, ` · ${x.statusLabel}`)))) : '',
-    h('div', { style: 'margin-top:.8rem' }, h('label', {}, 'Shared folder'), folderButtons(o, w, 'opportunity', OPTS?.sharepoint !== false)),
+    h('div', { style: 'margin-top:.8rem' }, h('label', {}, 'Project Folder'), folderButtons(o, w, 'opportunity', OPTS?.sharepoint !== false)),
     h('div', { style: 'margin-top:.8rem' }, filesPanel(o, w, err)),
     h('div', { style: 'margin-top:.8rem' }, notesPanel(o, w)),
     await takeoffCard(o, err, w));
@@ -665,7 +694,7 @@ export async function originCard(projectId) {
   // the latest proposal (PDF and Word), including one saved straight into the library folder after the award
   const latestBox = h('div'); api('GET', `/projects/${projectId}/lead-proposals`).then((v) => { if (!v.latestPdf && !v.latestWord && !v.proposalFolderUrl) return;
     latestBox.replaceChildren(h('label', { style: 'margin-top:.6rem' }, 'Latest proposal'), ...[['Latest PDF', v.latestPdf], ['Latest Word', v.latestWord]].filter((x) => x[1]).map(([l, f]) => h('div', {}, h('span', { class: 'pill' }, l), ' ', h('a', { href: f.href, target: '_blank', rel: 'noopener' }, f.name), h('span', { class: 'muted', style: 'font-size:12px' }, f.at ? '  ' + when(f.at) : ''))),
-      v.proposalFolderUrl ? h('div', { style: 'font-size:14px;margin-top:.2rem' }, h('a', { href: v.proposalFolderUrl, target: '_blank', rel: 'noopener' }, 'Open The Proposal Folder In SharePoint')) : ''); }).catch(() => {});
+      ''); }).catch(() => {});
   return h('div', {}, h('div', { class: 'card' }, h('h2', {}, 'From the lead'), h('div', { class: 'form' }, row('Client', o.client), row('GC', o.gc), row('GC contact', [o.contact, o.email, o.phone].filter(Boolean).join(' · ')), row('Project address', o.address), row('Source', o.sourceType), row('Invitation', o.link && h('a', { href: o.link, target: '_blank', rel: 'noopener' }, 'Open invitation')),
     row('Project type', o.type === 'Office / Medical / Other' ? 'Medical / Office' : o.type), row('Estimator', o.estimator), row('Proposal #', o.proposalId), row('Bid due', o.due ? fmtDay(o.due) : ''), row('Accepted', o.acceptedDate ? fmtDay(o.acceptedDate) : ''), row('Trades considered', o.consideredTrades.map((t) => t.name).join(', ')))),
     h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Proposal and submittal'), o.id ? h('a', { href: `#/estimating/${o.id}/chat` }, 'Open The Estimating Chat') : ''), o.submissions.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Version', 'Submitted', 'How', 'Price', 'Trades'].map((t) => h('th', {}, t)))), h('tbody', {}, o.submissions.map((s) => h('tr', {}, h('td', {}, 'v' + s.version), h('td', {}, fmtDay(s.date)), h('td', {}, s.method), h('td', {}, usd(s.price)), h('td', {}, (s.trades || []).map((t) => `${t.name} ${usd(t.amount)}`).join(' · ')))))) : '',

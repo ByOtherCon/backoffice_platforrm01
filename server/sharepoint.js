@@ -114,11 +114,22 @@ export async function renameFile(itemId, filename) {
   const d = await driveId(); const r = await graph('PATCH', `/drives/${d}/items/${itemId}`, { body: { name: cleanFileName(filename) } });
   if (!r) throw new HttpError(404, 'That SharePoint file no longer exists.'); return { id: r.id, name: r.name, webUrl: r.webUrl };
 }
-// Uploads a file into a folder. Files over 4 MB go up in pieces.
-export async function uploadFile(folderId, filename, bytes, mime = 'application/octet-stream') {
+// A file of this name already in the folder (SharePoint names are not case sensitive), or null.
+export async function fileNamed(folderId, filename) {
+  const d = await driveId(), name = cleanFileName(filename) || 'file';
+  const r = await graph('GET', `/drives/${d}/items/${encodeURIComponent(folderId)}:/${encodeURIComponent(name)}?$select=id,name,webUrl,size,folder`);
+  return r && r.id && !r.folder ? { id: r.id, name: r.name, webUrl: r.webUrl, size: r.size ?? null } : null;
+}
+// Uploads a file into a folder. Files over 4 MB go up in pieces. SharePoint is never left to save a second copy as "name 1.pdf": when a
+// file of that name is already there, the same file (same size) is used as it is; a different one is saved over it as its newest
+// version (SharePoint keeps the earlier one in the file's Version History). ifExists: 'keep' uses the one there whatever its size.
+export async function uploadFile(folderId, filename, bytes, mime = 'application/octet-stream', { ifExists = 'replace' } = {}) {
   const d = await driveId(), name = cleanFileName(filename) || 'file', base = `/drives/${d}/items/${folderId}:/${encodeURIComponent(name)}:`;
-  if (bytes.length <= 4 * 1024 * 1024) { const r = await graph('PUT', base + '/content?@microsoft.graph.conflictBehavior=rename', { body: bytes, raw: true, headers: { 'content-type': mime } }); return { id: r.id, name: r.name, webUrl: r.webUrl }; }
-  const sess = await graph('POST', base + '/createUploadSession', { body: { item: { '@microsoft.graph.conflictBehavior': 'rename' } } }); const chunk = 10 * 327680; let last = null;
+  const there = await fileNamed(folderId, name);
+  if (there && (ifExists === 'keep' || Number(there.size) === bytes.length)) return { ...there, existed: true };
+  const how = there ? 'replace' : 'fail';
+  if (bytes.length <= 4 * 1024 * 1024) { const r = await graph('PUT', base + `/content?@microsoft.graph.conflictBehavior=${how}`, { body: bytes, raw: true, headers: { 'content-type': mime } }).catch(async (e) => { if (e.graph === 409) { const x = await fileNamed(folderId, name); if (x) return { ...x, existed: true }; } throw e; }); return { id: r.id, name: r.name, webUrl: r.webUrl, ...(r.existed ? { existed: true } : {}) }; }
+  const sess = await graph('POST', base + '/createUploadSession', { body: { item: { '@microsoft.graph.conflictBehavior': how } } }); const chunk = 10 * 327680; let last = null;
   for (let at = 0; at < bytes.length; at += chunk) {
     const part = bytes.subarray(at, Math.min(bytes.length, at + chunk));
     const r = await gfetch(sess.uploadUrl, { method: 'PUT', headers: { 'content-length': String(part.length), 'content-range': `bytes ${at}-${at + part.length - 1}/${bytes.length}` }, body: part });
@@ -127,10 +138,12 @@ export async function uploadFile(folderId, filename, bytes, mime = 'application/
   return { id: last?.id, name: last?.name ?? name, webUrl: last?.webUrl };
 }
 // Same as uploadFile, but reads the file from disk in pieces, so a large plan set never has to sit in memory.
-export async function uploadFromPath(folderId, filename, filePath, size, mime = 'application/octet-stream') {
+export async function uploadFromPath(folderId, filename, filePath, size, mime = 'application/octet-stream', { ifExists = 'replace' } = {}) {
   const d = await driveId(), name = cleanFileName(filename) || 'file', base = `/drives/${d}/items/${folderId}:/${encodeURIComponent(name)}:`;
-  if (size <= 4 * 1024 * 1024) return uploadFile(folderId, filename, await fs.promises.readFile(filePath), mime);
-  const sess = await graph('POST', base + '/createUploadSession', { body: { item: { '@microsoft.graph.conflictBehavior': 'rename' } } }), chunk = 10 * 327680, fh = await fs.promises.open(filePath, 'r'); let last = null;
+  if (size <= 4 * 1024 * 1024) return uploadFile(folderId, filename, await fs.promises.readFile(filePath), mime, { ifExists });
+  const there = await fileNamed(folderId, name);
+  if (there && (ifExists === 'keep' || Number(there.size) === Number(size))) return { ...there, existed: true };
+  const sess = await graph('POST', base + '/createUploadSession', { body: { item: { '@microsoft.graph.conflictBehavior': there ? 'replace' : 'fail' } } }), chunk = 10 * 327680, fh = await fs.promises.open(filePath, 'r'); let last = null;
   try {
     for (let at = 0; at < size; at += chunk) {
       const len = Math.min(chunk, size - at), buf = Buffer.alloc(len); await fh.read(buf, 0, len, at);

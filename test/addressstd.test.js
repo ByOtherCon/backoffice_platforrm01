@@ -78,3 +78,29 @@ test('the old single-line project address is split in the migration and by older
   // the migration's text split gives the same answer
   const [m] = await q(`SELECT trim((regexp_match('8001 South Orange Blossom Trail, Suite 606, Orlando, FL 32809', '^(.+),\\s*([^,]+),\\s*([A-Za-z]{2})(?:\\s+(\\d{5})(?:-\\d{4})?)?\\.?$'))[1]) AS street`); assert.equal(m.street, '8001 South Orange Blossom Trail, Suite 606');
 });
+
+test('an address missing its state (or not found) is looked up and offered with how sure the match is; nothing is used until the person picks it', async () => {
+  const seen = [];
+  addr.setAddressFetch(async (url) => { const u = new URL(url); seen.push(u.pathname);
+    if (u.pathname.endsWith('/onelineaddress')) { const line = u.searchParams.get('address');
+      const m = /35995/.test(line) ? [{ matchedAddress: '35995 US HWY 27, HAINES CITY, FL, 33844', addressComponents: { city: 'HAINES CITY', state: 'FL', zip: '33844' } }, { matchedAddress: '35959 US HWY 27, HAINES CITY, FL, 33844', addressComponents: { city: 'HAINES CITY', state: 'FL', zip: '33844' } }] : [];
+      return { ok: true, json: async () => ({ result: { addressMatches: m } }) }; }
+    return census(url); });
+  try {
+    // a GC address with no state: two found, the right street number first and confident, the other one a poor match
+    let r = (await call('POST', '/api/address/verify', { street: '35995 Highway 27 North', city: 'Haines City', state: '', zip: '', kind: 'gc' }, asst)).body;
+    assert.equal(r.verified, false); assert.match(r.errors[0], /state/); assert.equal(r.suggestions.length, 2);
+    assert.equal(r.suggestions[0].address.street, '35995 Highway 27 North'); assert.equal(r.suggestions[0].address.zip, '33844'); assert.equal(r.suggestions[0].address.state, 'FL'); assert.ok(r.suggestions[0].confidence >= 0.85, String(r.suggestions[0].confidence));
+    assert.ok(r.suggestions[1].confidence < 0.5); assert.equal(r.suggestions[1].address.street, '35959 Us Hwy 27');
+    // the one picked saves with its token, like any checked address
+    const pick = r.suggestions[0], p = await call('POST', '/api/projects', { name: 'Taco Bell', gcId: gc.id, client: 'C', retainagePct: 10, trades: [{ tradeId: trade.id, amount: 1000 }], addr: { ...pick.address, token: pick.token } }, asst); assert.equal(p.status, 200, JSON.stringify(p.body));
+    // not found as typed: the near ones are offered, and "use it as entered" is still possible
+    r = (await call('POST', '/api/address/verify', { street: '35995 Nowhere Hwy 27', city: 'Haines City', state: 'FL', zip: '33844', kind: 'project' }, asst)).body;
+    assert.equal(r.noMatch, true); assert.match(r.errors[0], /Did you mean/); assert.ok(r.suggestions.length >= 1); assert.ok(r.token);
+    // nothing to look up when the street has no number
+    r = (await call('POST', '/api/address/verify', { street: 'Main', city: 'Tampa', state: '', zip: '', kind: 'gc' }, asst)).body; assert.equal(r.suggestions, undefined);
+  } finally { addr.setAddressFetch(census); }
+  assert.ok(seen.some((p) => p.endsWith('/onelineaddress')));
+  assert.ok(addr.matchConfidence({ street: '100 Main St', city: 'Tampa' }, { street: '100 Main Ave', city: 'Tampa', zip: '33602' }) < 0.85);
+  assert.equal(addr.matchConfidence({ street: '1401 S Hiawassee Rd', city: 'Orlando' }, { street: '1401 South Hiawassee Road', city: 'Orlando', zip: '32835' }), 1);
+});

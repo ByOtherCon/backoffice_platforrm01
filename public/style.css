@@ -325,3 +325,7 @@ button.track-done{background:#e3f4e8;color:#17632f;border-color:#9fd6b0}
 a.sp-link{color:#0e7490}
 a.sp-link::after{content:'SharePoint \2197';display:inline-block;margin-left:.35em;padding:0 .38em;border-radius:4px;background:#0e7490;color:#fff;font-size:10px;font-weight:700;letter-spacing:.02em;line-height:1.55;vertical-align:1px;text-decoration:none}
 a.chat-file.sp-link{border-color:#0e7490;background:#ecfeff}
+
+/* read-only values on the lead form: wrap instead of being cut off; links are live */
+.ro-val{padding:.45rem 0;min-height:2.2rem;font-size:15px;overflow-wrap:anywhere;word-break:break-word;line-height:1.35}.ro-val a{overflow-wrap:anywhere}
+.addr-sug{border:1px solid #f0d58a;background:#fffbea;border-radius:10px;padding:.5rem .75rem;margin-top:.4rem;font-size:14px}

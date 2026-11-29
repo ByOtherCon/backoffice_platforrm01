@@ -21,12 +21,21 @@ const item = (n) => ({ id: n.id, name: n.name, webUrl: 'https://byother.sharepoi
 const kids = (id) => [...nodes.values()].filter((n) => n.parent === id);
 const T0 = Date.now();
 const add = (parent, name, folder = true, extra = {}) => { const n = { id: 'i' + ++seq, name, parent, folder, mtime: new Date(T0 + seq * 1000).toISOString(), ...extra }; nodes.set(n.id, n); return n; };   // each new item is a second newer than the last
+// a file saved where its name is taken, as SharePoint does it
+const putFile = (parent, name, how, extra) => {
+  const there = kids(parent).find((n) => !n.folder && n.name.toLowerCase() === name.toLowerCase());
+  if (!there) return add(parent, name, false, extra);
+  if (how === 'fail') return null;
+  if (how === 'replace') { Object.assign(there, extra, { mtime: new Date(T0 + ++seq * 1000).toISOString(), versions: (there.versions || 1) + 1 }); return there; }
+  const dot = name.lastIndexOf('.'), stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : ''; let i = 1; while (kids(parent).some((n) => n.name.toLowerCase() === `${stem} ${i}${ext}`.toLowerCase())) i++;
+  return add(parent, `${stem} ${i}${ext}`, false, extra);
+};
 const drop = (id) => { for (const k of kids(id)) drop(k.id); nodes.delete(id); };
 const res = (body, status = 200) => ({ ok: status < 400, status, headers: { get: () => null }, json: async () => body });
 const graph = async (url, init = {}) => {
   const u = new URL(url), p = decodeURIComponent(u.pathname + (u.hostname === 'graph.microsoft.com' ? '' : '')), m = init.method || 'GET';
   if (u.hostname === 'login.microsoftonline.com') return res({ access_token: 'tok', expires_in: 3600 });
-  if (u.hostname === 'upload.fake') { const part = Buffer.from(init.body), range = init.headers['content-range'].match(/bytes (\d+)-(\d+)\/(\d+)/); uploads[u.pathname] = [...(uploads[u.pathname] || []), part]; const done = Number(range[2]) + 1 === Number(range[3]); if (!done) return res({}, 202); const n = add(uploads.parent[u.pathname], uploads.name[u.pathname], false, { size: Buffer.concat(uploads[u.pathname]).length }); return res(item(n), 201); }
+  if (u.hostname === 'upload.fake') { const part = Buffer.from(init.body), range = init.headers['content-range'].match(/bytes (\d+)-(\d+)\/(\d+)/); uploads[u.pathname] = [...(uploads[u.pathname] || []), part]; const done = Number(range[2]) + 1 === Number(range[3]); if (!done) return res({}, 202); const n = putFile(uploads.parent[u.pathname], uploads.name[u.pathname], uploads.how?.[u.pathname] || 'rename', { size: Buffer.concat(uploads[u.pathname]).length }); return n ? res(item(n), 201) : res({ error: { code: 'nameAlreadyExists' } }, 409); }
   if (graphDown) return res({ error: { code: 'serviceNotAvailable' } }, 500);
   const base = '/v1.0'; if (!p.startsWith(base)) return res({}, 404); const r = p.slice(base.length);
   let g;
@@ -41,11 +50,13 @@ const graph = async (url, init = {}) => {
   if ((g = r.match(/^\/drives\/drv1\/items\/([^/]+)\/copy$/)) && m === 'POST') { const src = nodes.get(g[1]), to = JSON.parse(init.body).parentReference.id; if (!src || !nodes.get(to)) return res({}, 404); if (kids(to).some((n) => n.name.toLowerCase() === src.name.toLowerCase())) return res({ error: { code: 'nameAlreadyExists' } }, 409); const dup = (n, parent) => { const c = add(parent, n.name, n.folder, { size: n.size, bytes: n.bytes }); for (const k of kids(n.id)) dup(k, c.id); }; dup(src, to); return res({}, 202); }
   if ((g = r.match(/^\/drives\/drv1\/items\/([^/]+)$/)) && m === 'DELETE') { if (!nodes.get(g[1])) return res({}, 404); drop(g[1]); return res({}, 204); }
   if ((g = r.match(/^\/drives\/drv1\/items\/([^/]+)$/)) && m === 'PATCH') { const n = nodes.get(g[1]); if (!n) return res({}, 404); n.name = JSON.parse(init.body).name; return res(item(n)); }
-  if ((g = r.match(/^\/drives\/drv1\/items\/([^/]+):\/(.+):\/content$/)) && m === 'PUT') { const n = add(g[1], g[2], false, { size: init.body.length, text: Buffer.from(init.body).toString('latin1').slice(0, 20), bytes: init.body.length < 2e6 ? Buffer.from(init.body) : null }); return res(item(n), 201); }
+  if ((g = r.match(/^\/drives\/drv1\/items\/([^/]+):\/(.+):\/content$/)) && m === 'PUT') { const n = putFile(g[1], g[2], u.searchParams.get('@microsoft.graph.conflictBehavior') || 'replace', { size: init.body.length, text: Buffer.from(init.body).toString('latin1').slice(0, 20), bytes: init.body.length < 2e6 ? Buffer.from(init.body) : null }); return n ? res(item(n), 201) : res({ error: { code: 'nameAlreadyExists' } }, 409); }
+  // a file by its name in a folder
+  if ((g = r.match(/^\/drives\/drv1\/items\/([^/:]+):\/([^:]+)$/)) && m === 'GET') { const n = kids(g[1]).find((k) => k.name.toLowerCase() === g[2].toLowerCase()); return n ? res(item(n)) : res({}, 404); }
   // reading a file back: its details, then its bytes
   if ((g = r.match(/^\/drives\/drv1\/items\/([^/]+)\/content$/)) && m === 'GET') { const n = nodes.get(g[1]); if (!n?.bytes) return res({}, 404); return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => n.bytes.buffer.slice(n.bytes.byteOffset, n.bytes.byteOffset + n.bytes.length) }; }
   if ((g = r.match(/^\/drives\/drv1\/items\/([^/]+)$/)) && m === 'GET') { const n = nodes.get(g[1]); if (!n) return res({}, 404); return res(item(n)); }
-  if ((g = r.match(/^\/drives\/drv1\/items\/([^/]+):\/(.+):\/createUploadSession$/))) { const key = '/' + (++seq); uploads.parent = { ...(uploads.parent || {}), [key]: g[1] }; uploads.name = { ...(uploads.name || {}), [key]: g[2] }; return res({ uploadUrl: 'https://upload.fake' + key }); }
+  if ((g = r.match(/^\/drives\/drv1\/items\/([^/]+):\/(.+):\/createUploadSession$/))) { const key = '/' + (++seq); uploads.parent = { ...(uploads.parent || {}), [key]: g[1] }; uploads.name = { ...(uploads.name || {}), [key]: g[2] }; uploads.how = { ...(uploads.how || {}), [key]: JSON.parse(init.body || '{}').item?.['@microsoft.graph.conflictBehavior'] || 'rename' }; return res({ uploadUrl: 'https://upload.fake' + key }); }
   // a web address looked up through /shares/u!<base64url>/driveItem
   if ((g = r.match(/^\/shares\/u!([^/]+)\/driveItem$/)) && m === 'GET') { const want = Buffer.from(g[1], 'base64url').toString(); const n = [...nodes.values()].find((x) => x.parent && item(x).webUrl === want); return n ? res(item(n)) : res({}, 404); }
   return res({ error: { code: 'notFound' } }, 404);
@@ -481,4 +492,24 @@ test('a subcontractor\'s W-9 and insurance are filed in ByOther / Subcontractors
   const docs = await q('SELECT category, project_id, sp_url FROM documents WHERE id = ANY($1::uuid[]) ORDER BY category', [[coi, w9]]);
   assert.ok(docs.every((d) => d.project_id === null && /\/Subcontractors\/Rivera%20Drywall%20LLC\//.test(d.sp_url)), JSON.stringify(docs));
   assert.deepEqual(await sv.fileComplianceDocs(), { filed: 0, removed: 0 });   // run again: nothing to do
+});
+
+test('no "name 1.pdf": the same file again is not saved twice, a changed one replaces it as its newest version, and copies made before are removed', async () => {
+  const id = await mk({ name: 'No Copies', gc: 'Copy GC', addr: await addrOk('7 Copy St', 'Orlando', '32801') });
+  const f = await syncNow(id, true); assert.equal(f.linked, true);
+  const dir = find('ByOther', YEAR, 'Copy GC', 'No Copies_Orlando', '02. Proposal'); assert.ok(dir);
+  const pdfA = Buffer.from('%PDF-1.4 the proposal'), pdfB = Buffer.from('%PDF-1.4 the proposal, changed');
+  const a = await SP.uploadFile(dir.id, 'byOther Proposal-No Copies.pdf', pdfA, 'application/pdf');
+  const again = await SP.uploadFile(dir.id, 'byOther Proposal-No Copies.pdf', pdfA, 'application/pdf'); assert.equal(again.existed, true); assert.equal(again.id, a.id);
+  const changed = await SP.uploadFile(dir.id, 'BYOTHER Proposal-No Copies.pdf', pdfB, 'application/pdf'); assert.equal(changed.id, a.id);   // names are not case sensitive
+  assert.deepEqual(kids(dir.id).map((n) => n.name), ['byOther Proposal-No Copies.pdf']); assert.equal(nodes.get(a.id).size, pdfB.length); assert.equal(nodes.get(a.id).versions, 2);
+  // the backup copy made by the sync never writes over the library's file
+  assert.equal((await SP.uploadFile(dir.id, 'byOther Proposal-No Copies.pdf', pdfA, 'application/pdf', { ifExists: 'keep' })).existed, true); assert.equal(nodes.get(a.id).size, pdfB.length);
+  // a copy SharePoint made before ("name 1.pdf", same size) is removed by the next sync, and what pointed at it points at the original
+  const copy = add(dir.id, 'byOther Proposal-No Copies 1.pdf', false, { size: pdfB.length }), other = add(dir.id, 'Unit 1.pdf', false, { size: 5 });
+  const [{ id: fid }] = await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,mime,size,sp_item_id,sp_url) VALUES ($1,'Proposal','byOther Proposal-No Copies 1.pdf','application/pdf',$2,$3,$4) RETURNING id`, [id, pdfB.length, copy.id, item(copy).webUrl]);
+  const s = await syncNow(id, true); assert.equal(s.sync.copies, 1, JSON.stringify(s.sync));
+  assert.deepEqual(kids(dir.id).map((n) => n.name).sort(), ['Unit 1.pdf', 'byOther Proposal-No Copies.pdf']); assert.ok(nodes.get(other.id));   // "Unit 1.pdf" has no "Unit.pdf": left alone
+  assert.equal((await q('SELECT sp_item_id FROM opportunity_files WHERE id=$1', [fid]))[0].sp_item_id, a.id);
+  assert.ok((await q('SELECT body FROM opportunity_notes WHERE opportunity_id=$1', [id])).some((n) => /^Duplicate copies removed from the SharePoint folder/.test(n.body)));
 });

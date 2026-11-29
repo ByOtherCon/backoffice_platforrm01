@@ -404,7 +404,7 @@ export async function uploadFile(user, id, bytes, filename, kind = 'Proposal', g
   const [same] = kind === 'Proposal' && bytes.length ? await q(`SELECT id, name, parsed, mime, sp_url, sp_removed_at, storage_key FROM opportunity_files WHERE opportunity_id=$1 AND kind=$2 AND sha256=$3 ORDER BY created_at LIMIT 1`, [id, kind, sha256(bytes)]) : [];
   if (same) {
     let inLibrary = !!same.sp_url && !same.sp_removed_at;
-    if (!inLibrary && same.storage_key) { await q('UPDATE opportunity_files SET sp_removed_at=NULL, sp_url=NULL, sp_item_id=NULL WHERE id=$1', [same.id]); const again = await folders.pushOpportunityFile(id, { kind, filename: same.name, bytes, mime: same.mime, gc: forGc }); if (again?.webUrl) { await q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3 WHERE id=$1', [same.id, again.webUrl, again.id ?? null]); inLibrary = true; } }
+    if (!inLibrary && same.storage_key) { await q('UPDATE opportunity_files SET sp_removed_at=NULL, sp_url=NULL, sp_item_id=NULL WHERE id=$1', [same.id]); const again = await folders.pushOpportunityFile(id, { kind, filename: same.name, bytes, mime: same.mime, gc: forGc }); if (again?.webUrl) { await q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3, name=COALESCE($4,name) WHERE id=$1', [same.id, again.webUrl, again.id ?? null, again.name && again.name !== same.name ? again.name.slice(0, 200) : null]); inLibrary = true; } }
     return { fileId: same.id, name: same.name, parsed: same.parsed ?? null, aiError: null, sharepoint: inLibrary, reused: true };
   }
   const f = await saveFile(bytes, filename); let parsed = null, aiError = null;
@@ -468,16 +468,18 @@ export async function removeProposal(user, id, b) {
   const cols = 'id, name, storage_key, submission_id, sp_item_id';
   const [f] = fileId ? await q(`SELECT ${cols} FROM opportunity_files WHERE id=$1 AND opportunity_id=$2 AND kind='Proposal'`, [fileId, id]) : await q(`SELECT ${cols} FROM opportunity_files WHERE sp_item_id=$1 AND opportunity_id=$2 AND kind='Proposal'`, [itemId, id]);
   if (fileId && !f) throw new HttpError(404, 'File not found.');
-  const lib = await folders.removeLibraryProposal(id, { itemId: itemId ?? f?.sp_item_id ?? null, name: f?.name ?? null });   // a SharePoint error stops here: nothing is half removed
+  // the record's own SharePoint file is the one removed (never another item sent from the page); a SharePoint error stops here: nothing is half removed
+  const lib = await folders.removeLibraryProposal(id, { itemId: f?.sp_item_id ?? itemId ?? null, name: f?.sp_item_id ? null : f?.name ?? null, rowId: f?.id ?? null });
+  const gone = !!lib && !lib.shared;
   if (!f && !lib) throw new HttpError(404, 'That file is not in the proposal folder of this lead.');
   const name = f?.name ?? lib.name;
   await tx(async (t) => {
     if (f?.submission_id) await t('UPDATE opportunity_files SET sp_removed_at=now(), sp_url=NULL, sp_item_id=NULL WHERE id=$1', [f.id]);
     else if (f) await t('DELETE FROM opportunity_files WHERE id=$1', [f.id]);
-    await sys(t, id, user, `Proposal file "${name}" removed by ${who(user)}${lib ? ' (also from the SharePoint folder; it is in the SharePoint recycle bin)' : ''}.${f?.submission_id ? ' It was submitted, so it stays on that submission\'s record.' : ''}`);
+    await sys(t, id, user, `Proposal file "${name}" removed by ${who(user)}${lib ? ' (also from the SharePoint folder; it is in the SharePoint recycle bin)' : lib?.shared ? ' (the SharePoint file stays: another record on this lead still uses it)' : ''}.${f?.submission_id ? ' It was submitted, so it stays on that submission\'s record.' : ''}`);
   });
   if (f && !f.submission_id && f.storage_key) { const fs = await import('node:fs'); await fs.promises.rm(path.join(UPLOAD_DIR, path.basename(f.storage_key)), { force: true }); }
-  return { ok: true, name, library: !!lib, kept: !!f?.submission_id };
+  return { ok: true, name, library: gone, kept: !!f?.submission_id };
 }
 // Applying prices (also used by the plan takeoff, after a person has checked the numbers).
 export async function setTradePrices(user, id, prices) {
@@ -607,7 +609,7 @@ export async function copyProposalFile(user, id, fileId) {
   const bytes = await fsm.promises.readFile(path.join(UPLOAD_DIR, path.basename(f.storage_key)));
   await fsm.promises.writeFile(path.join(UPLOAD_DIR, key), bytes, { mode: 0o600 });
   const [row] = await q('INSERT INTO opportunity_files(opportunity_id,kind,name,storage_key,mime,size,created_by,sha256) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id', [id, 'Proposal', f.name, key, f.mime, f.size, user.id, f.sha256]);
-  folders.pushOpportunityFile(id, { kind: 'Proposal', filename: f.name, bytes, mime: f.mime }).then((up) => (up?.webUrl ? q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3 WHERE id=$1', [row.id, up.webUrl, up.id ?? null]) : null)).catch(() => {});
+  folders.pushOpportunityFile(id, { kind: 'Proposal', filename: f.name, bytes, mime: f.mime }).then((up) => (up?.webUrl ? q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3, name=COALESCE($4,name) WHERE id=$1', [row.id, up.webUrl, up.id ?? null, up.name && up.name !== f.name ? up.name.slice(0, 200) : null]) : null)).catch(() => {});
   await q(`INSERT INTO opportunity_notes(opportunity_id,user_id,kind,body) VALUES ($1,$2,'System',$3)`, [id, user.id, `Proposal "${f.name}" copied here from another lead for the same job by ${who(user)}, to submit it to this GC too.`]);
   return { fileId: row.id, name: f.name };
 }

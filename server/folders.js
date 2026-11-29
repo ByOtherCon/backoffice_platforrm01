@@ -230,6 +230,7 @@ export async function syncOpportunity(id, { force = false } = {}) {
     const extras = await extraFolders(id);
     const [lead] = await q('SELECT name, gc_name, city, proposal_id, sp_path, invitations FROM opportunities WHERE id=$1', [id]), others = await otherGcs(id, lead);
     const taken = new Set((await q('SELECT lower(name) AS n FROM opportunity_files WHERE opportunity_id=$1', [id])).map((r) => r.n));
+    const owned = new Map((await q('SELECT id, sp_item_id FROM opportunity_files WHERE opportunity_id=$1 AND sp_item_id IS NOT NULL AND sp_removed_at IS NULL', [id])).map((r) => [r.sp_item_id, r.id]));
     const { UPLOAD_DIR } = await import('./documents.js'), subs = new Map(), done = [], fixed = [], shortened = [], removed = [], failed = [];
     const gone = async (f) => { await q('UPDATE opportunity_files SET sp_removed_at=now() WHERE id=$1', [f.id]); removed.push(f.name); };
     const rename = async (f, name) => { await q('UPDATE opportunity_files SET name=$2 WHERE id=$1', [f.id, name]); taken.delete(f.name.toLowerCase()); taken.add(name.toLowerCase()); };
@@ -239,7 +240,9 @@ export async function syncOpportunity(id, { force = false } = {}) {
         const subName = SUBFOLDER[f.kind] || SUBFOLDER.Other, owner = mirrored(f.kind) ? null : ownerOf(others, f.meta?.gc); if (owner && !owner.folder) continue;   // another GC's proposal waits for that GC's folder
         const home = owner?.folder ?? null, base = home?.sp_item_id ?? dir.id, key = base + '|' + subName;
         if (!subs.has(key)) { const sf = await SP.ensureFolder(base, subName); subs.set(key, { id: sf.id, kids: await SP.listFolder(sf.id) }); }
-        const sub = subs.get(key), same = (x, y) => (cleanFileName(x) || x).toLowerCase() === (cleanFileName(y) || y).toLowerCase(), named = (n) => sub.kids.find((k) => !k.folder && !k.claimed && same(k.name, n));
+        const sub = subs.get(key), same = (x, y) => (cleanFileName(x) || x).toLowerCase() === (cleanFileName(y) || y).toLowerCase();
+        // a library file another record of this lead already points at is that record's, never this one's; a match by name must be the same size
+        const free = (k) => !k.folder && !k.claimed && !(owned.has(k.id) && owned.get(k.id) !== f.id), named = (n) => sub.kids.find((k) => free(k) && same(k.name, n) && (k.size == null || Number(k.size) === Number(f.size)));
         // a proposal the app wrote under a name too long for Word gets the shorter one (in the library and here), unless that name is in use
         let target = fittedName(home ? { ...lead, gc_name: home.gc_name, sp_path: home.sp_path } : lead, f); if (target !== f.name && taken.has(target.toLowerCase())) target = f.name;
         if (f.sp_item_id) {   // copied before: found again by the library's own id
@@ -251,10 +254,10 @@ export async function syncOpportunity(id, { force = false } = {}) {
           if (url !== f.sp_url) await q('UPDATE opportunity_files SET sp_url=$2 WHERE id=$1', [f.id, url]);
           continue;
         }
-        const there = named(target) ?? (f.sp_url ? sub.kids.find((k) => !k.folder && !k.claimed && k.webUrl === f.sp_url) ?? null : null), prev = !there && target !== f.name ? named(f.name) : null;
+        const there = named(target) ?? (f.sp_url ? sub.kids.find((k) => free(k) && k.webUrl === f.sp_url) ?? null : null), prev = !there && target !== f.name ? named(f.name) : null;
         // A copy saved before file names kept their ending: the name was cut at 90 characters, which dropped ".pdf" or ".docx" from a long
         // one. The same file (same size, the cut name, no ending) is given its real name instead of being copied a second time.
-        const cut = cleanName(f.name).toLowerCase(), broken = there || prev || cut === (cleanFileName(f.name) || f.name).toLowerCase() ? null : sub.kids.find((k) => !k.folder && !k.claimed && !/\.[a-z0-9]{1,8}$/i.test(k.name) && k.name.toLowerCase().startsWith(cut) && Number(k.size) === Number(f.size));
+        const cut = cleanName(f.name).toLowerCase(), broken = there || prev || cut === (cleanFileName(f.name) || f.name).toLowerCase() ? null : sub.kids.find((k) => free(k) && !/\.[a-z0-9]{1,8}$/i.test(k.name) && k.name.toLowerCase().startsWith(cut) && Number(k.size) === Number(f.size));
         let up = there, how = there ? 'there' : 'copied';
         const old = prev || broken;
         if (old) { try { up = await SP.renameFile(old.id, target); old.name = up.name; how = broken ? 'fixed' : 'there'; } catch { target = f.name; up = prev; how = 'there'; } }   // a rename that is refused (the file is open) leaves everything as it was
@@ -262,8 +265,10 @@ export async function syncOpportunity(id, { force = false } = {}) {
         if (!up && f.sp_url) { await gone(f); continue; }   // it was copied before and is not there any more: taken out by hand, so it is not put back
         if (!up) { up = await SP.uploadFromPath(sub.id, target, file, Number(f.size) || fs.statSync(file).size, f.mime || 'application/octet-stream', { skip: sub.kids.filter((k) => k.claimed).map((k) => k.id) }); if (up.name && up.name !== target && !taken.has(up.name.toLowerCase())) target = up.name; sub.kids.push({ id: up.id, name: up.name ?? target, folder: false, webUrl: up.webUrl, size: f.size, claimed: true }); how = 'copied'; }
         if (target !== f.name) { await rename(f, target); shortened.push(target); }
-        if (f.kind === 'Plans') { await q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3, storage_key=NULL WHERE id=$1', [f.id, up.webUrl ?? null, up.id ?? null]); await fs.promises.rm(file, { force: true }); }   // big plan sets live in the library only, as when they are uploaded
+        const sizeOk = how === 'copied' || up.size == null || Number(up.size) === Number(f.size) || Number((there || old)?.size) === Number(f.size);
+        if (f.kind === 'Plans' && sizeOk) { await q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3, storage_key=NULL WHERE id=$1', [f.id, up.webUrl ?? null, up.id ?? null]); await fs.promises.rm(file, { force: true }); }   // big plan sets live in the library only, as when they are uploaded
         else await q('UPDATE opportunity_files SET sp_url=$2, sp_item_id=$3 WHERE id=$1', [f.id, up.webUrl ?? null, up.id ?? null]);
+        if (up.id) owned.set(up.id, f.id);
         if (how === 'copied') done.push(target); else if (how === 'fixed') fixed.push(target);
       } catch (e) { failed.push(`${f.name}: ${oneLine(e)}`); }
     }
@@ -390,14 +395,14 @@ export async function proposalView(oppId) {
 
 // Deletes one proposal file from the lead's library folders (02. Proposal of the main GC or of another GC of a bundle), by the library's
 // id or, failing that, by name. Only a file that really is in one of those folders can be deleted this way. Returns its name, or null.
-export async function removeLibraryProposal(oppId, { itemId = null, name = null }) {
+export async function removeLibraryProposal(oppId, { itemId = null, name = null, rowId = null }) {
   pdfSeen.delete(oppId);
   if (!enabled()) return null;
   const [o] = await q('SELECT sp_item_id FROM opportunities WHERE id=$1', [oppId]); if (!o) throw new HttpError(404, 'Opportunity not found.');
   const want = name ? (cleanFileName(name) || name).toLowerCase() : null;
   for (const folderId of [o.sp_item_id, ...(await extraFolders(oppId)).map((x) => x.sp_item_id)].filter(Boolean)) {
     const kids = (await SP.listPath(folderId, SUBFOLDER.Proposal)).filter((k) => !k.folder), hit = (itemId && kids.find((k) => k.id === itemId)) || (!itemId && want && kids.find((k) => k.name.toLowerCase() === want));
-    if (hit) { const [{ n }] = await q('SELECT count(*)::int AS n FROM opportunity_files WHERE opportunity_id=$1 AND sp_item_id=$2 AND sp_removed_at IS NULL', [oppId, hit.id]); if (n > 1) return { name: hit.name, shared: true };   // still another record's file: left in the folder
+    if (hit) { const [{ n }] = await q('SELECT count(*)::int AS n FROM opportunity_files WHERE opportunity_id=$1 AND sp_item_id=$2 AND sp_removed_at IS NULL AND id IS DISTINCT FROM $3::uuid', [oppId, hit.id, rowId]); if (n > 0) return { name: hit.name, shared: true };   // another record's file: left in the folder
       await SP.deleteItem(hit.id); return { name: hit.name }; }
   }
   return null;

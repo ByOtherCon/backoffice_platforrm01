@@ -18,7 +18,9 @@ export function tokenValid(a, token) {
 }
 
 // Street text the geocoder can match: unit / suite / space numbers are taken out (the person's own wording is what gets saved).
-const forGeocoder = (street) => street.replace(/,?\s*\b(suite|ste|unit|apt|apartment|bldg|building|space|spc|room|rm|floor|fl)\b\.?\s*#?\s*[\w-]+/gi, '').replace(/,?\s*#\s*[\w-]+/g, '').replace(/\s+/g, ' ').trim();
+const UNIT = /,?\s*\b(?:suite|ste|unit|apt|apartment|bldg|building|space|spc|room|rm|floor|fl)\b\.?\s*#?\s*[\w-]+|,?\s*#\s*[\w-]+/gi;
+const forGeocoder = (street) => street.replace(UNIT, '').replace(/\s+/g, ' ').trim();
+const unitsOf = (street) => (String(street).match(UNIT) || []).map((u) => u.replace(/^,?\s*/, ''));
 // ---- suggestions: what the person typed is looked up as one line (state, ZIP or city missing, a small misspelling) and the addresses
 // found are offered with how sure the match is. Nothing is filled in until the person presses Use This Address.
 const ABBR = { north: 'n', south: 's', east: 'e', west: 'w', northeast: 'ne', northwest: 'nw', southeast: 'se', southwest: 'sw', street: 'st', road: 'rd', avenue: 'ave', drive: 'dr', boulevard: 'blvd', highway: 'hwy', parkway: 'pkwy', lane: 'ln', court: 'ct', place: 'pl', circle: 'cir', terrace: 'ter', trail: 'trl', suite: 'ste', us: '', 'u.s.': '', state: '', sr: 'hwy', route: 'hwy', rte: 'hwy' };
@@ -34,10 +36,12 @@ export function matchConfidence(typed, found) {
   const t = words(forGeocoder(typed.street)), f = words(forGeocoder(found.street)), num = (w) => (w.find((x) => /^\d/.test(x)) || '').match(/^\d+/)?.[0] || '';
   const rest = (w) => { const n = num(w); let gone = false; return w.filter((x) => { if (!gone && n && /^\d/.test(x) && x.match(/^\d+/)[0] === n) { gone = true; return false; } return true; }).join(' '); };
   if (num(t) && num(t) !== num(f)) return Math.round(0.3 * likeness(t.join(' '), f.join(' ')) * 100) / 100;
-  const street = likeness(rest(t), rest(f));
+  const street = likeness(rest(t), rest(f)), DIR = new Set(['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']);
+  const dirs = (w) => new Set(w.filter((x) => DIR.has(x))), dt = dirs(t), df = dirs(f), clash = dt.size && df.size && [...dt].some((x) => !df.has(x));
   const city = typed.city ? likeness(typed.city.toLowerCase(), String(found.city || '').toLowerCase()) : 1;
   const zip = typed.zip && found.zip ? (typed.zip.slice(0, 5) === found.zip.slice(0, 5) ? 1 : 0.5) : 1;
-  return Math.round((0.3 + 0.45 * street + 0.25 * city) * zip * 100) / 100;
+  const score = Math.round((0.3 + 0.45 * street + 0.25 * city) * zip * 100) / 100;
+  return clash ? Math.min(score, 0.84) : score;
 }
 const titleCase = (x) => String(x || '').toLowerCase().replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
 export async function suggestAddresses(b, { florida = false } = {}) {
@@ -56,11 +60,14 @@ export async function suggestAddresses(b, { florida = false } = {}) {
     // two or more close matches (East and West Main St): only the very street typed stays sure; without it, each is only a possible one
     const typedWords = words(forGeocoder(a.street)).join(' '), exact = found.find((y) => words(y.x.street).join(' ') === typedWords);
     if (found.filter((y) => y.confidence >= 0.85).length > 1) for (const y of found) if (y !== exact) y.confidence = Math.min(y.confidence, 0.84);
-    const unit = (a.street.match(/\b(suite|ste|unit|apt|apartment|bldg|building|space|spc|room|rm|floor)\b\.?\s*#?\s*[\w-]+|#\s*[\w-]+/i) || [''])[0];
+    const units = unitsOf(a.street), house = (forGeocoder(a.street).match(/^\s*(\d+)([-\s]?[A-Za-z])?(?=\s)/) || []);
     return found.map(({ x, confidence }) => {
-      // the person's own wording is kept only when it is the very same street; otherwise the street Census found (plus the typed suite)
+      // the person's own wording is kept only when it is the very same street; otherwise the street Census found, with the typed house
+      // letter (12-A) and suite / floor carried onto it
       const same = words(forGeocoder(a.street)).join(' ') === words(x.street).join(' ');
-      const use = cleanAddr({ ...x, street: same ? a.street : unit && !x.street.toLowerCase().includes(unit.toLowerCase()) ? `${x.street} ${unit}` : x.street });
+      let street = x.street; if (house[2] && street.match(/^\d+/)?.[0] === house[1]) street = street.replace(/^\d+/, house[1] + house[2]);
+      street = [street, ...units.filter((u) => !street.toLowerCase().includes(u.toLowerCase()))].join(' ');
+      const use = cleanAddr({ ...x, street: same ? a.street : street });
       return { address: use, line: addrLine(use), confidence, token: tokenFor(use, 'census') };
     }).sort((x, y) => y.confidence - x.confidence);
   } catch { return []; }

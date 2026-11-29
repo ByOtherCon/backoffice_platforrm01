@@ -124,12 +124,15 @@ export async function fileNamed(folderId, filename) {
 // as it is ({ existed: true }); a different file of that name gets its own name, "name (2).pdf", picked here. `skip` lists item ids that
 // are already another record's file and so are never "the same file".
 const withNumber = (name, n) => { const dot = name.lastIndexOf('.'); return dot > 0 ? `${name.slice(0, dot)} (${n})${name.slice(dot)}` : `${name} (${n})`; };
-export async function placeFor(folderId, filename, size, { skip = [] } = {}) {
+export async function placeFor(folderId, filename, size, { skip = [], bytes = null } = {}) {
   const name = cleanFileName(filename) || 'file';
+  const same = async (there) => { if (Number(there.size) !== Number(size) || skip.includes(there.id)) return false;
+    if (!bytes || bytes.length > 25 * 1024 * 1024) return true;   // a big plan set: the same name and size is taken as the same file
+    try { return Buffer.compare((await downloadFile(there.id)).bytes, bytes) === 0; } catch { return false; } };
   for (let n = 1; n <= 50; n++) {
     const want = n === 1 ? name : withNumber(name, n), there = await fileNamed(folderId, want);
     if (!there) return { name: want };
-    if (Number(there.size) === Number(size) && !skip.includes(there.id)) return { existing: { ...there, existed: true } };
+    if (await same(there)) return { existing: { ...there, existed: true } };
   }
   throw new HttpError(409, `There are already 50 files named like ${name} in that folder.`);
 }
@@ -137,7 +140,7 @@ export async function placeFor(folderId, filename, size, { skip = [] } = {}) {
 export async function uploadFile(folderId, filename, bytes, mime = 'application/octet-stream', opts = {}) {
   const d = await driveId();
   for (let attempt = 0; attempt < 3; attempt++) {
-    const spot = await placeFor(folderId, filename, bytes.length, opts); if (spot.existing) return spot.existing;
+    const spot = await placeFor(folderId, filename, bytes.length, { ...opts, bytes }); if (spot.existing) return spot.existing;
     try { return await putBytes(d, folderId, spot.name, bytes, mime); } catch (e) { if (e.graph !== 409) throw e; }   // taken a moment ago: look again
   }
   throw new HttpError(409, `${filename} could not be saved: its name kept being taken.`);

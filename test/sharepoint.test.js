@@ -541,3 +541,27 @@ test('two different plan sets with the same name (an original and a revised one)
   const third = await folders.pushOpportunityFilePath(id, { kind: 'Plans', filename: 'Bid Set.pdf', filePath: path.join(UPLOAD_DIR, 'two-y.pdf'), size: await put('two-y.pdf', '%PDF-1.4 a third set'), mime: 'application/pdf' });
   assert.equal(third.name, 'Bid Set (3).pdf'); assert.equal(kids(dl.id).length, 3);
 });
+
+test('a revised plan set whose copy did not reach SharePoint is never tied to the original by its name, and same-size different files are not taken as the same', async () => {
+  const fs = await import('node:fs'), path = await import('node:path'), { UPLOAD_DIR } = await import('../server/documents.js');
+  const id = await mk({ name: 'Revised Set', gc: 'Rev GC', addr: await addrOk('11 Rev St', 'Orlando', '32801') });
+  await syncNow(id, true); const dl = SP.settings() && find('ByOther', YEAR, 'Rev GC', 'Revised Set_Orlando', '01. DL'); assert.ok(dl);
+  // the original is in the library only (the app's copy was removed after it was copied)
+  const orig = add(dl.id, 'Bid Set.pdf', false, { size: 21, bytes: Buffer.from('%PDF-1.4 original 001') });
+  await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,mime,size,sp_item_id,sp_url) VALUES ($1,'Plans','Bid Set.pdf','application/pdf',21,$2,$3)`, [id, orig.id, item(orig).webUrl]);
+  // the revised one, same name, is still only in the app
+  const text = '%PDF-1.4 revised set with more sheets'; await fs.promises.writeFile(path.join(UPLOAD_DIR, 'rev-b.pdf'), text);
+  const [rev] = await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,storage_key,mime,size,meta) VALUES ($1,'Plans','Bid Set.pdf','rev-b.pdf','application/pdf',$2,'{"revision":true}') RETURNING id`, [id, Buffer.byteLength(text)]);
+  await syncNow(id, true);
+  const r = (await q('SELECT name, sp_item_id, storage_key FROM opportunity_files WHERE id=$1', [rev.id]))[0];
+  assert.notEqual(r.sp_item_id, orig.id); assert.equal(r.name, 'Bid Set (2).pdf'); assert.equal(nodes.get(r.sp_item_id).size, Buffer.byteLength(text)); assert.equal(nodes.get(orig.id).size, 21);
+  // same name and same size but different bytes: a file of its own
+  const dir = find('ByOther', YEAR, 'Rev GC', 'Revised Set_Orlando', '02. Proposal'), p1 = Buffer.from('%PDF-1.4 AAAA'), p2 = Buffer.from('%PDF-1.4 BBBB');
+  const a = await SP.uploadFile(dir.id, 'P.pdf', p1, 'application/pdf'), b = await SP.uploadFile(dir.id, 'P.pdf', p2, 'application/pdf'), c = await SP.uploadFile(dir.id, 'P.pdf', p1, 'application/pdf');
+  assert.equal(b.name, 'P (2).pdf'); assert.equal(c.id, a.id); assert.equal(c.existed, true);
+  // removing a proposal record whose SharePoint file another record still uses leaves that file in the folder
+  const [x1] = await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,mime,size,sp_item_id,sp_url) VALUES ($1,'Proposal','P.pdf','application/pdf',$2,$3,$4) RETURNING id`, [id, p1.length, a.id, a.webUrl]);
+  const [x2] = await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,mime,size,sp_item_id,sp_url) VALUES ($1,'Proposal','P copy.pdf','application/pdf',$2,$3,$4) RETURNING id`, [id, p1.length, a.id, a.webUrl]);
+  const del = await call('POST', `/api/opportunities/${id}/proposals/remove`, { fileId: x2.id }, est); assert.equal(del.status, 200, JSON.stringify(del.body)); assert.equal(del.body.library, false);
+  assert.ok(nodes.get(a.id)); assert.equal((await q('SELECT count(*)::int AS n FROM opportunity_files WHERE id=$1', [x1.id]))[0].n, 1);
+});

@@ -188,6 +188,8 @@ export function safeInviteLink(link) {
 export function inviteSource(link, fromLine = '') {
   const host = (() => { try { return new URL(link).hostname.toLowerCase(); } catch { return ''; } })();
   if (/buildingconnected\.com/i.test(fromLine) || /(^|\.)buildingconnected\.com$/.test(host)) return 'Building Connected';
-  if (/(^|\.)planhub\.com$/.test(host)) return 'PlanHub';
+  if (/planhub\.com/i.test(fromLine) || /(^|\.)planhub\.com$/.test(host)) return 'PlanHub';
+  // plans shared through a file-share link in an ordinary email are still a request emailed to us, not a bid portal
+  if (/(^|\.)(dropbox|box|wetransfer)\.com$|^(drive|docs)\.google\.com$|(^|\.)sharepoint\.com$|(^|\.)onedrive\.live\.com$|^1drv\.ms$/.test(host)) return 'Email';
   return host ? 'GC Bid Portal' : 'Email';
 }

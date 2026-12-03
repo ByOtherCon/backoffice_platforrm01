@@ -28,7 +28,8 @@ const CLAUDE = {
   t4: { name: 'Sunglass Hut - Lutz Premium Outlets', gc: 'Marco Contractors', contactName: '', email: 'made.up@marco.example', phone: '', city: 'Lutz', state: 'FL', address: '2382 Grand Cypress Drive', due: '2037-11-20', dueEvidence: 'Bids are due 11/20/2037', dueTime: '12:00', link: 'https://evil.example/phish', type: 'Retail', mall: false, nda: false, scope: '', threadId: 't4' },
 };
 let gmailCalls = [], claudeCalls = 0, extraRecords = [];
-const thread = (id) => ({ id, messages: [{ id: 'm' + id, internalDate: '1793000000000', payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: 'invites@buildingconnected.com' }, { name: 'Subject', value: 'Invitation to bid' }], body: { data: b64(THREADS[id].text) } } }] });
+// a thread has THREADS[id].n messages (1 unless a test adds mail to it); the newest one carries the text
+const thread = (id) => ({ id, messages: Array.from({ length: THREADS[id].n || 1 }, (_, k, all) => ({ id: 'm' + id + k, internalDate: '1793000000000', payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: 'invites@buildingconnected.com' }, { name: 'Subject', value: 'Invitation to bid' }], body: { data: b64(k === (THREADS[id].n || 1) - 1 ? THREADS[id].text : 'earlier message') } } })) });
 const googleStandIn = async (url, init = {}) => {
   const u = new URL(url), json = (o, ok = true, status = 200) => ({ ok, status, json: async () => o });
   if (u.hostname === 'oauth2.googleapis.com') { const g = new URLSearchParams(init.body).get('grant_type'); return g === 'authorization_code' ? json({ access_token: 'at1', refresh_token: 'RT-SECRET-123', expires_in: 3600 }) : json({ access_token: 'at2', expires_in: 3600 }); }
@@ -38,7 +39,7 @@ const googleStandIn = async (url, init = {}) => {
   const m = u.pathname.match(/threads\/(t\d)$/); if (m) return json(thread(m[1]));
   return json({}, false, 404);
 };
-const claudeStandIn = async (url, init) => { claudeCalls++; const body = JSON.parse(init.body), prompt = body.messages[0].content.at(-1).text; const ids = [...prompt.matchAll(/=== THREAD (t\d) ===/g)].map((x) => x[1]);
+const claudeStandIn = async (url, init) => { claudeCalls++; const body = JSON.parse(init.body), prompt = body.messages[0].content.at(-1).text; const ids = [...prompt.matchAll(/=== THREAD (t\d)(?: \(estimating inbox\))? ===/g)].map((x) => x[1]);
   return { ok: true, json: async () => ({ content: [{ type: 'tool_use', name: 'record_bids', input: { opportunities: [...ids.map((i) => CLAUDE[i]), ...extraRecords] } }], usage: { input_tokens: 4000, output_tokens: 600 } }) }; };
 
 before(async () => {
@@ -100,7 +101,7 @@ test('the list ranks and groups the new leads; a second refresh pays for nothing
   assert.ok(g.some((x) => x.name === 'No Bid Due Date Provided' && x.rows[0].name.startsWith('Sunglass')));   // undated leads stay visible
   const before = claudeCalls; await call('POST', '/api/bids/refresh', {}, est); await waitIdle();
   assert.equal(claudeCalls, before); const run = (await call('GET', '/api/bids/status', null, est)).body.last; assert.deepEqual([run.threads, run.added, run.updated], [0, 0, 0]);
-  THREADS.t4.hid = 'h4b'; THREADS.t4.text += ' Bids are due 11/20/2037.'; CLAUDE.t4 = { ...CLAUDE.t4, email: '', link: 'https://app.buildingconnected.com/projects/sg1', due: '2037-11-20', dueEvidence: 'Bids are due 11/20/2037' };
+  THREADS.t4.hid = 'h4b'; THREADS.t4.n = 2; THREADS.t4.text += ' Bids are due 11/20/2037.'; CLAUDE.t4 = { ...CLAUDE.t4, email: '', link: 'https://app.buildingconnected.com/projects/sg1', due: '2037-11-20', dueEvidence: 'Bids are due 11/20/2037' };
   await call('POST', '/api/bids/refresh', {}, est); await waitIdle();                          // new mail on a thread: read again, and now the quoted deadline and link are accepted
   const sg = await lead('Sunglass'); assert.deepEqual([sg.due_date, sg.invitation_link], ['2037-11-20', 'https://app.buildingconnected.com/projects/sg1']);
   assert.equal((await q('SELECT count(*)::int n FROM opportunities'))[0].n, 2);                // updated in place, not duplicated
@@ -108,7 +109,7 @@ test('the list ranks and groups the new leads; a second refresh pays for nothing
 
 test('a refresh never changes work that has been accepted, but keeps the lead seen', async () => {
   const aldi = await lead('Aldi'); assert.equal((await call('POST', `/api/opportunities/${aldi.id}/status`, { status: 'Accepted' }, est)).status, 200);
-  THREADS.t1.hid = 'h1b'; CLAUDE.t1 = { ...CLAUDE.t1, contactName: 'Someone Else', due: '2037-2026-12-01', dueEvidence: 'Bid Due: 11/09/2037 5:00 PM EST' };
+  THREADS.t1.hid = 'h1b'; THREADS.t1.n = 2; CLAUDE.t1 = { ...CLAUDE.t1, contactName: 'Someone Else', due: '2037-2026-12-01', dueEvidence: 'Bid Due: 11/09/2037 5:00 PM EST' };
   await q(`UPDATE opportunities SET last_seen_at = now() - interval '5 days' WHERE id=$1`, [aldi.id]);
   await call('POST', '/api/bids/refresh', {}, est); await waitIdle(); const after = await lead('Aldi');
   assert.deepEqual([after.contact_name, after.due_date, after.status], ['Brandon McMurray', '2037-11-09', 'Accepted']); assert.ok(Date.now() - new Date(after.last_seen_at) < 60000);
@@ -160,7 +161,7 @@ test('the 8:00 and 1:00 schedule: runs in those slots once, never at other times
 
 test('failures are reported, not hidden; leads already in the list are kept; settings and disconnecting', async () => {
   const before = (await q('SELECT count(*)::int n FROM opportunities'))[0].n;
-  ai.setFetch(async () => ({ ok: false, status: 500, json: async () => ({}) })); THREADS.t2.hid = 'h2b';
+  ai.setFetch(async () => ({ ok: false, status: 500, json: async () => ({}) })); THREADS.t2.hid = 'h2b'; THREADS.t2.n = 2;
   await call('POST', '/api/bids/refresh', {}, est); await waitIdle(); const run = (await call('GET', '/api/bids/status', null, est)).body.last; assert.equal(run.status, 'Error'); assert.match(run.error, /AI service could not read/);
   assert.equal((await q('SELECT count(*)::int n FROM opportunities'))[0].n, before); ai.setFetch(claudeStandIn);
   assert.equal((await call('PUT', '/api/bids/settings', { label: 'Building Connected' }, est)).status, 403); assert.equal((await call('PUT', '/api/bids/settings', { label: 'bad"label' }, sub)).status, 400);
@@ -355,7 +356,11 @@ test('an invitation from a GC\'s own plan room: source GC Bid Portal, the View D
 
 test('every email to the estimating inbox is read; a request emailed straight to us becomes a lead with the source Email', async () => {
   assert.deepEqual((await call('GET', '/api/bids/status', null, est)).body.inboxes, ['estimates@byother.net']);   // the default
-  assert.equal(bd.INBOX_QUERY(14, ['estimates@byother.net']), '(to:estimates@byother.net OR cc:estimates@byother.net OR deliveredto:estimates@byother.net) -from:(estimates@byother.net) newer_than:14d');
+  assert.equal(bd.INBOX_QUERY(14, ['estimates@byother.net']), '(to:estimates@byother.net OR cc:estimates@byother.net OR deliveredto:estimates@byother.net) -from:me newer_than:14d');   // a Google Group re-sending a GC's email as estimates@ is still read
+  assert.match(bd.inboxRule(['estimates@byother.net']), /Threads marked "\(estimating inbox\)" were sent to the company estimating inbox \(estimates@byother\.net\)/); assert.equal(bd.inboxRule([]), '');
+  const W = await import('../src/lib/workflow.ts'); assert.equal(W.inviteSource('https://www.dropbox.com/s/x/plans.pdf', 'From: a@gc.example'), 'Email'); assert.equal(W.inviteSource('', 'From: PlanHub <noreply@planhub.com>'), 'PlanHub');
+  // a thread only opened or archived (its history changes, no new message) is not read by the AI again
+  const n0 = claudeCalls; THREADS.t1.hid = 'h1-opened'; await call('POST', '/api/bids/refresh', {}, est); await waitIdle(); assert.equal(claudeCalls, n0);
   assert.equal((await call('PUT', '/api/bids/settings', { inboxes: 'estimates@byother.net, not an address' }, sub)).status, 400);
   assert.equal((await call('PUT', '/api/bids/settings', { inboxes: 'Estimates@ByOther.net; bids@byother.net' }, sub)).status, 200);
   assert.deepEqual((await call('GET', '/api/bids/status', null, est)).body.inboxes, ['estimates@byother.net', 'bids@byother.net']);

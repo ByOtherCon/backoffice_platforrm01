@@ -182,7 +182,7 @@ test('Gmail search follows the BuildingConnected rules: by sender and phrase, 50
   THREADS.t1.hid = 'h1c'; await call('POST', '/api/bids/refresh', {}, est); await waitIdle();
   const qs = gmailCalls.filter((c) => c.includes('newer_than')); assert.ok(qs.some((c) => c.includes('invited to bid')) && qs.some((c) => c.includes('invitation to bid')));
   assert.ok(gmailCalls.includes('flake')); assert.equal((await call('GET', '/api/bids/status', null, est)).body.last.status, 'Done');
-  assert.equal(gmailCalls.filter((c) => c.includes('newer_than:14d')).length, 5);                            // all three 14-day searches ran first; the 30-day one (which flaked once) came only after they found nothing
+  assert.equal(gmailCalls.filter((c) => c.includes('newer_than:14d')).length, 6); assert.ok(gmailCalls.some((c) => c.startsWith('(to:estimates@byother.net OR cc:estimates@byother.net OR deliveredto:estimates@byother.net)')));   // the estimating inbox is read too                            // all three 14-day searches ran first; the 30-day one (which flaked once) came only after they found nothing
   bd.setGoogleFetch(googleStandIn);
 });
 
@@ -351,4 +351,23 @@ test('an invitation from a GC\'s own plan room: source GC Bid Portal, the View D
   const dd = await import('../server/duedates.js'); assert.equal(await dd.pageText('https://www.cwhayesconstructionplans.com?accesskey=K#projects/1/?response=DECLINE'), '');
   // a portal lead needs its link, like a BuildingConnected one
   assert.equal((await call('PUT', `/api/opportunities/${o.id}`, { link: '' }, est)).status, 400);
+});
+
+test('every email to the estimating inbox is read; a request emailed straight to us becomes a lead with the source Email', async () => {
+  assert.deepEqual((await call('GET', '/api/bids/status', null, est)).body.inboxes, ['estimates@byother.net']);   // the default
+  assert.equal(bd.INBOX_QUERY(14, ['estimates@byother.net']), '(to:estimates@byother.net OR cc:estimates@byother.net OR deliveredto:estimates@byother.net) -from:(estimates@byother.net) newer_than:14d');
+  assert.equal((await call('PUT', '/api/bids/settings', { inboxes: 'estimates@byother.net, not an address' }, sub)).status, 400);
+  assert.equal((await call('PUT', '/api/bids/settings', { inboxes: 'Estimates@ByOther.net; bids@byother.net' }, sub)).status, 200);
+  assert.deepEqual((await call('GET', '/api/bids/status', null, est)).body.inboxes, ['estimates@byother.net', 'bids@byother.net']);
+  assert.equal((await call('PUT', '/api/bids/settings', { inboxes: 'estimates@byother.net' }, est)).status, 403);   // an estimator cannot change it
+  await call('PUT', '/api/bids/settings', { inboxes: 'estimates@byother.net' }, sub);
+  // a request for proposal emailed by a GC to estimates@ (no BuildingConnected, no portal link)
+  const text = ['From: Dana Williams <dwilliams@axxys.example>', 'Subject: RFP - Five Below Kissimmee', 'Please send us your proposal for drywall and ACT at Five Below, 4590 W Vine St, Kissimmee, FL 34746. Proposals due 12/18/2037.'].join('\n');
+  extraRecords = [{ threadId: 'rfp1', name: 'Five Below Kissimmee', client: 'Five Below', gc: 'Axxys Construction', contactName: 'Dana Williams', email: 'dwilliams@axxys.example', phone: '', city: 'Kissimmee', state: 'FL', address: '4590 W Vine St', gcStreet: '', gcCity: '', gcState: '', gcZip: '', gcAddressEvidence: '', startDate: '', startEvidence: '', due: '2037-12-18', dueEvidence: 'Proposals due 12/18/2037', dueTime: '', link: '', type: 'Retail', mall: false, nda: false, scope: 'Drywall, ACT' }];
+  const { records } = await bd.extract(null, [{ id: 'rfp1', text }]); extraRecords = [];
+  const rec = records.find((r) => r.threadId === 'rfp1'); assert.equal(rec.sourceType, 'Email');
+  await bd.mergeRecords([rec], 'benny@byother.net');
+  const o = await lead('Five Below Kissimmee'); assert.equal(o.source_type, 'Email'); assert.equal(o.invitation_link, null);
+  assert.ok((await q('SELECT body FROM opportunity_notes WHERE opportunity_id=$1', [o.id])).some((n) => /^Added from a request emailed straight to us in Gmail/.test(n.body)));
+  assert.equal((await call('PUT', `/api/opportunities/${o.id}`, { note: 'checked' }, est)).status, 200);   // no link needed for an emailed request
 });

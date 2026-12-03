@@ -6,7 +6,7 @@ export type Status = (typeof STATUSES)[number];
 export const LABEL: Record<string, string> = { 'No Communication': 'No Communication From GC', Awarded: 'Awarded — Create Project in JC' };
 export const statusName = (s: string) => (s === 'No Communication' ? 'No Communication From GC' : s);
 
-export const SOURCES = ['Building Connected', 'PlanHub', 'GC Bid Portal', 'Website', 'In-Person', 'Referral'] as const;
+export const SOURCES = ['Building Connected', 'PlanHub', 'GC Bid Portal', 'Email', 'Website', 'In-Person', 'Referral'] as const;
 export const PROJECT_TYPES = ['Retail', 'Restaurant', 'Office / Medical / Other', 'Other'] as const;   // the third reads "Medical / Office" on screen
 export const METHODS = ['Email', 'via BuildingConnected', 'PlanHub', 'GC Bid Portal', 'Other'] as const;
 
@@ -183,10 +183,11 @@ export function safeInviteLink(link) {
   const s = String(link || '').trim(); if (!/^https:\/\//i.test(s)) return null;
   return s.replace(/\/?[?&]response=(accept|decline)[^#]*$/i, '') || null;
 }
-// Where an emailed invitation came from: BuildingConnected, PlanHub, or the GC's own plan room / bid portal (any other web link).
+// Where an emailed invitation came from: BuildingConnected, PlanHub, the GC's own plan room / bid portal (any other web link), or an
+// email straight to us with no link (Email).
 export function inviteSource(link, fromLine = '') {
   const host = (() => { try { return new URL(link).hostname.toLowerCase(); } catch { return ''; } })();
   if (/buildingconnected\.com/i.test(fromLine) || /(^|\.)buildingconnected\.com$/.test(host)) return 'Building Connected';
   if (/(^|\.)planhub\.com$/.test(host)) return 'PlanHub';
-  return host ? 'GC Bid Portal' : 'Building Connected';
+  return host ? 'GC Bid Portal' : 'Email';
 }

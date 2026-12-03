@@ -147,7 +147,7 @@ async function projectsView() {
       : h('p', { class: 'muted' }, projectsInactive ? 'No projects match.' : 'No active projects match.'));
   }
   draw();
-  return shell('projects', [h('div', { class: 'row spread' }, h('h1', {}, 'Projects'), h('div', { class: 'row', style: 'gap:.6rem' }, h('label', { style: 'margin:0' }, 'Year'), yearSel, canAdd && h('button', { class: 'primary', onclick: newProjectModal }, '+ New project'))), projectsTabs('projects'), summary,
+  return shell('projects', [h('div', { class: 'row spread' }, h('h1', {}, 'Projects'), h('div', { class: 'row', style: 'gap:.6rem' }, h('label', { style: 'margin:0' }, 'Year'), yearSel, canAdd && h('button', { onclick: () => signedDocModal().catch((e) => alert(e.message)), title: 'A signed PDF from DocuSign (or anywhere): it is read and saved in the project it belongs to' }, 'Add Signed Document'), canAdd && h('button', { class: 'primary', onclick: newProjectModal }, '+ New project'))), projectsTabs('projects'), summary,
     h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, `Alerts & Deadlines${d.alertCount ? ` (${d.alertCount})` : ''}`), h('div', { class: 'row', style: 'gap:.4rem' }, d.alerts.length ? h('button', { class: 'small', onclick: guard(alertErr, async () => { if (confirm(`Clear all ${d.alerts.length} alerts shown? An alert comes back only if it becomes more serious.`)) { await api('POST', '/projects/home/alerts/clear', { keys: d.alerts.map((a) => a.key) }); render(); } }) }, 'Clear All') : '', d.clearedCount ? h('button', { class: 'small', onclick: guard(alertErr, async () => { await api('POST', '/projects/home/alerts/clear', { restore: true }); render(); }) }, `Show ${d.clearedCount} Cleared`) : '')), alertErr, alertBox),
     h('div', { class: 'card' }, h('div', { class: 'row spread', style: 'flex-wrap:wrap;gap:.6rem' }, h('h2', {}, 'Projects'), h('div', { class: 'row', style: 'gap:.8rem;flex-wrap:wrap' }, find, h('label', { style: 'display:flex;gap:.35rem;align-items:center;margin:0;text-transform:none;letter-spacing:0;font-weight:400;font-size:14px' }, inactiveBox, 'Show Inactive'), count)), err, table)]);
 }
@@ -878,6 +878,39 @@ async function uploadFile(path, file) {
   return data;
 }
 const DOC_CATS = ['Contract', 'Proposal', 'Approved CO', 'Client Invoice', 'Vendor Invoice', 'Receipt', 'Plans', 'Notice to Owner', 'Other'];
+// A signed document (the completed PDF downloaded from DocuSign, or any signed PDF): the AI reads it and the project it belongs to is
+// suggested with the reasons; the person confirms the project, type and name, and it is saved in that project's Documents and its
+// SharePoint folder. Nothing is saved until Save is pressed.
+async function signedDocModal() {
+  const all = await api('GET', '/projects'), err = h('div'), body = h('div');
+  const file = h('input', { type: 'file', accept: '.pdf,application/pdf' });
+  const bg = modal('Add Signed Document', h('div', {}, h('p', { class: 'muted', style: 'margin-top:0' }, 'Download the completed PDF from DocuSign, then choose it here. It is read, the project it belongs to is suggested, and you confirm before it is saved in that project\'s Documents and SharePoint folder.'), file, err, body));
+  file.onchange = guard(err, async () => {
+    const f = file.files[0]; if (!f) return; body.replaceChildren(h('p', { class: 'muted' }, `Reading ${f.name}…`));
+    const r = await uploadFile('/documents/signed/read', f);
+    if (r.duplicate) { body.replaceChildren(h('p', {}, `This file is already saved${r.duplicate.name ? ` as "${r.duplicate.name}"` : ''}${r.duplicate.project ? ` in ${r.duplicate.project}` : r.duplicate.lead ? ` on the lead ${r.duplicate.lead}` : ''}. Nothing was added.`), r.duplicate.projectId ? h('a', { href: `#/projects/${r.duplicate.projectId}/docs`, onclick: () => bg.remove() }, 'Open it') : ''); return; }
+    const d = r.read, pick = h('select', {}, h('option', { value: '' }, 'Choose the project…'),
+      r.matches.length ? h('optgroup', { label: 'Suggested' }, r.matches.map((m) => h('option', { value: m.projectId }, `${m.code ? m.code + ' · ' : ''}${m.name} · ${m.gc} (${Math.round(m.score * 100)}% match)`))) : '',
+      h('optgroup', { label: 'All projects' }, all.filter((p) => !r.matches.some((m) => m.projectId === p.id)).sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name)).map((p) => h('option', { value: p.id }, `${p.proposalId ? p.proposalId + ' · ' : ''}${p.name} · ${p.gc}${p.active ? '' : ' (inactive)'}`))));
+    if (r.sure) pick.value = r.matches[0].projectId;
+    const cat = h('select', {}, DOC_CATS.map((c) => h('option', { value: c }, c))), name = h('input', { value: r.name, style: 'width:100%' }); cat.value = r.category;
+    const asContract = h('input', { type: 'checkbox', checked: true }), contractRow = h('label', { class: 'wide', style: 'text-transform:none;letter-spacing:0;font-size:14px;font-weight:400' }, asContract, ' This is the signed contract for the project (it becomes the project\'s contract file when it has none yet)');
+    const showContract = () => { contractRow.style.display = cat.value === 'Contract' ? '' : 'none'; }; cat.onchange = showContract; showContract();
+    const line = (l, v) => (v ? h('div', {}, h('span', { class: 'muted' }, l + ': '), v) : '');
+    body.replaceChildren(h('div', { class: 'card', style: 'margin:.6rem 0;padding:.6rem .8rem' },
+      line('Document', [d.title || d.kind, d.completed ? '' : ' (not every signature line is signed)'].join('')), line('Project on it', [d.projectName, d.client && d.client !== d.projectName ? d.client : ''].filter(Boolean).join(' · ')),
+      line('GC', d.gc), line('Job address', [d.street, d.city, d.zip].filter(Boolean).join(', ')), line('Numbers on it', d.codes.join(', ')), line('Signed by', d.signers.join(', ')), line('Signed on', d.signedDate)),
+      r.matches.length ? h('div', { style: 'font-size:14px;margin-bottom:.4rem' }, r.sure ? h('strong', {}, `Best match: ${r.matches[0].name}`) : h('strong', {}, 'More than one project could fit. Pick the right one.'), r.matches[0] ? h('span', { class: 'muted' }, ` (${r.matches[0].why.join(', ')})`) : '')
+        : h('p', { class: 'err' }, 'No project matched what is on the document. Pick it from the list.'),
+      h('div', { class: 'form' }, field('Project', pick, 'wide'), field('Type', cat), field('Save as', name, 'wide'), contractRow),
+      h('div', { class: 'row', style: 'justify-content:flex-end;gap:.5rem;margin-top:.6rem' }, h('button', { type: 'button', onclick: () => bg.remove() }, 'Cancel'),
+        h('button', { class: 'primary', type: 'button', onclick: guard(err, async () => {
+          if (!pick.value) throw new Error('Choose the project it belongs to.'); const nm = name.value.trim() || r.name;
+          await uploadFile(`/documents/upload?category=${encodeURIComponent(cat.value)}&projectId=${pick.value}&name=${encodeURIComponent(nm)}${cat.value === 'Contract' && asContract.checked ? '&contractFile=1' : ''}`, f);
+          body.replaceChildren(h('p', {}, h('span', { class: 'pill Approved' }, 'Saved'), ` ${nm} is in ${pick.selectedOptions[0].textContent.split(' (')[0]}: its Documents and its SharePoint folder.`), h('a', { href: `#/projects/${pick.value}/docs`, onclick: () => bg.remove() }, 'Open the project documents'));
+        }) }, 'Save To Project')));
+  });
+}
 async function projectDocs(p, canEdit, reload) {
   const docs = await api('GET', `/documents?projectId=${p.project.id}`); const err = h('div');
   const es = await api('GET', `/projects/${p.project.id}/esign`).catch(() => ({ connected: false, envelopes: [] }));

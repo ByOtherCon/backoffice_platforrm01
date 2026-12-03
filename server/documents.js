@@ -74,7 +74,7 @@ export async function adoptFile(tmpPath, filename, allow = ['.pdf', '.zip']) {
   const key = crypto.randomBytes(16).toString('hex') + ext; await fs.promises.rename(tmpPath, path.join(UPLOAD_DIR, key)); await fs.promises.chmod(path.join(UPLOAD_DIR, key), 0o600).catch(() => {});
   return { key, mime: check[0], size, sha256: sha };
 }
-export async function uploadDocument(user, { category, name, filename, bytes, projectId, subcontractorId, employeeId, expiresOn }) {
+export async function uploadDocument(user, { category, name, filename, bytes, projectId, subcontractorId, employeeId, expiresOn, contractFile = false }) {
   if (!CATEGORIES.includes(category)) throw bad('Choose a document category.');
   const exp = dateStr(expiresOn, 'Expiration date', category === 'COI');
   if (projectId && VENDOR_DOC[category]) throw bad(NOT_ON_PROJECT);
@@ -93,6 +93,8 @@ export async function uploadDocument(user, { category, name, filename, bytes, pr
         if (!VENDOR_DOC[category]) throw bad('Only W-9, COI and Exemption documents attach to a vendor.');
         if (!(await t(`UPDATE subcontractors SET ${VENDOR_DOC[category]}=$2 WHERE id=$1 RETURNING id`, [subcontractorId, d.id])).length) throw new HttpError(404, 'Vendor not found.');
       }
+      // the signed contract with the GC: it becomes the project's contract file when the project has none yet (never replaces one)
+      if (contractFile && projectId && category === 'Contract') await t('UPDATE projects SET contract_document_id=COALESCE(contract_document_id,$2) WHERE id=$1', [projectId, d.id]);
       return { id: d.id };
     }).then(async (r) => {
       if (projectId) { const [pr] = await q('SELECT ref_code FROM projects WHERE id=$1', [projectId]); if (pr?.ref_code) await q('UPDATE documents SET ref_code=$2 WHERE id=$1', [r.id, pr.ref_code]); const up = await folders.pushProjectFile(projectId, { category, filename, bytes, mime: f.mime }); if (up?.webUrl) await q('UPDATE documents SET sp_url=$2 WHERE id=$1', [r.id, up.webUrl]); }

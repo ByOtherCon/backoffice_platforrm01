@@ -469,8 +469,10 @@ const q1 = (req, k) => new URL(req.url, 'http://x').searchParams.get(k) || undef
 const fname = (req) => decodeURIComponent(String(req.headers['x-file-name'] || 'upload'));
 // The subcontractor form reads each file as it is chosen (nothing is saved yet) and says how its address compares with what was typed.
 route('POST', '/api/subcontractors/read-document', async ({ req, user }) => { manage(user); return vr.previewRead(user, await readRaw(req), fname(req), { name: q1(req, 'name') || '', address: { street: q1(req, 'street') || '', city: q1(req, 'city') || '', state: q1(req, 'state') || '', zip: q1(req, 'zip') || '' } }); }, { raw: true });
-route('POST', '/api/documents/upload', async ({ req, user }) => { manage(user); return dc.uploadDocument(user, { category: q1(req, 'category'), name: q1(req, 'name'), filename: fname(req), projectId: q1(req, 'projectId'), subcontractorId: q1(req, 'subcontractorId'), employeeId: q1(req, 'employeeId'), expiresOn: q1(req, 'expiresOn'), bytes: await readRaw(req) }); }, { raw: true });
+route('POST', '/api/documents/upload', async ({ req, user }) => { manage(user); return dc.uploadDocument(user, { category: q1(req, 'category'), name: q1(req, 'name'), filename: fname(req), projectId: q1(req, 'projectId'), subcontractorId: q1(req, 'subcontractorId'), employeeId: q1(req, 'employeeId'), expiresOn: q1(req, 'expiresOn'), contractFile: q1(req, 'contractFile') === '1', bytes: await readRaw(req) }); }, { raw: true });
 route('POST', '/api/documents', async ({ user, body }) => { manage(user); return dc.addLink(user, body); });
+// a signed document (from DocuSign or anywhere): read and matched to its project; nothing is saved until the person confirms
+route('POST', '/api/documents/signed/read', async ({ req, user }) => { manage(user); const sd = await import('./signedDocs.js'); return sd.readSigned(user, await readRaw(req), fname(req)); }, { raw: true });
 route('GET', '/api/documents', async ({ req, user }) => { const pid = q1(req, 'projectId'); if (pid) await auth.requireProject(user, uuid(pid)); else manage(user); return dc.listDocuments({ projectId: pid, category: q1(req, 'category') }); });
 route('GET', '/api/documents/:id/file', async ({ res, user, params }) => {
   if (!user) throw new HttpError(401, 'Sign in required.');   // sign in first, so a missing file and a private one look the same to a stranger

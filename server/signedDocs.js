@@ -35,12 +35,15 @@ export function scoreProject(p, d) {
   const codes = d.codes.map((c) => c.toUpperCase().replace(/\s+/g, ''));
   const mine = [p.ref_code, p.proposal_id].filter(Boolean).map((c) => String(c).toUpperCase());
   if (mine.some((m) => codes.some((c) => c === m || c.startsWith(m + '-') || m.startsWith(c + '-')))) return { score: 1, why: ['Its contract code is on the document'] };
-  const street = d.street && p.address && R.streetKey(d.street) && R.streetKey(d.street) === R.streetKey(p.address);
-  const city = d.city && p.city && R.cityKey(d.city) === R.cityKey(p.city);
+  // the same street counts only for the same store: not two different suite numbers, and not another store named on the document
+  const docTenants = R.tenantWords([d.projectName, d.client].join(' '), d.city), projTenants = R.tenantWords(p.name, p.city), docWords = words([d.projectName, d.client, d.title].join(' '));
+  const sameStore = !docTenants.length || !projTenants.length || projTenants.some((w) => docWords.split(' ').includes(w));
+  const sk = R.streetKey(d.street), street = !!sk && sk === R.streetKey(p.address) && !R.unitsConflict(d.street, p.address) && sameStore;
+  const ck = R.cityKey(d.city), city = !!ck && ck === R.cityKey(p.city);
   if (street) { s += 0.55; why.push('Same job address'); }
   if (city) { s += 0.1; why.push('Same city'); }
   const name = d.projectName ? likeness(words(d.projectName), words(p.name)) : 0;
-  const tenants = R.tenantWords(p.name, p.city), doc = words([d.projectName, d.client, d.title].join(' ')), brand = tenants.length && tenants.every((w) => doc.includes(w));
+  const brand = projTenants.length && projTenants.every((w) => docWords.split(' ').includes(w));
   if (name >= 0.6 || brand) { s += 0.25 * Math.max(name, brand ? 0.9 : 0); why.push('Same project name'); }
   if (d.gc && p.gc && R.gcKey(d.gc) === R.gcKey(p.gc)) { s += 0.15; why.push('Same GC'); }
   if (d.client && p.client && likeness(words(d.client), words(p.client)) >= 0.7) { s += 0.05; why.push('Same client'); }
@@ -63,7 +66,8 @@ export async function readSigned(user, bytes, filename) {
   const matches = projects.map((p) => ({ p, ...scoreProject(p, d) })).filter((x) => x.score >= 0.3).sort((a, b) => b.score - a.score || Number(b.p.active) - Number(a.p.active)).slice(0, 5)
     .map(({ p, score, why }) => ({ projectId: p.id, name: p.name, code: p.ref_code || p.proposal_id || null, gc: p.gc, address: [p.address, p.city].filter(Boolean).join(', '), active: p.active, score, why }));
   // a close second means it is not sure: the person picks
-  const sure = !!matches[0] && matches[0].score >= 0.6 && !(matches[1] && matches[0].score - matches[1].score < 0.15);
+  // a close second, or an inactive project when an active one also fits, means it is not sure: the person picks
+  const sure = !!matches[0] && matches[0].score >= 0.6 && !(matches[1] && matches[0].score - matches[1].score < 0.15) && (matches[0].active || !matches.slice(1).some((m) => m.active));
   const base = clean(filename, 150).replace(/\.pdf$/i, ''), name = /signed|completed/i.test(base) ? `${base}.pdf` : `${base} - signed.pdf`;
   return { read: d, matches, sure, category: CATEGORY[d.kind], name };
 }

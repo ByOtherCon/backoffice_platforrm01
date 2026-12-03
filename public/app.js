@@ -885,9 +885,11 @@ async function signedDocModal() {
   const all = await api('GET', '/projects'), err = h('div'), body = h('div');
   const file = h('input', { type: 'file', accept: '.pdf,application/pdf' });
   const bg = modal('Add Signed Document', h('div', {}, h('p', { class: 'muted', style: 'margin-top:0' }, 'Download the completed PDF from DocuSign, then choose it here. It is read, the project it belongs to is suggested, and you confirm before it is saved in that project\'s Documents and SharePoint folder.'), file, err, body));
+  let seq = 0;
   file.onchange = guard(err, async () => {
-    const f = file.files[0]; if (!f) return; body.replaceChildren(h('p', { class: 'muted' }, `Reading ${f.name}…`));
-    const r = await uploadFile('/documents/signed/read', f);
+    const f = file.files[0]; if (!f) return; const mine = ++seq; body.replaceChildren(h('p', { class: 'muted' }, `Reading ${f.name}…`));
+    let r; try { r = await uploadFile('/documents/signed/read', f); } catch (e) { if (mine === seq) throw e; return; }
+    if (mine !== seq) return;   // another file was chosen meanwhile: only the newest one is shown
     if (r.duplicate) { body.replaceChildren(h('p', {}, `This file is already saved${r.duplicate.name ? ` as "${r.duplicate.name}"` : ''}${r.duplicate.project ? ` in ${r.duplicate.project}` : r.duplicate.lead ? ` on the lead ${r.duplicate.lead}` : ''}. Nothing was added.`), r.duplicate.projectId ? h('a', { href: `#/projects/${r.duplicate.projectId}/docs`, onclick: () => bg.remove() }, 'Open it') : ''); return; }
     const d = r.read, pick = h('select', {}, h('option', { value: '' }, 'Choose the project…'),
       r.matches.length ? h('optgroup', { label: 'Suggested' }, r.matches.map((m) => h('option', { value: m.projectId }, `${m.code ? m.code + ' · ' : ''}${m.name} · ${m.gc} (${Math.round(m.score * 100)}% match)`))) : '',
@@ -904,11 +906,12 @@ async function signedDocModal() {
         : h('p', { class: 'err' }, 'No project matched what is on the document. Pick it from the list.'),
       h('div', { class: 'form' }, field('Project', pick, 'wide'), field('Type', cat), field('Save as', name, 'wide'), contractRow),
       h('div', { class: 'row', style: 'justify-content:flex-end;gap:.5rem;margin-top:.6rem' }, h('button', { type: 'button', onclick: () => bg.remove() }, 'Cancel'),
-        h('button', { class: 'primary', type: 'button', onclick: guard(err, async () => {
+        h('button', { class: 'primary', type: 'button', onclick: guard(err, oneAtATime(async () => {
+          if (mine !== seq || file.files[0] !== f) throw new Error('Another file was chosen. Check it, then save.');
           if (!pick.value) throw new Error('Choose the project it belongs to.'); const nm = name.value.trim() || r.name;
           await uploadFile(`/documents/upload?category=${encodeURIComponent(cat.value)}&projectId=${pick.value}&name=${encodeURIComponent(nm)}${cat.value === 'Contract' && asContract.checked ? '&contractFile=1' : ''}`, f);
           body.replaceChildren(h('p', {}, h('span', { class: 'pill Approved' }, 'Saved'), ` ${nm} is in ${pick.selectedOptions[0].textContent.split(' (')[0]}: its Documents and its SharePoint folder.`), h('a', { href: `#/projects/${pick.value}/docs`, onclick: () => bg.remove() }, 'Open the project documents'));
-        }) }, 'Save To Project')));
+        })) }, 'Save To Project')));
   });
 }
 async function projectDocs(p, canEdit, reload) {

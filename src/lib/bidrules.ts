@@ -74,6 +74,8 @@ export function clientFromName(name: string, ...cities: (string | null | undefin
 }
 // The street of an address in one form ("4200 Conroy Rd, Space #C-196" and "4200 Conroy Road" give the same), empty when there is no house number.
 export const streetKey = (address: string | null) => addressParts(address).street;
+// Two addresses on the same street with two different suite / space numbers (two stores at one plaza).
+export const unitsConflict = (a: string | null, b: string | null) => { const x = addressParts(a), y = addressParts(b); return !!(x.unit && y.unit && !sameUnit(x.unit, y.unit)); };
 // "#C-196" and "#196" are the same space; "983" and "120" are not.
 const unitNo = (u: string) => u.replace(/[^0-9]/g, '');
 const sameUnit = (a: string, b: string) => a === b || (!!unitNo(a) && unitNo(a) === unitNo(b) && (a === unitNo(a) || b === unitNo(b)));

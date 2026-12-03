@@ -57,3 +57,21 @@ test('a contract code on the document settles it; two projects at the same addre
   assert.equal((await up('/api/documents/signed/read', Buffer.from('x'), 'note.txt')).status, 400);
   assert.equal((await up('/api/documents/signed/read', pdf(5), 'x.pdf', pm)).status, 403);
 });
+
+test('the same street is not enough for another store at the same plaza, nor for an old project when an active one fits; blank cities never match', async () => {
+  const [el] = await q(`SELECT id FROM gcs WHERE name='Elkins Constructors'`);
+  const [navy] = await q(`INSERT INTO projects(name,gc_id,client,address,city) VALUES ('Old Navy Millenia',$1,'Old Navy','4200 Conroy Rd, Space #C-196','Orlando') RETURNING id`, [el.id]);
+  // a Gap contract at the same mall: Old Navy is not preselected
+  answer = { ...blank, projectName: 'Gap Mall at Millenia', client: 'Gap', gc: 'Elkins Constructors', street: '4200 Conroy Road, Suite 983', city: 'Orlando' };
+  let r = await up('/api/documents/signed/read', pdf(20), 'Gap.pdf'); assert.equal(r.body.sure, false); assert.ok(!r.body.matches.some((m) => m.projectId === navy.id && m.why.includes('Same job address')));
+  // the address only (no store named): still sure
+  answer = { ...blank, street: '4200 Conroy Rd, Space C-196', city: 'Orlando' };
+  r = await up('/api/documents/signed/read', pdf(21), 'Space C-196.pdf'); assert.equal(r.body.matches[0].projectId, navy.id); assert.equal(r.body.sure, true);
+  // an inactive project at the same storefront, and an active one: not sure
+  const [old] = await q(`INSERT INTO projects(name,gc_id,client,address,city,active) VALUES ('Old Navy Millenia 2019',$1,'Old Navy','4200 Conroy Rd, Space #C-196','Orlando',false) RETURNING id`, [el.id]);
+  const sd = await import('../server/signedDocs.js');
+  const p = (o) => ({ ref_code: null, proposal_id: null, client: '', gc: '', city: '', address: '', name: '', active: true, ...o });
+  assert.deepEqual(sd.scoreProject(p({ name: 'Wingstop', city: 'FL' }), { ...blank, city: 'Florida', codes: [] }).why, []);   // "FL" and "Florida" are no city
+  answer = { ...blank, projectName: 'Old Navy Millenia 2019', street: '4200 Conroy Rd, Space C-196', city: 'Orlando' };
+  r = await up('/api/documents/signed/read', pdf(22), 'Old Navy 2019.pdf'); assert.ok(r.body.matches.some((m) => m.projectId === old.id)); assert.ok(r.body.matches.some((m) => m.projectId === navy.id)); assert.equal(r.body.sure, false);
+});

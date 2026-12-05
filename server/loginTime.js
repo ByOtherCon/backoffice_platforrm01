@@ -52,7 +52,10 @@ export const recordSignOut = (tokenHash) => q(`UPDATE user_sign_ins SET signed_o
 const hm = (d) => (d ? new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date(d)) : null);
 const md = (d) => new Intl.DateTimeFormat('en-US', { timeZone: TZ, month: 'short', day: 'numeric' }).format(new Date(d));
 const whenHm = (d) => (d ? `${md(d)}, ${hm(d)}` : null);   // a sign-in can be days old (sessions last 14 days), so it carries its date
-const hours1 = (minutes) => Math.round(Number(minutes) / 6) / 10;   // minutes to hours, one decimal
+const hours1 = (minutes) => Math.round(Number(minutes) / 6) / 10;   // minutes to hours, one decimal (the Admin card)
+// The report keeps hours to four decimals so the week and month totals add up the real minutes; rounding each day first
+// would lose up to 3 minutes a day (a day of 1 or 2 minutes would count as 0). The reports page shows two decimals.
+export const reportHours = (minutes) => Math.round(Number(minutes) / 60 * 10000) / 10000;
 
 // Report rows: one per person and day.
 export async function dayRows() {
@@ -64,7 +67,7 @@ export async function dayRows() {
            date_trunc('month', d.day) = date_trunc('month', (now() AT TIME ZONE '${TZ}')::date) AS this_month
       FROM user_activity_days d JOIN app_users u ON u.id = d.user_id
      ORDER BY d.day DESC, u.name`);
-  return rows.map((r) => ({ date: r.day, week: r.week, month: r.month, user: r.name || r.email, email: r.email, role: r.role, firstSignIn: hm(r.first_sign_in), firstActivity: hm(r.first_activity), lastActivity: hm(r.last_activity), activeHours: hours1(r.minutes), signIns: r.sign_ins, thisWeek: r.this_week, thisMonth: r.this_month }));
+  return rows.map((r) => ({ date: r.day, week: r.week, month: r.month, user: r.name || r.email, email: r.email, role: r.role, firstSignIn: hm(r.first_sign_in), firstActivity: hm(r.first_activity), lastActivity: hm(r.last_activity), activeHours: reportHours(r.minutes), signIns: r.sign_ins, thisWeek: r.this_week, thisMonth: r.this_month }));
 }
 
 // The Admin card: who is signed in and active in the last 15 minutes, and today's active hours per person.

@@ -110,13 +110,13 @@ test('a Google sign-in is recorded with method Google', async () => {
   assert.equal((await day('sub@byother.net')).sign_ins, 2);
 });
 
-test('report: one row per person and day, times in Eastern, hours to one decimal; Super Admin and Sub Admin only', async () => {
+test('report: one row per person and day, times in Eastern, hours kept to four decimals; Super Admin and Sub Admin only', async () => {
   const subId = (await q(`SELECT id FROM app_users WHERE email='sub@byother.net'`))[0].id;
   await q(`INSERT INTO user_activity_days(user_id, day, minutes_active, first_activity, last_activity, sign_ins) VALUES ($1, '2026-07-01', 125, '2026-07-01T12:30:00Z', '2026-07-01T21:05:00Z', 1)`, [subId]);
   await q(`INSERT INTO user_sign_ins(user_id, method, signed_in_at) VALUES ($1, 'Password', '2026-07-01T12:29:00Z')`, [subId]);
   const r = await call('POST', '/api/reports/run', { source: 'login_time' }, owner); assert.equal(r.status, 200);
   const row = r.body.rows.find((x) => x.date === '2026-07-01');
-  assert.deepEqual([row.user, row.firstSignIn, row.firstActivity, row.lastActivity, row.activeHours, row.signIns, row.week, row.month, row.thisWeek], ['SUB', '08:29', '08:30', '17:05', 2.1, 1, '2026-06-29', '2026-07', false]);
+  assert.deepEqual([row.user, row.firstSignIn, row.firstActivity, row.lastActivity, row.activeHours, row.signIns, row.week, row.month, row.thisWeek], ['SUB', '08:29', '08:30', '17:05', 2.0833, 1, '2026-06-29', '2026-07', false]);
   const mine = r.body.rows.find((x) => x.user === 'OWNER'); assert.equal(mine.thisWeek, true); assert.equal(mine.thisMonth, true); assert.ok(mine.activeHours >= 0.5 && mine.activeHours <= 0.6, String(mine.activeHours));
   assert.equal((await call('POST', '/api/reports/run', { source: 'login_time' }, sub)).status, 200);
   for (const c of [asst, est]) { assert.equal((await call('POST', '/api/reports/run', { source: 'login_time' }, c)).status, 403); assert.ok(!(await call('GET', '/api/reports/sources', null, c)).body.sources.some((s) => s.id === 'login_time')); }
@@ -141,4 +141,45 @@ test('Admin card: who is signed in now and today\'s active hours; Super Admin an
   assert.equal((await call('GET', '/api/admin/login-time', null, sub)).status, 200);   // this request marks SUB active again
   for (const c of [asst, est]) assert.equal((await call('GET', '/api/admin/login-time', null, c)).status, 403);
   assert.equal((await call('GET', '/api/admin/login-time')).status, 401);
+});
+
+test('the totals by user add up the real minutes, not hours already rounded per day', async () => {
+  const h = await hashPassword('correct horse battery');
+  const [pat] = await q(`INSERT INTO app_users(email,name,role,password_hash) VALUES ('pat@byother.net','PAT','Estimator',$1) RETURNING id`, [h]);
+  // 7h02m on each of 22 days in March, and a day with 2 minutes: 9286 minutes, 154.77 hours
+  for (let i = 1; i <= 22; i++) await q(`INSERT INTO user_activity_days(user_id, day, minutes_active, first_activity, last_activity, sign_ins) VALUES ($1, $2, 422, now(), now(), 1)`, [pat.id, `2026-03-${String(i).padStart(2, '0')}`]);
+  await q(`INSERT INTO user_activity_days(user_id, day, minutes_active, first_activity, last_activity, sign_ins) VALUES ($1, '2026-03-28', 2, now(), now(), 1)`, [pat.id]);
+  const { presets } = (await call('GET', '/api/reports/sources', null, owner)).body;
+  const month = presets.find((p) => p.name === 'Active hours by user this month');
+  const cfg = { ...month, filters: [{ col: 'email', op: 'eq', value: 'pat@byother.net' }] };   // the month preset's measures, for March
+  const r = (await call('POST', '/api/reports/run', cfg, owner)).body;
+  assert.equal(r.rows.length, 1); assert.equal(r.rows[0].sum_activeHours, 154.77); assert.equal(r.totals.sum_activeHours, 154.77);
+  const days = (await call('POST', '/api/reports/run', { source: 'login_time', filters: [{ col: 'email', op: 'eq', value: 'pat@byother.net' }] }, owner)).body.rows;
+  assert.equal(days.find((d) => d.date === '2026-03-28').activeHours, 0.0333);   // 2 minutes are not dropped
+});
+
+test('a sign-in and a sign-out still work when the login time writes fail', async () => {
+  const kept = await login('est@byother.net');   // signed in before the failure, so Sign Out has a sign-in row to close
+  // New sign-in rows, activity marks, and closing a sign-in on Sign Out all fail (as with a lock timeout or a database error).
+  await pool.query(`CREATE FUNCTION lt_fail() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'login time is down'; END $$ LANGUAGE plpgsql;
+    CREATE TRIGGER lt_fail_si BEFORE INSERT ON user_sign_ins FOR EACH ROW EXECUTE FUNCTION lt_fail();
+    CREATE TRIGGER lt_fail_out BEFORE UPDATE ON user_sign_ins FOR EACH ROW WHEN (NEW.ended_how = 'Signed Out') EXECUTE FUNCTION lt_fail();
+    CREATE TRIGGER lt_fail_p BEFORE INSERT OR UPDATE ON user_presence FOR EACH ROW EXECUTE FUNCTION lt_fail();`);
+  const err = console.error; const logged = []; console.error = (...a) => logged.push(a.join(' '));
+  try {
+    const before = (await day('est@byother.net')).sign_ins;
+    const res = await call('POST', '/api/login', { email: 'est@byother.net', password: 'correct horse battery' }); assert.equal(res.status, 200);
+    const c = res.headers.get('set-cookie').split(';')[0];
+    const [s] = await q('SELECT sign_in_id FROM sessions WHERE token_hash=$1', [sha(tokenOf(c))]); assert.equal(s.sign_in_id, null);
+    assert.equal((await day('est@byother.net')).sign_ins, before);   // nothing was half written
+    assert.equal((await call('GET', '/api/me', null, c)).status, 200);
+    for (const x of [c, kept]) {
+      assert.equal((await call('POST', '/api/logout', null, x)).status, 200);
+      assert.equal((await q('SELECT count(*)::int n FROM sessions WHERE token_hash=$1', [sha(tokenOf(x))]))[0].n, 0);
+    }
+    assert.ok(logged.filter((l) => l.includes('login time is down')).length >= 3);   // sign-in, activity mark, Sign Out
+  } finally {
+    console.error = err;
+    await pool.query('DROP TRIGGER lt_fail_si ON user_sign_ins; DROP TRIGGER lt_fail_out ON user_sign_ins; DROP TRIGGER lt_fail_p ON user_presence; DROP FUNCTION lt_fail();');
+  }
 });

@@ -25,9 +25,10 @@ export const COOKIE = 'bo_session';
 // method is how the person signed in ('Password' or 'Google'); it is kept with the sign-in for the login time report.
 export async function createSession(userId, method = 'Password') {
   const token = crypto.randomBytes(32).toString('base64url');
-  const signInId = await lt.recordSignIn(userId, method);
+  // Login time must never stop a sign-in: if its writes fail, the session is made without a sign-in row (sign_in_id stays null).
+  const signInId = await lt.recordSignIn(userId, method).catch((e) => (console.error('login time', e.message), null));
   await q(`INSERT INTO sessions(token_hash,user_id,expires_at,sign_in_id) VALUES ($1,$2, now() + ($3 || ' days')::interval, $4)`, [sha(token), userId, String(SESSION_DAYS), signInId]);
-  await lt.markActivity(sha(token), { signIn: true });
+  await lt.markActivity(sha(token), { signIn: true }).catch((e) => console.error('login time', e.message));
   return token;
 }
 export async function login(email, password) {
@@ -55,7 +56,7 @@ export async function userFromRequest(req) {
   if (lt.markDue(r.last_seen_at) && !lt.isBackground(req.url)) await lt.markActivity(sha(token)).catch((e) => console.error('login time', e.message));
   return { id: r.user_id, email: r.email, name: r.name, role: r.role, access: r.access, linkedEmployeeId: r.linked_employee_id, token };
 }
-export async function logout(token) { await lt.recordSignOut(sha(token)); await q('DELETE FROM sessions WHERE token_hash=$1', [sha(token)]); }
+export async function logout(token) { await lt.recordSignOut(sha(token)).catch((e) => console.error('login time', e.message)); await q('DELETE FROM sessions WHERE token_hash=$1', [sha(token)]); }
 export const sessionCookie = (token, secure) => `${COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${secure ? '; Secure' : ''}`;
 export const clearCookie = (secure) => `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure ? '; Secure' : ''}`;
 

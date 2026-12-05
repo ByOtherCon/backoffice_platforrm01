@@ -38,6 +38,8 @@ import * as qbc from './qbCosts.js';
 import * as sv from './subVerify.js';
 import * as qbo from './quickbooks.js';
 import * as qbr from './qbReset.js';
+import * as va from './vendorAccounts.js';
+import { helpDocs } from './help.js';
 import * as vr from './vendorRead.js';
 import * as bn from './bundles.js';
 import * as cal from './calendar.js';
@@ -171,10 +173,11 @@ route('POST', '/api/projects/:id/commitments/:cid/request-without-invoice', asyn
 route('POST', '/api/projects/:id/sub-bills/:bid/payment-requests', async ({ user, params, body }) => ap.requestPayment(user, write(user, params), uuid(params.bid), body));
 route('PUT', '/api/projects/:id/sub-payments/:pid', async ({ user, params, body }) => { auth.requireRole(user, auth.APPROVERS); return bl.updateSubPayment(write(user, params), uuid(params.pid), body); });
 route('DELETE', '/api/projects/:id/sub-payments/:pid', async ({ user, params }) => { await bl.deleteSubPayment(write(user, params), uuid(params.pid)); return { ok: true }; });
-route('POST', '/api/supplier-invoices', async ({ user, body }) => { manage(user); return bl.addSupplierInvoice(body); });
+route('POST', '/api/supplier-invoices', async ({ user, body }) => { manage(user); const r = await bl.addSupplierInvoice(body); await va.creditAfter({ invoiceId: r.id }); return r; });
 route('GET', '/api/supplier-invoices/:id', async ({ user, params }) => { manage(user); return rc.getSupplierInvoice(uuid(params.id)); });
-route('PUT', '/api/supplier-invoices/:id', async ({ user, params, body }) => { manage(user); return rc.updateSupplierInvoice(uuid(params.id), body); });
-route('DELETE', '/api/supplier-invoices/:id', async ({ user, params }) => { manage(user); await bl.deleteSupplierInvoice(uuid(params.id)); return { ok: true }; });
+// after a bill is changed or deleted, any payment credit on the vendor's account is applied to its open bills again
+route('PUT', '/api/supplier-invoices/:id', async ({ user, params, body }) => { manage(user); const [old] = await q('SELECT supplier_id FROM supplier_invoices WHERE id=$1', [uuid(params.id)]); const r = await rc.updateSupplierInvoice(params.id, body); await va.creditAfter({ invoiceId: params.id, supplierId: old?.supplier_id }); return r; });
+route('DELETE', '/api/supplier-invoices/:id', async ({ user, params }) => { manage(user); const [s] = await q('SELECT supplier_id FROM supplier_invoices WHERE id=$1', [uuid(params.id)]); await bl.deleteSupplierInvoice(params.id); await va.creditAfter({ supplierId: s?.supplier_id }); return { ok: true }; });
 // tracking numbers on purchases: delivery alerts to the project (the office, or a project manager on the job)
 const shipper = (u) => { auth.requireRole(u, [...auth.MANAGE, 'Project Manager']); return u; };
 route('GET', '/api/projects/:id/shipments', async ({ user, params }) => track.projectShipments(uuid(await view(user, params))));
@@ -221,7 +224,18 @@ route('POST', '/api/time/recalculate', async ({ user }) => { auth.requireRole(us
 
 // Compliance, approvals, notifications, notices to owner
 route('GET', '/api/compliance/vendors', async ({ user }) => { manage(user); return cp.vendorCompliance(); });
+route('GET', '/api/help', async ({ user }) => { if (!user?.id) throw new HttpError(401, 'Sign in required.'); return helpDocs(); });   // Admin, Help: how-to pages and release notes
 route('GET', '/api/compliance/vendor-balances', async ({ user }) => { manage(user); return (await import('./vendorBalances.js')).vendorBalances(); });
+// Vendor accounts: payments to a vendor as a whole (applied oldest bill first), statements uploaded and matched line by line
+route('POST', '/api/vendors/:id/payments', async ({ user, params, body }) => { manage(user); return va.recordPayment(user, uuid(params.id), body); });
+route('DELETE', '/api/vendor-payments/:id', async ({ user, params }) => { auth.requireRole(user, auth.APPROVERS); return va.deletePayment(uuid(params.id)); });
+route('POST', '/api/vendors/:id/statements', async ({ req, user, params }) => { manage(user); return va.uploadStatement(user, uuid(params.id), await readRaw(req), fname(req), { statementDate: q1(req, 'statementDate'), closingBalance: q1(req, 'closingBalance') }); }, { raw: true });
+route('GET', '/api/vendor-statements/:id', async ({ user, params }) => { manage(user); return va.getStatement(uuid(params.id)); });
+route('PUT', '/api/vendor-statements/:id', async ({ user, params, body }) => { manage(user); return va.updateStatement(uuid(params.id), body); });
+route('DELETE', '/api/vendor-statements/:id', async ({ user, params }) => { auth.requireRole(user, auth.APPROVERS); return va.deleteStatement(uuid(params.id)); });
+route('POST', '/api/vendor-statements/:id/lines', async ({ user, params, body }) => { manage(user); return va.addLines(uuid(params.id), body.lines); });
+route('POST', '/api/vendor-statements/:id/rematch', async ({ user, params }) => { manage(user); return va.rematch(uuid(params.id)); });
+route('POST', '/api/vendor-statement-lines/:id', async ({ user, params, body }) => { manage(user); await va.resolveLine(user, uuid(params.id), body); return { ok: true }; });
 route('POST', '/api/admin/subcontractors/:id/documents', async ({ user, params, body }) => { manage(user); return cp.setVendorDoc(uuid(params.id), body); });
 route('POST', '/api/admin/subcontractors/:id/confirm-address', async ({ user, params, body }) => { manage(user); await cp.confirmAddress(uuid(params.id), user.id, body.confirm !== false); return { ok: true }; });
 route('POST', '/api/admin/subcontractors/:id/verify', async ({ user, params, body }) => { auth.requireRole(user, auth.SUPER); await cp.setVerifyOverride(uuid(params.id), user.id, body.override !== false); return { ok: true }; });
@@ -513,7 +527,7 @@ route('GET', '/api/documents/:id/file', async ({ res, user, params }) => {
 route('PUT', '/api/documents/:id', async ({ user, params, body }) => { manage(user); return dc.updateDocument(uuid(params.id), body); });
 route('DELETE', '/api/documents/:id', async ({ user, params }) => { manage(user); await dc.deleteDocument(uuid(params.id)); return { ok: true }; });
 route('POST', '/api/receipts/parse', async ({ req, user }) => { manage(user); return rc.parseUpload(user, await readRaw(req), fname(req)); }, { raw: true });
-route('POST', '/api/receipts', async ({ user, body }) => { manage(user); return rc.createReceipt(user, body); });
+route('POST', '/api/receipts', async ({ user, body }) => { manage(user); const r = await rc.createReceipt(user, body); await va.creditAfter({ invoiceId: r.id }); return r; });   // a credit on the vendor's account pays it down
 route('GET', '/api/receipts', async ({ user }) => { manage(user); return rc.listReceipts(); });
 route('GET', '/api/ai/usage', async ({ user }) => { manage(user); return { connected: ai.aiConnected(), ...(await ai.usageThisMonth()) }; });
 route('PUT', '/api/settings/ai', async ({ user, body }) => { auth.requireRole(user, auth.SUPER); await aiu.saveSettings(body); return { ok: true }; });
@@ -577,7 +591,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!process.env.DATABASE_URL) { console.error('DATABASE_URL is not set.'); process.exit(1); }
   bootstrapOwner().then((r) => console.log(r.created ? `Created the owner login for ${r.email}. Remove ADMIN_PASSWORD from the host settings now.` : r.reason.startsWith('Set ') ? r.reason : 'Owner login already set up.')).catch((e) => console.error('bootstrap failed', e.message));
   server.listen(port, () => { console.log(`by Other Desk Platform on port ${port}`); bd.startScheduler(); sms.startScheduler(); setTimeout(() => import('./subVerify.js').then((m) => m.fileComplianceDocs()).then((r) => r.filed && console.log(`Filed ${r.filed} compliance document(s) in the Subcontractors folders.`)).catch((e) => console.error('compliance filing', e.message)), 30000); track.startScheduler(); esign.startScheduler(); bd.retierOnce().catch((e) => console.error('retier', e.message)); dc.backfillHashes().then((n) => n && console.log(`Fingerprinted ${n} saved file${n === 1 ? '' : 's'}.`)).catch((e) => console.error('fingerprint', e.message)); tc.ensureDefaultPins().then((n) => n && console.log(`Gave ${n} employee${n === 1 ? '' : 's'} the automatic time clock PIN (last 4 of the phone, else 0000).`)).catch((e) => console.error('default PINs', e.message)); setTimeout(() => folders.syncGcs(), 20000); setInterval(() => folders.syncGcs(), 3600000); setInterval(() => { qbo.status().then((st) => st.connected && st.connectedEnvironment === st.environment ? qbi.sync().then(() => qbc.sync()) : null).catch((e) => console.error('QuickBooks sync', e.message)); }, 3600000); setInterval(() => fu.closeDueCases().catch((e) => console.error('follow-up sweep', e.message)), 3600000); });
-  const watch = () => cp.scan().then(() => cp.scanNtos()).then(() => cp.retryAlerts()).then(() => cp.sendQueued()).then(() => cp.purgeOld()).catch((e) => console.error('compliance scan failed', e.message));
+  const watch = () => cp.scan().then(() => cp.scanNtos()).then(() => va.statementReminders()).then(() => cp.retryAlerts()).then(() => cp.sendQueued()).then(() => cp.purgeOld()).catch((e) => console.error('compliance scan failed', e.message));
   setTimeout(watch, 15_000); setInterval(watch, 6 * 3600_000);
   setTimeout(() => avs.compareMissing().then((r) => r.compared && console.log(`Compared ${r.compared} earlier submissions with the AI's proposals.`)).catch((e) => console.error('AI vs submitted backfill failed', e.message)), 20_000);
 }

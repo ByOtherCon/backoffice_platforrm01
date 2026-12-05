@@ -44,7 +44,7 @@ const RULES = [
   [/^\/api\/projects\/[^/]+\/nto$/, 'compliance'],
   [/^\/api\/(projects|contract-runs|contract-lines|invoice-schedule|trade-options|supplier-invoices)(\/|$)/, 'projects'],
   [/^\/api\/(receipts|overhead)(\/|$)/, 'costs'],
-  [/^\/api\/(compliance|ntos|payment-requests)(\/|$)/, 'compliance'],
+  [/^\/api\/(compliance|ntos|payment-requests|vendors|vendor-payments|vendor-statements|vendor-statement-lines)(\/|$)/, 'compliance'],
   [/^\/api\/reports(\/|$)/, 'reports'],
   [/^\/api\/admin\/(trades|gcs|subcontractors|suppliers|employees)(\/|$)/, 'lists', 'write'],
 ];

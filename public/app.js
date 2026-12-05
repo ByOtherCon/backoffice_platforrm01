@@ -903,6 +903,141 @@ async function leadDocsCard(p) {
 }
 
 // ------------------------------------------------------------------ compliance page
+// ------------------------------------------------------------------ Compliance, Vendor Balances
+const VB_STATE = { Active: 'Approved', Inactive: 'Pending', Deleted: 'Expired' };
+const PAY_METHODS = ['Check', 'ACH', 'Card', 'Cash', 'Other'];
+const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+const openReport = (source) => { state.report = { source, columns: null, filters: [], groupBy: '', measures: [], sort: { col: '', dir: 'desc' }, dateRange: { col: '', from: '', to: '' } }; state.reportResult = null; location.hash = '#/reports'; };
+function vendorBalancesCard(vb, err) {
+  const th = (t, n) => h('th', { class: n ? 'n' : '' }, t), top = ['Super Admin', 'Sub Admin'].includes(state.user.role);
+  const act = (fn) => guard(err, async () => { await fn(); render(); });
+  const open = state.vbOpen ||= new Set();   // vendors left open stay open when the page redraws after an action
+  const fold = (v) => h('details', { class: 'vb', open: open.has(v.id), ontoggle: (e) => { if (e.target.open) open.add(v.id); else open.delete(v.id); } },
+    h('summary', {}, h('span', { class: 'vb-name' }, v.name),
+      h('span', { class: 'vb-fig' }, h('span', { class: 'muted' }, 'Credit Limit'), v.creditLimit == null ? h('span', { class: 'muted' }, 'Not Set') : usd(v.creditLimit)),
+      h('span', { class: 'vb-fig' }, h('span', { class: 'muted' }, 'Current Balance'), h('strong', { class: v.overLimit || v.balance < 0 ? 'neg' : '' }, usd(v.balance))),
+      v.overLimit ? h('span', { class: 'pill Expired' }, `Over Limit By ${usd(v.balance - v.creditLimit)}`) : '',
+      v.statementDue ? h('span', { class: 'pill Pending', title: `The statement that closed ${day(v.statementDue.closeDate)} is not uploaded yet.` }, 'Statement Due') : '',
+      v.statements.some((x) => x.open) ? h('span', { class: 'pill Pending' }, 'Statement To Review') : ''),
+    h('div', { class: 'vb-body' },
+      h('div', { class: 'row', style: 'margin:.7rem 0 .2rem;flex-wrap:wrap' },
+        h('button', { class: 'small', onclick: () => vendorPaymentForm(v) }, 'Record Payment'),
+        h('button', { class: 'small', onclick: guard(err, () => vendorReceipt(v, true)) }, 'Upload Receipt'),
+        h('button', { class: 'small', onclick: guard(err, () => vendorReceipt(v, false)) }, 'Enter Receipt'),
+        h('button', { class: 'small', onclick: () => vendorStatementUpload(v) }, 'Upload Statement')),
+      h('p', { class: 'muted', style: 'font-size:13px;margin:.4rem 0' }, v.statementDay ? `Statement closes on the ${ordinal(v.statementDay)} of each month. A reminder to upload it goes out two days later until it is uploaded.` : 'No statement day set. Set it in Admin, Vendors to get a monthly reminder to upload the statement.',
+        v.credit > 0.004 ? ` Credit on account: ${usd(v.credit)} (applied to the next bills entered).` : ''),
+      h('h3', {}, 'By Project'),
+      v.byProject.length ? h('div', { class: 'scroll' }, h('table', { style: 'font-size:13px' }, h('thead', {}, h('tr', {}, th('Project'), th(''), th('Billed', 1), th('Paid', 1), th('Owed', 1))),
+        h('tbody', {}, v.byProject.map((w) => h('tr', {}, h('td', { style: 'white-space:normal' }, w.projectId && w.state !== 'Deleted' ? h('a', { href: `#/projects/${w.projectId}` }, w.name) : w.projectId ? w.name : h('strong', {}, w.name)),
+          h('td', {}, w.state ? h('span', { class: 'pill ' + (VB_STATE[w.state] || '') }, w.state) : ''), h('td', { class: 'n' }, usd(w.billed)), h('td', { class: 'n' }, usd(w.paid)), h('td', { class: 'n' + (w.owed > 0.004 ? '' : ' muted') }, w.owed > 0.004 ? h('strong', {}, usd(w.owed)) : usd(0))))),
+        h('tfoot', {}, h('tr', { class: 'total' }, h('td', {}, 'Total'), h('td', {}, ''), h('td', { class: 'n' }, usd(v.byProject.reduce((n, w) => n + w.billed, 0))), h('td', { class: 'n' }, usd(v.byProject.reduce((n, w) => n + w.paid, 0))), h('td', { class: 'n' }, usd(v.owed)))))) : h('p', { class: 'muted' }, 'No bills entered for this vendor yet.'),
+      v.payments.length ? [h('h3', {}, 'Recent Payments'), h('div', { class: 'scroll' }, h('table', { style: 'font-size:13px' }, h('thead', {}, h('tr', {}, th('Date'), th('Amount', 1), th('Paid By'), th('Check / Ref #'), th('Not Yet Applied', 1), th('Receipt'), th(''))),
+        h('tbody', {}, v.payments.map((p) => h('tr', {}, h('td', {}, day(p.date)), h('td', { class: 'n' }, usd(p.amount)), h('td', {}, p.method || '—'), h('td', { style: 'white-space:normal' }, p.reference || '', p.note ? h('div', { class: 'muted' }, p.note) : ''),
+          h('td', { class: 'n' }, p.credit > 0.004 ? usd(p.credit) : ''), h('td', {}, p.documentId ? h('a', { href: `/api/documents/${p.documentId}/file`, target: '_blank', rel: 'noopener' }, 'View') : ''),
+          h('td', {}, top ? h('button', { class: 'small danger', title: 'Delete this payment', onclick: act(async () => { if (!confirm(`Delete the ${usd(p.amount)} payment of ${day(p.date)}? The bills it paid show as open again.`)) return; await api('DELETE', `/vendor-payments/${p.id}`); }) }, 'Delete') : ''))))))] : '',
+      v.statements.length ? [h('h3', {}, 'Statements'), h('div', { class: 'scroll' }, h('table', { style: 'font-size:13px' }, h('thead', {}, h('tr', {}, th('Statement Date'), th('Statement Balance', 1), th('Lines', 1), th('To Review', 1), th(''))),
+        h('tbody', {}, v.statements.map((x) => h('tr', {}, h('td', {}, day(x.date)), h('td', { class: 'n' }, x.closingBalance == null ? '—' : usd(x.closingBalance)), h('td', { class: 'n' }, x.lines), h('td', { class: 'n' }, x.open ? h('strong', {}, x.open) : x.lines ? h('span', { class: 'pill Approved' }, 'Done') : h('span', { class: 'muted' }, 'No Lines Yet')),
+          h('td', {}, h('button', { class: 'small', onclick: () => statementModal(x.id) }, x.open ? 'Reconcile' : 'Open')))))))] : ''));
+  return h('div', { class: 'card' },
+    h('div', { class: 'row spread' }, h('h2', {}, 'Vendor Balances'), vb ? h('strong', {}, `Total Owed: ${usd(vb.totalOwed)}`) : ''),
+    h('p', { class: 'muted' }, 'Each vendor’s credit limit and current balance (open bills less any payment not yet applied). Open a vendor to see the balance by project (General is what is not on a project), record a payment, add a receipt, or upload and reconcile its monthly statement. Vendors, credit limits and statement days are set in Admin, Vendors.'),
+    state.user.areas?.includes('reports') ? h('div', { class: 'row', style: 'margin-bottom:.6rem;flex-wrap:wrap' }, h('button', { class: 'small', onclick: () => openReport('vendor_projects') }, 'Detailed Report: By Project'), h('button', { class: 'small', onclick: () => openReport('supplier_lines') }, 'Detailed Report: Every Bill Line'), h('button', { class: 'small', onclick: () => openReport('vendor_payments') }, 'Detailed Report: Payments'), h('button', { class: 'small', onclick: () => openReport('vendor_statement_lines') }, 'Detailed Report: Statement Lines')) : '',
+    !vb ? h('p', { class: 'err' }, 'Could not load vendor balances.') : vb.vendors.length ? vb.vendors.map(fold) : h('p', { class: 'muted' }, 'No vendor balances yet. Add vendors and their credit limits in Admin, Vendors.'));
+}
+function vendorPaymentForm(v) {
+  let uploaded = null;
+  const f = { date: h('input', { type: 'date', value: todayStr() }), amount: num(), method: h('select', {}, h('option', { value: '' }, '—'), PAY_METHODS.map((m) => h('option', { value: m }, m))), ref: h('input', { maxlength: 80 }), note: h('input', { maxlength: 500 }), file: h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg' }) };
+  formModal(`Enter Payment · ${v.name}`, [field('Payment Date', f.date), field('Amount', f.amount), field('Paid By', f.method), field('Check / Reference #', f.ref), field('Note (optional)', f.note, 'wide'), field('Receipt Or Check Copy (optional)', f.file, 'wide'),
+    h('p', { class: 'muted wide' }, `Current balance ${usd(v.balance)}. The payment is applied to the oldest open bills first; anything left over stays as a credit on the account and is applied to the next bills entered.`)], async () => {
+    if (!(Number(f.amount.value) > 0)) throw new Error('Enter the amount paid.');
+    if (!f.date.value) throw new Error('Enter the payment date.');
+    if (f.file.files[0] && uploaded?.file !== f.file.files[0]) uploaded = { file: f.file.files[0], id: (await uploadFile(`/documents/upload?category=Receipt&name=${encodeURIComponent(`Payment to ${v.name} ${f.date.value}`)}`, f.file.files[0])).id };   // saved once, even when the payment is saved again after an error
+    const documentId = f.file.files[0] ? uploaded.id : undefined;
+    await api('POST', `/vendors/${v.id}/payments`, { date: f.date.value, amount: f.amount.value, method: f.method.value || null, reference: f.ref.value, note: f.note.value, documentId }); render();
+  }, 'Record Payment');
+}
+async function vendorReceipt(v, upload) {
+  const load = () => Promise.all([api('GET', '/trade-options'), api('GET', '/admin/suppliers')]).then(([projects, suppliers]) => ({ projects, suppliers: suppliers.filter((s) => !s.archived || s.id === v.id) }));
+  if (!upload) return receiptReview({ parsed: null, supplierId: v.id }, await load(), render);
+  const file = h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg' });   // opened while the click is fresh, so the browser shows the picker
+  file.onchange = async () => { const f = file.files[0]; if (!f) return; try { const [res, opts] = await Promise.all([uploadFile('/receipts/parse', f), load()]); receiptReview({ ...res, supplierId: v.id }, opts, render); } catch (e) { alert(e.message); } };
+  file.click();
+}
+function vendorStatementUpload(v) {
+  const f = { file: h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg' }), date: h('input', { type: 'date' }), bal: h('input', { type: 'number', step: '0.01' }) };
+  formModal(`Upload Statement · ${v.name}`, [field('Statement File', f.file, 'wide'), field('Statement Date (optional)', f.date), field('Statement Balance (optional)', f.bal),
+    h('p', { class: 'muted wide' }, 'The AI reads the statement date, balance and every line, and each line is matched to the bills and payments already entered. Leave the date and balance empty to use what is read from the statement. Then review the lines that did not match.')], async () => {
+    if (!f.file.files[0]) throw new Error('Choose the statement file.');
+    const res = await uploadFile(`/vendors/${v.id}/statements?statementDate=${encodeURIComponent(f.date.value)}&closingBalance=${encodeURIComponent(f.bal.value)}`, f.file.files[0]);
+    render(); statementModal(res.id, res.aiError);
+  }, 'Upload And Match');
+}
+// One statement: its balance against the platform's, and each line matched to a bill or payment, or waiting to be added, matched or explained.
+function statementModal(id, aiError = null) {
+  const box = h('div'), err = h('div'); let opts = null;
+  const bg = modal('Reconcile Statement', h('div', {}, err, box), { mode: 'info' });
+  const th = (t, n) => h('th', { class: n ? 'n' : '' }, t);
+  const save = (fn) => async () => { await fn(); await load(); render(); };   // a form's save: an error stays in the form
+  const run = (fn) => guard(err, save(fn));
+  const resolve = (l, body) => api('POST', `/vendor-statement-lines/${l.id}`, body);
+  const whereSel = (projects) => h('select', {}, h('optgroup', { label: 'General (not on a project)' }, ['Other', 'Tools', 'Vehicles & fuel', 'Office', 'Software', 'Insurance', 'Personal'].map((c) => h('option', { value: 'o:' + c }, c === 'Personal' ? 'Personal · not a company cost' : `General · ${c}`))),
+    h('optgroup', { label: 'Projects' }, projects.map((p) => h('option', { value: 'p:' + p.id }, p.name))));
+  const addBill = async (l) => {
+    opts ||= await api('GET', '/trade-options');
+    const where = whereSel(opts), trade = h('select', {}), kind = h('select', {}, ['Materials', 'Tools', 'Equipment', 'Other'].map((k) => h('option', { value: k }, k))), desc = h('input', { value: l.description || '', maxlength: 300 });
+    const fillTrades = () => { const p = opts.find((x) => 'p:' + x.id === where.value); trade.replaceChildren(h('option', { value: '' }, p ? 'Not set' : '—'), ...(p ? p.trades.map((t) => h('option', { value: t.id }, t.name)) : [])); trade.disabled = !p; };
+    if (l.kind === 'Finance Charge') kind.value = 'Other';
+    const hint = (l.jobHint || l.description || '').toLowerCase(), guess = opts.find((p) => hint && hint.includes(p.name.toLowerCase())); if (guess) where.value = 'p:' + guess.id;
+    where.onchange = fillTrades; fillTrades();
+    formModal(`Add As Bill · ${l.reference || 'Statement Line'} · ${usd(l.amount)}`, [field('Project Or General', where, 'wide'), field('Trade', trade), field('Kind', kind), field('Description', desc, 'wide'),
+      l.jobHint ? h('p', { class: 'muted wide' }, `The statement says: ${l.jobHint}`) : ''], save(async () => {
+      const [t, val] = [where.value.slice(0, 1), where.value.slice(2)];
+      await resolve(l, { action: 'bill', projectId: t === 'p' ? val : null, overheadCategory: t === 'o' ? val : null, projectTradeId: trade.value || null, itemKind: kind.value, description: desc.value });
+    }), 'Add Bill');
+  };
+  const match = (l, bills) => { const sel = h('select', {}, bills.map((b) => h('option', { value: b.id }, `${b.date ? day(b.date) : '—'} · ${b.reference} · ${usd(b.total)}`))), note = h('input', { maxlength: 500 });
+    formModal(`Match · ${l.reference || 'Statement Line'} · ${usd(l.amount)}`, [field('Bill Already Entered', sel, 'wide'), field('Note (optional)', note, 'wide')], save(() => resolve(l, { action: 'match', supplierInvoiceId: sel.value, note: note.value })), 'Match'); };
+  const matchPay = (l, pays) => { const sel = h('select', {}, pays.map((p, i) => h('option', { value: i }, `${day(p.date)} · ${usd(p.amount)}${p.label ? ' · ' + p.label : ''}`))), note = h('input', { maxlength: 500 });
+    formModal(`Match · ${l.reference || 'Statement Payment'} · ${usd(l.amount)}`, [field('Payment Already Entered', sel, 'wide'), field('Note (optional)', note, 'wide')], save(() => { const p = pays[Number(sel.value)]; return resolve(l, { action: 'match', vendorPaymentId: p.vendorPaymentId, supplierPaymentId: p.supplierPaymentId, note: note.value }); }), 'Match'); };
+  const explain = (l) => { const note = h('textarea', { rows: 3, maxlength: 500, placeholder: 'Why this line needs no bill or payment here (for example: return already netted into invoice 1234; late fee waived).' });
+    formModal(`Explain · ${l.reference || 'Statement Line'} · ${usd(l.amount)}`, [field('Explanation', note, 'wide')], save(() => resolve(l, { action: 'explain', note: note.value })), 'Save'); };
+  const payment = (l) => { const m = h('select', {}, h('option', { value: '' }, '—'), PAY_METHODS.map((x) => h('option', { value: x }, x)));
+    formModal(`Record Payment · ${l.reference || 'Statement Line'} · ${usd(l.amount)}`, [field('Paid By', m), h('p', { class: 'muted wide' }, `Records a ${usd(l.amount)} payment dated ${l.date ? day(l.date) : 'the statement date'}, applied to the oldest open bills first.`)], save(() => resolve(l, { action: 'payment', method: m.value || null })), 'Record Payment'); };
+  const addLine = () => { const f = { kind: h('select', {}, ['Charge', 'Credit', 'Payment', 'Finance Charge'].map((k) => h('option', { value: k }, k))), date: h('input', { type: 'date' }), ref: h('input', { maxlength: 80 }), amount: num(), desc: h('input', { maxlength: 300 }), job: h('input', { maxlength: 200 }) };
+    formModal('Add Statement Line', [field('Kind', f.kind), field('Date', f.date), field('Number', f.ref), field('Amount', f.amount), field('Description', f.desc, 'wide'), field('Job / PO / Ship-To', f.job, 'wide')],
+      save(() => api('POST', `/vendor-statements/${id}/lines`, { lines: [{ kind: f.kind.value, date: f.date.value || null, reference: f.ref.value, amount: f.amount.value, description: f.desc.value, jobHint: f.job.value }] })), 'Add Line'); };
+  const edit = (st) => { const date = h('input', { type: 'date', value: st.date }), bal = h('input', { type: 'number', step: '0.01', value: st.closingBalance ?? '' });
+    formModal('Statement Date And Balance', [field('Statement Date', date), field('Statement Balance', bal)], save(() => api('PUT', `/vendor-statements/${id}`, { statementDate: date.value, closingBalance: bal.value })), 'Save'); };
+  async function load() {
+    const d = await api('GET', `/vendor-statements/${id}`), st = d.statement, top = ['Super Admin', 'Sub Admin'].includes(state.user.role);
+    bg.querySelector('h2').textContent = `Reconcile Statement · ${st.supplier} · ${day(st.date)}`;
+    const fig = (label, val, cls2 = '') => h('div', {}, h('div', { class: 'muted', style: 'font-size:12px' }, label), h('strong', { class: cls2 }, val));
+    const done = (l) => l.status === 'Explained' ? h('span', {}, h('span', { class: 'pill Valid' }, 'Explained'), h('div', { class: 'muted', style: 'white-space:normal' }, l.note))
+      : l.bill ? h('span', {}, h('span', { class: 'pill Approved' }, l.status === 'Added' ? 'Added' : 'Matched'), ` ${l.bill.reference} · ${usd(l.bill.total)}`, l.bill.where ? h('div', { class: 'muted', style: 'white-space:normal' }, l.bill.where) : '', l.note ? h('div', { class: 'muted' }, l.note) : '')
+      : l.payment ? h('span', {}, h('span', { class: 'pill Approved' }, l.status === 'Added' ? 'Recorded' : 'Matched'), ` Payment ${day(l.payment.date)} · ${usd(l.payment.amount)}`) : '';
+    const actions = (l) => l.status !== 'Open' ? h('button', { class: 'small', onclick: run(() => resolve(l, { action: 'reopen' })) }, 'Open Again') : h('div', { class: 'row', style: 'gap:.3rem;flex-wrap:wrap' },
+      l.kind === 'Charge' || l.kind === 'Finance Charge' ? h('button', { class: 'small', onclick: guard(err, () => addBill(l)) }, 'Add As Bill') : '',
+      l.kind === 'Payment' ? h('button', { class: 'small', onclick: () => payment(l) }, 'Record Payment') : '',
+      l.kind !== 'Payment' && d.bills.length ? h('button', { class: 'small', onclick: () => match(l, d.bills) }, 'Match') : '',
+      l.kind === 'Payment' && d.payments.length ? h('button', { class: 'small', onclick: () => matchPay(l, d.payments) }, 'Match') : '',
+      h('button', { class: 'small', onclick: () => explain(l) }, 'Explain'));
+    box.replaceChildren(
+      aiError ? h('p', { class: 'err' }, `${aiError} Add the lines by hand with Add Line.`) : '',
+      h('div', { class: 'stmt-sum' }, fig('Statement Balance', st.closingBalance == null ? 'Not Read' : usd(st.closingBalance)), fig('Platform Balance On That Date', usd(d.platformBalance)),
+        fig('Difference', d.difference == null ? '—' : usd(d.difference), d.difference && Math.abs(d.difference) > 0.004 ? 'neg' : ''), fig('Lines To Review', String(d.open), d.open ? 'neg' : '')),
+      st.warnings.length ? h('ul', { class: 'muted', style: 'font-size:13px' }, st.warnings.map((w) => h('li', {}, w))) : '',
+      h('div', { class: 'row', style: 'flex-wrap:wrap;margin-bottom:.5rem' }, st.documentId ? h('a', { href: `/api/documents/${st.documentId}/file`, target: '_blank', rel: 'noopener', style: 'align-self:center' }, 'View Statement') : '',
+        h('button', { class: 'small', onclick: addLine }, 'Add Line'), h('button', { class: 'small', onclick: run(() => api('POST', `/vendor-statements/${id}/rematch`)) }, 'Match Again'), h('button', { class: 'small', onclick: () => edit(st) }, 'Edit Date And Balance'),
+        top ? h('button', { class: 'small danger', title: 'Delete this statement', onclick: guard(err, async () => { if (!confirm('Delete this statement and its lines? Bills and payments added from it stay.')) return; await api('DELETE', `/vendor-statements/${id}`); bg.remove(); render(); }) }, 'Delete') : ''),
+      d.lines.length ? h('div', { class: 'scroll' }, h('table', { style: 'font-size:13px' }, h('thead', {}, h('tr', {}, th('Date'), th('Number'), th('Kind'), th('Amount', 1), th('Job / Description'), th('Result'), th(''))),
+        h('tbody', {}, d.lines.map((l) => h('tr', { style: l.status === 'Open' ? 'background:var(--warn-row)' : '' }, h('td', {}, l.date ? day(l.date) : '—'), h('td', {}, l.reference || '—'), h('td', {}, l.kind), h('td', { class: 'n' + (l.signed < 0 ? ' neg' : '') }, usd(l.signed)),
+          h('td', { style: 'white-space:normal;min-width:10rem' }, l.jobHint || '', l.description ? h('div', { class: 'muted' }, l.description) : ''), h('td', { style: 'white-space:normal;min-width:10rem' }, l.status === 'Open' ? h('span', { class: 'pill Pending' }, 'Not Matched') : done(l)), h('td', {}, actions(l))))))) : h('p', { class: 'muted' }, 'No lines yet. Add them with Add Line.'),
+      h('p', { class: 'muted', style: 'font-size:13px' }, 'Matched lines are already on the platform. For each line that is not matched: Add As Bill puts a charge on a project and trade (or General), Record Payment enters a payment the vendor received, Match ties it to a bill already entered under another number, and Explain records why nothing needs to be entered.'));
+  }
+  load().catch((e) => notice(err, e.message));
+}
+
 async function complianceView() {
   const err = h('div'); const parts = [];
   const [reqs, vendors, ntos, outbox] = await Promise.all([api('GET', '/payment-requests'), api('GET', '/compliance/vendors'), api('GET', `/ntos?year=${state.ntoYear || new Date().getFullYear()}`), api('GET', '/outbox')]);
@@ -928,23 +1063,10 @@ async function complianceView() {
   parts.push(h('div', { class: 'card' }, h('h2', {}, 'Subcontractor W-9 and insurance'), vendors.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, th('Subcontractor'), th('Verified'), th('Status'), th('W-9'), th('COI'), th('Exemption'), h('th', { title: 'The jobs this subcontractor works on, so you know which projects an expiring insurance affects. The documents themselves are kept in the subcontractor\'s own folder, not on these projects.' }, 'Jobs They Work On'), th(''))),
     h('tbody', {}, vendors.filter((v) => !v.archived).map((v) => h('tr', {}, h('td', {}, v.name, v.folderUrl ? h('div', {}, h('a', { href: v.folderUrl, target: '_blank', rel: 'noopener', style: 'font-size:12px' }, 'SharePoint Folder')) : ''), verifyCell(v), h('td', {}, h('span', { class: 'pill ' + v.status, title: v.reasons.join('; ') }, v.status), v.daysLeft != null && v.status !== 'Valid' ? h('span', { class: 'muted', style: 'margin-left:.4rem;font-size:12px' }, `${v.daysLeft} days`) : ''), h('td', {}, docCell(v, 'W-9')), h('td', {}, docCell(v, 'COI')), h('td', {}, docCell(v, 'Exemption')), h('td', { style: 'white-space:normal' }, v.activeProjects.join(', ') || '—'), h('td', {}, h('button', { class: 'small', onclick: () => docForm(v) }, 'Add / Update')))))) ) : h('p', { class: 'muted' }, 'No subcontractors yet. Add them in Admin.')));
 
-  // Vendor balances: what is owed to each vendor (Admin, Vendors) against its credit limit, and on which projects it sits.
+  // Vendor balances: one fold per vendor (closed until opened) with its credit limit and current balance; inside, by project, payments,
+  // receipts and the monthly statement. The line-by-line detail is a report (Reports, Vendor balances by project / Vendor payments).
   const vb = await api('GET', '/compliance/vendor-balances').catch(() => null);
-  const stateCls = { Active: 'Approved', Inactive: 'Pending', Deleted: 'Expired' };
-  parts.push(h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Vendor Balances'), vb ? h('strong', {}, `Total Owed: ${usd(vb.totalOwed)}`) : ''),
-    h('p', { class: 'muted' }, 'What is owed to each vendor today against its credit limit, and by project (active or inactive): what each vendor billed, what was paid and what is still owed. General is what is not on a project. Vendors and credit limits are set in Admin, Vendors.'),
-    !vb ? h('p', { class: 'err' }, 'Could not load vendor balances.') : vb.vendors.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, th('Vendor'), th('Type'), th('Credit Limit', 1), th('Owed Now', 1), th('Available', 1), th(`Paid ${vb.year}`, 1), th('Open Invoices', 1), th('Oldest Open'))),
-      h('tbody', {}, vb.vendors.flatMap((v) => [
-        h('tr', {}, h('td', {}, h('strong', {}, v.name)), h('td', { class: 'muted' }, v.type), h('td', { class: 'n' }, v.creditLimit == null ? h('span', { class: 'muted' }, 'Not Set') : usd(v.creditLimit)), h('td', { class: 'n' }, h('strong', {}, usd(v.owed))),
-          h('td', { class: 'n ' + (v.overLimit ? 'neg' : '') }, v.available == null ? '' : v.overLimit ? `Over by ${usd(-v.available)}` : usd(v.available)), h('td', { class: 'n' }, usd(v.paidThisYear)), h('td', { class: 'n' }, v.openCount || ''), h('td', {}, v.oldestOpen || '')),
-        v.byProject.length ? h('tr', {}, h('td', { colspan: 8, style: 'white-space:normal;padding-top:0;border-top:0' },
-          h('table', { style: 'font-size:13px;margin:0 0 .3rem 1rem;width:auto;min-width:min(34rem,100%)' }, h('thead', {}, h('tr', {}, th('By Project'), th(''), th('Billed', 1), th('Paid', 1), th('Owed', 1))),
-            h('tbody', {}, v.byProject.map((w) => h('tr', {}, h('td', { style: 'white-space:normal' }, w.projectId && w.state !== 'Deleted' ? h('a', { href: `#/projects/${w.projectId}` }, w.name) : w.projectId ? w.name : h('strong', {}, w.name)),
-              h('td', {}, w.state ? h('span', { class: 'pill ' + (stateCls[w.state] || '') }, w.state) : ''), h('td', { class: 'n' }, usd(w.billed)), h('td', { class: 'n' }, usd(w.paid)), h('td', { class: 'n' + (w.owed > 0.004 ? '' : ' muted') }, w.owed > 0.004 ? h('strong', {}, usd(w.owed)) : usd(0)))))),
-          !v.openCount ? '' : h('details', { style: 'padding-left:1rem;font-size:13px;margin-top:.3rem' }, h('summary', { class: 'muted' }, `Open Invoices (${v.openCount})`), h('table', {}, h('thead', {}, h('tr', {}, th('Date'), th('Invoice'), th('Where'), th('Invoice Total', 1), th('Open', 1))),
-            h('tbody', {}, v.open.map((i) => h('tr', {}, h('td', {}, i.date || '—'), h('td', {}, i.reference), h('td', { style: 'white-space:normal' }, i.where), h('td', { class: 'n' }, usd(i.total)), h('td', { class: 'n' }, usd(i.open))))))))) : null,
-      ].filter(Boolean))))) : h('p', { class: 'muted' }, 'No vendor balances yet. Add vendors and their credit limits in Admin, Vendors.')));
-
+  parts.push(vendorBalancesCard(vb, err));
   // 1099 readiness: what each crew member and subcontractor was paid in a year, and whether the information for their 1099 is complete.
   const taxYear = state.taxYear || new Date().getFullYear(), tax = await api('GET', `/tax/1099?year=${taxYear}`), sup = isSuper();
   const taxSel = h('select', { onchange: (e) => { state.taxYear = Number(e.target.value); render(); } }, [taxYear + 1, taxYear, taxYear - 1, taxYear - 2, taxYear - 3].map((y) => h('option', { value: y }, y))); taxSel.value = taxYear;
@@ -1087,14 +1209,15 @@ function receiptReview(res, opts, done) {
   const rTrack = trackingField(), desc = h('input', { value: ed?.description || '', placeholder: 'What was bought' });
   const warn = (parsed.warnings || []).concat(res.aiError ? [res.aiError] : []);
   if (ed) {
-    const payRow = (pm) => { const d = h('input', { type: 'date', value: pm.date ? String(pm.date).slice(0, 10) : todayStr() }), a = num(pm.amount); const row = h('div', { style: 'display:grid;grid-template-columns:minmax(150px,200px) minmax(110px,150px) auto;gap:.4rem;margin-bottom:.3rem;justify-content:start' }, d, a, h('button', { class: 'small', type: 'button', onclick: () => row.remove() }, '×')); row._get = () => ({ id: pm.id || undefined, date: d.value, amount: a.value }); return row; };
+    const payRow = (pm) => { if (pm.fromVendorPayment) { const row = h('div', { class: 'muted', style: 'margin-bottom:.3rem;font-size:13px' }, `${day(pm.date)} · ${usd(pm.amount)} · from a payment to the vendor (change it in Compliance, Vendor Balances)`); row._get = () => null; return row; }
+      const d = h('input', { type: 'date', value: pm.date ? String(pm.date).slice(0, 10) : todayStr() }), a = num(pm.amount); const row = h('div', { style: 'display:grid;grid-template-columns:minmax(150px,200px) minmax(110px,150px) auto;gap:.4rem;margin-bottom:.3rem;justify-content:start' }, d, a, h('button', { class: 'small', type: 'button', onclick: () => row.remove() }, '×')); row._get = () => ({ id: pm.id || undefined, date: d.value, amount: a.value }); return row; };
     const pays = h('div', {}, (ed.payments || []).map(payRow));
     return formModal(`Edit ${ed.supplier}${ed.reference ? ' · ' + ed.reference : ''}`, [
       field('Vendor', sup), field('…or new vendor', newSup), keepVendor.el, field('Receipt / invoice #', f.ref), field('Date', f.date), field('Tax (already in the line amounts)', f.tax),
       field('Description Of The Purchase', desc, 'wide'), field('Payments (the total of them cannot be more than the invoice)', h('div', {}, pays, h('button', { class: 'small', type: 'button', onclick: () => pays.append(payRow({ date: todayStr(), amount: '' })) }, '+ Payment')), 'wide'),
       h('p', { class: 'muted wide', style: 'margin:0;font-size:13px' }, 'Tracking numbers are on the Tracking button.'),
       field('Lines: what it was, and where it goes (amounts include tax)', h('div', {}, lines, h('button', { class: 'small', type: 'button', onclick: () => addLine({}) }, '+ Add line')), 'wide')],
-    async () => { await api('PUT', `/supplier-invoices/${ed.id}`, { supplierId: sup.value || undefined, supplierName: newSup.value, saveVendor: keepVendor.save(), reference: f.ref.value, date: f.date.value, tax: f.tax.value, description: desc.value, payments: [...pays.children].map((r) => r._get()), lines: [...lines.children].map((r) => r._get()) }); done(); }, 'Save changes');
+    async () => { await api('PUT', `/supplier-invoices/${ed.id}`, { supplierId: sup.value || undefined, supplierName: newSup.value, saveVendor: keepVendor.save(), reference: f.ref.value, date: f.date.value, tax: f.tax.value, description: desc.value, payments: [...pays.children].map((r) => r._get()).filter(Boolean), lines: [...lines.children].map((r) => r._get()) }); done(); }, 'Save changes');
   }
   formModal(res.parsed ? 'Review receipt' : 'Enter receipt', [
     ...(warn.length ? [h('div', { class: 'err wide' }, warn.map((w) => h('div', {}, w)))] : []),
@@ -1594,11 +1717,11 @@ const SECTIONS = [
   { kind: 'trades', title: 'Trades', one: 'trade', fields: [['name', 'Name', 'text'], ['sort', 'Order', 'number']], archive: 'archived' },
   { kind: 'gcs', title: 'GCs', one: 'GC', fields: [['name', 'Name', 'text'], ['contact_name', 'Contact Person', 'text'], ['email', 'Email', 'email'], ['phone', 'Phone', 'text'], ['address', 'Address', 'address']], archive: 'archived' },
   { kind: 'subcontractors', title: 'Subcontractors (labor, vetted)', one: 'subcontractor', fields: [['name', 'Name', 'text'], ['contact_name', 'Contact Person', 'text'], ['email', 'Email', 'email'], ['phone', 'Phone', 'text'], ['address', 'Address', 'address']], archive: 'archived', extra: (r, err) => (isSuper() && !r.verified ? [h('button', { class: 'small', title: 'Verify this subcontractor by hand so they can be paid', onclick: guard(err, async () => { if (confirm(`Verify ${r.name} without a complete, unexpired W-9 and insurance on file?\n\nOnly you can do this. They will be treated as verified and can be paid. You can take it back by editing them.`)) { await api('POST', `/admin/subcontractors/${r.id}/verify`, { override: true }); render(); } }) }, 'Verify')] : []) },
-  { kind: 'suppliers', title: 'Vendors (materials, lodging, equipment, purchases)', one: 'vendor', fields: [['name', 'Name', 'text'], ['provider_type', 'Type', ['Materials', 'Hotel / Lodging', 'Equipment', 'Other purchase']], ['credit_limit', 'Credit limit', 'number'], ['website', 'Website', 'text'], ['email', 'Email', 'email'], ['phone', 'Phone', 'text'], ['address', 'Address', 'address']], archive: 'archived' },
+  { kind: 'suppliers', title: 'Vendors (materials, lodging, equipment, purchases)', one: 'vendor', fields: [['name', 'Name', 'text'], ['provider_type', 'Type', ['Materials', 'Hotel / Lodging', 'Equipment', 'Other purchase']], ['credit_limit', 'Credit limit', 'number'], ['statement_day', 'Statement Day (Closing Day Of Month)', ['', ...Array.from({ length: 31 }, (_, i) => String(i + 1))]], ['website', 'Website', 'text'], ['email', 'Email', 'email'], ['phone', 'Phone', 'text'], ['address', 'Address', 'address']], archive: 'archived' },
   { kind: 'employees', title: 'Employees (1099 crew, time clock)', one: 'employee', fields: [['name', 'Name', 'text'], ['position', 'Position', POSITIONS], ['pay_type', 'Pay type', ['hourly', 'daily']], ['hourly_rate', 'Rate ($/hr or $/day)', 'number'], ['phone', 'Phone', 'text'], ['email', 'Email', 'email'], ['address', 'Address (for the 1099)', 'address']], archive: 'active', invert: true, extra: (r, err) => [h('button', { class: 'small', onclick: () => pinForm(r) }, r.pin_default ? 'PIN: Automatic' : 'Change PIN')] },
 ];
 const visibleFields = (sec) => sec.fields.filter(([k]) => !(sec.kind === 'employees' && ['pay_type', 'hourly_rate'].includes(k) && !isSuper()));
-const tableCols = (sec) => [...visibleFields(sec).filter(([k]) => !['address', 'credit_limit', 'phone', 'email', 'pay_type'].includes(k) || (sec.kind !== 'employees' && ['phone', 'email', 'credit_limit'].includes(k))), ...(sec.kind === 'subcontractors' ? [['_verified', 'Verification']] : []), ...(sec.kind === 'employees' ? [['_tax', '1099 Info']] : [])];
+const tableCols = (sec) => [...visibleFields(sec).filter(([k]) => !['address', 'credit_limit', 'phone', 'email', 'pay_type', 'statement_day'].includes(k) || (sec.kind !== 'employees' && ['phone', 'email', 'credit_limit'].includes(k))), ...(sec.kind === 'subcontractors' ? [['_verified', 'Verification']] : []), ...(sec.kind === 'employees' ? [['_tax', '1099 Info']] : [])];
 function pinForm(emp) {
   const pin = h('input', { type: 'password', inputmode: 'numeric', maxlength: 8, autocomplete: 'new-password', placeholder: '4 to 8 digits' }), err = h('div');
   formModal(`Time Clock PIN For ${emp.name}`, [h('p', { class: 'wide' }, emp.pin_default ? 'Right now this employee uses the automatic PIN: the last 4 digits of their phone number, or 0000 when there is no number.' : 'This employee has a PIN you chose.'), field('Choose A PIN', pin, 'wide'),
@@ -1751,12 +1874,35 @@ const ADMIN_GROUPS = [
   ['company', 'Company', 'People and access, time clock rules, company overhead, and login time.'],
   ['connections', 'Connections', 'Gmail bid invitations, SharePoint folders, QuickBooks, DocuSign and text messages.'],
   ['ai', 'AI', 'The AI reading limits, and who has used how much.'],
+  ['help', 'Help', 'How each tab works and how to fill it out, and the monthly release notes: what changed and why.'],
 ];
+// Admin, Help: the pages in docs/help and docs/releases, shown with a small Markdown reader (# to #### headings, paragraphs, - and 1. lists, **bold**).
+// Text only: nothing in a page becomes HTML.
+function mdInline(t) { return t.split(/(\*\*[^*]+\*\*)/).filter(Boolean).map((x) => (/^\*\*[^*]+\*\*$/.test(x) ? h('strong', {}, x.slice(2, -2)) : x)); }
+function mdBlocks(md) {
+  const out = []; let list = null, para = [];
+  const flush = () => { if (para.length) out.push(h('p', {}, mdInline(para.join(' ')))); para = []; };
+  for (const raw of md.split(/\r?\n/)) {
+    const line = raw.trimEnd(), m = line.match(/^(#{1,4}) (.+)$/), li = line.match(/^\s*(?:[-*]|(\d+)\.) (.+)$/);
+    if (m) { flush(); list = null; if (m[1].length > 1) out.push(h(['', '', 'h3', 'h4', 'h5'][m[1].length], { style: 'margin:1rem 0 .3rem' }, m[2])); continue; }
+    if (li) { flush(); const tag = li[1] ? 'ol' : 'ul'; if (!list || list.tagName.toLowerCase() !== tag) { list = h(tag, { style: 'margin:.2rem 0 .6rem;padding-left:1.3rem' }); out.push(list); } list.append(h('li', { style: 'margin:.15rem 0' }, mdInline(li[2]))); continue; }
+    if (!line.trim()) { flush(); list = null; continue; }
+    list = null; para.push(line.trim());
+  }
+  flush(); return out;
+}
+async function helpCards() {
+  const { pages, releases } = await api('GET', '/help');
+  const card = (p) => h('div', { class: 'card help' }, h('h2', {}, p.title), ...mdBlocks(p.md));
+  if (!pages.length && !releases.length) return [h('div', { class: 'card' }, h('h2', {}, 'Help'), h('p', { class: 'muted' }, 'No help pages yet.'))];
+  return [...pages.map(card), ...releases.map(card)];
+}
 async function adminCards(group) {
   const top = ['Super Admin', 'Sub Admin'].includes(state.user.role), parts = [];
   if (group === 'lists') for (const s of SECTIONS) parts.push(await adminSection(s));
   else if (group === 'company') { if (isSuper()) { parts.push(await usersSection()); parts.push(await deletedProjectsCard()); parts.push(await jobs2026Card()); parts.push(await vendorBills2026Card()); } parts.push(await clockSettingsCard()); if (top) { parts.push(await estimating.rulesCard()); parts.push(await overheadCard()); } if (top) parts.push(await loginTimeCard()); }
   else if (group === 'connections') { if (isSuper()) parts.push(await googleSigninCard()); if (top) parts.push(await bidFeedCard()); if (isSuper()) { parts.push(await sharepointCard()); parts.push(await quickbooksCard()); parts.push(await docusignCard()); parts.push(await smsCard()); } }
+  else if (group === 'help') parts.push(...(await helpCards()));
   else if (group === 'ai') { parts.push(await aiCard()); if (isSuper()) parts.push(await aiReportCard()); }
   return parts;
 }

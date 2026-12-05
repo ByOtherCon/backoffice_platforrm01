@@ -1,4 +1,4 @@
-import { q, tx, lockProjects } from './db.js';
+import { q, tx, lockProjects, lockVendor } from './db.js';
 import { bad, money, text, dateStr, HttpError } from './http.js';
 import { assertValid } from './projectApi.js';
 import { resolveSupplier } from './vendors.js';
@@ -329,6 +329,7 @@ export async function addSupplierInvoice(b) {
   });
 }
 export const deleteSupplierInvoice = (id) => run(async (t) => {
+  await lockVendor(t, (await t('SELECT supplier_id FROM supplier_invoices WHERE id=$1', [id]))[0]?.supplier_id);
   const projects = await t('SELECT DISTINCT project_id FROM supplier_allocations WHERE supplier_invoice_id=$1 AND project_id IS NOT NULL', [id]);
   await lockProjects(t, projects.map((x) => x.project_id));
   if (!(await t('DELETE FROM supplier_invoices WHERE id=$1 RETURNING id', [id])).length) throw new HttpError(404, 'Invoice not found.');
@@ -337,6 +338,7 @@ export const deleteSupplierInvoice = (id) => run(async (t) => {
 export async function addSupplierPayment(invoiceId, b) {
   const amount = money(b.amount, 'Amount'); if (!(amount > 0)) throw bad('Amount must be greater than zero.');
   return run(async (t) => {
+    await lockVendor(t, (await t('SELECT supplier_id FROM supplier_invoices WHERE id=$1', [invoiceId]))[0]?.supplier_id);
     await lockProjects(t, (await t('SELECT DISTINCT project_id FROM supplier_allocations WHERE supplier_invoice_id=$1 AND project_id IS NOT NULL', [invoiceId])).map((x) => x.project_id));
     await t('SELECT id FROM supplier_invoices WHERE id=$1 FOR UPDATE', [invoiceId]);
     const [inv] = await t('SELECT total, COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE supplier_invoice_id=si.id),0) paid FROM supplier_invoices si WHERE id=$1', [invoiceId]);
@@ -410,10 +412,13 @@ export async function updateSubPayment(projectId, payId, b) {
   });
 }
 // The payments on a vendor invoice, as edited in the invoice's Edit form: changed ones updated, removed ones deleted, new ones added.
-// Together they can never be more than the invoice total.
+// Together they can never be more than the invoice total. Shares of a payment made to the vendor as a whole (Compliance, Vendor Balances,
+// Record Payment) are not edited here: they stay as they are, and change only when that payment is deleted.
 export async function setSupplierPayments(t, invoiceId, list) {
-  const cur = await t('SELECT id FROM supplier_payments WHERE supplier_invoice_id=$1', [invoiceId]), keep = new Set();
+  const cur = await t('SELECT id FROM supplier_payments WHERE supplier_invoice_id=$1 AND vendor_payment_id IS NULL', [invoiceId]), keep = new Set();
+  const shares = new Set((await t('SELECT id FROM supplier_payments WHERE supplier_invoice_id=$1 AND vendor_payment_id IS NOT NULL', [invoiceId])).map((x) => x.id));
   for (const p of list) {
+    if (p.id && shares.has(p.id)) continue;
     const amount = money(p.amount, 'Payment amount'); if (!(amount > 0)) throw bad('Payment amounts must be greater than zero.');
     const date = dateStr(p.date, 'Payment date', true);
     if (p.id && cur.some((c) => c.id === p.id)) { keep.add(p.id); await t('UPDATE supplier_payments SET paid_date=$2, amount=$3 WHERE id=$1', [p.id, date, amount]); }

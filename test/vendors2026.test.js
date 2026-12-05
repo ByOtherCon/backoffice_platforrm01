@@ -77,7 +77,7 @@ test('Sunbelt: bills go on the job by address, General when the job is not on th
   const again = (await call('POST', '/api/admin/vendor-bills-2026/sunbelt/add', {}, owner)).body;
   assert.equal(again.added, 0); assert.equal(again.alreadyThere.length, 10);
   const vb = (await call('GET', '/api/compliance/vendor-balances', null, asst)).body, s = vb.vendors.find((v) => v.name === 'Sunbelt Rentals Inc');
-  assert.equal(s.owed, 10179.77); assert.equal(s.openCount, 13); assert.equal(s.creditLimit, null); assert.equal(s.oldestOpen, '2026-08-19');
+  assert.equal(s.owed, 10179.77); assert.equal(s.openCount, 13); assert.equal(s.creditLimit, null); assert.equal(s.balance, 10179.77);
   const by = Object.fromEntries(s.byProject.map((w) => [w.name, w.owed]));
   assert.equal(by['Amazon ZPT1 Tampa'], 5254.57); assert.equal(by['HomeGoods Orlando'], 1477.57); assert.equal(by.General, r2(103.01 + 695.03 + 2649.59));
   assert.equal(s.byProject.find((w) => w.name === 'HomeGoods Orlando').state, 'Inactive');
@@ -137,7 +137,7 @@ test('Home Depot: added to Admin with its limit, personal purchases kept apart, 
   // the bills went to The Home Depot; the receipt already under Home Depot stays there
   const bal = (await call('GET', '/api/compliance/vendor-balances', null, owner)).body.vendors, v = bal.find((x) => x.name === 'The Home Depot');
   assert.equal(bal.find((x) => x.name === 'Home Depot').owed, 0);
-  assert.equal(v.owed, hd.owed); assert.equal(v.creditLimit, 7800); assert.ok(v.overLimit); assert.equal(v.available, r2(7800 - hd.owed));
+  assert.equal(v.owed, hd.owed); assert.equal(v.creditLimit, 7800); assert.ok(v.overLimit); assert.equal(v.balance, hd.owed); assert.equal(v.credit, 0);
   const personal = r2(hd.invoices.filter((i) => i.job === 'personal').reduce((n, i) => n + openOf(i), 0));
   assert.equal(v.byProject.find((w) => w.name === 'Personal').owed, personal);
   assert.ok(v.byProject.some((w) => w.projectId === zpt1) && v.byProject.some((w) => w.projectId === homegoods));
@@ -167,7 +167,7 @@ test('L&W and FBM: paid in full, shown with what was paid this year and nothing 
   const lw = vb.vendors.find((v) => v.name === 'L&W Supply'), fbm = vb.vendors.find((v) => v.name === 'Foundation Building Materials');
   assert.equal(lw.owed, 0); assert.equal(lw.creditLimit, 25000);   // a limit already set in Admin is kept
   assert.equal(lw.paidThisYear, r2(vendor('lw-supply').invoices.reduce((n, i) => n + i.total, 0)));
-  assert.equal(fbm.owed, 0); assert.equal(fbm.available, null);
+  assert.equal(fbm.owed, 0); assert.equal(fbm.balance, 0); assert.equal(fbm.creditLimit, null);
   // paid vendors still show what each project was billed and paid: FBM's Burlington orders on the Ocala project, BENNY orders on General
   const fd = vendor('fbm'), onOcala = r2(fd.invoices.filter((i) => i.job === 'burlington-856-ocala').reduce((n, i) => n + i.total, 0));
   assert.deepEqual(fbm.byProject.map((w) => [w.name, w.billed, w.paid, w.owed]), [['BUR 856 Store Refresh', onOcala, onOcala, 0], ['General', r2(41204.42 - onOcala), r2(41204.42 - onOcala), 0]]);

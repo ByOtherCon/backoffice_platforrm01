@@ -1,7 +1,9 @@
-// Compliance, Vendor Balances: for each vendor in the Admin vendors list, the credit limit, what is owed today, what was paid this year,
-// and by project (active or inactive), General (company overhead or not on a project) and Personal: what was billed, paid and is still
-// owed. An invoice's payments and open balance are spread over its lines in proportion to their amounts.
+// Compliance, Vendor Balances: for each vendor in the Admin vendors list, the credit limit and the current balance (open bills less any
+// unapplied payment credit), and by project (active or inactive), General (company overhead or not on a project) and Personal: what was
+// billed, paid and is still owed. An invoice's payments and open balance are spread over its lines in proportion to their amounts.
+// Also the vendor's recent payments and statements, and whether this cycle's statement is waiting to be uploaded.
 import { q } from './db.js';
+import { accountExtras } from './vendorAccounts.js';
 
 const r2 = (n) => Math.round(n * 100) / 100;
 const day = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : d ? String(d).slice(0, 10) : null);
@@ -9,8 +11,8 @@ const thisYear = () => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Amer
 
 export async function vendorBalances() {
   const year = thisYear();
-  const [suppliers, invoices, lines, paidYear] = await Promise.all([
-    q(`SELECT id, name, provider_type, credit_limit::float8 AS credit_limit, archived FROM suppliers WHERE NOT one_time ORDER BY name`),
+  const [suppliers, invoices, lines, paidYear, extra] = await Promise.all([
+    q(`SELECT id, name, provider_type, credit_limit::float8 AS credit_limit, archived, statement_day FROM suppliers WHERE NOT one_time ORDER BY name`),
     q(`SELECT si.id, si.supplier_id, si.reference, si.invoice_date, si.total::float8 AS total,
               COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE supplier_invoice_id=si.id),0)::float8 AS paid
          FROM supplier_invoices si JOIN suppliers s ON s.id=si.supplier_id WHERE NOT s.one_time`),
@@ -18,6 +20,7 @@ export async function vendorBalances() {
          FROM supplier_allocations sa LEFT JOIN projects_all p ON p.id=sa.project_id`),
     q(`SELECT si.supplier_id, SUM(sp.amount)::float8 AS paid FROM supplier_payments sp JOIN supplier_invoices si ON si.id=sp.supplier_invoice_id
         WHERE extract(year from sp.paid_date) = $1 GROUP BY 1`, [year]),
+    accountExtras(),
   ]);
   const linesBy = new Map(); for (const l of lines) { if (!linesBy.has(l.supplier_invoice_id)) linesBy.set(l.supplier_invoice_id, []); linesBy.get(l.supplier_invoice_id).push(l); }
   const paidBy = new Map(paidYear.map((r) => [r.supplier_id, r.paid]));
@@ -40,12 +43,13 @@ export async function vendorBalances() {
   }
   const rank = (w) => (w.projectId ? (w.state === 'Active' ? 0 : 1) : w.name === 'General' ? 2 : 3);
   const vendors = [...bySupplier.values()].map(({ s, owed, open, where }) => {
-    owed = r2(owed); const limit = s.credit_limit > 0 ? s.credit_limit : null;
-    return { id: s.id, name: s.name, type: s.provider_type, archived: s.archived, creditLimit: limit, owed, available: limit == null ? null : r2(limit - owed), overLimit: limit != null && owed > limit + 0.004,
-      paidThisYear: r2(paidBy.get(s.id) ?? 0), openCount: open.length, oldestOpen: open.reduce((m, i) => (i.date && (!m || i.date < m) ? i.date : m), null),
-      byProject: [...where.values()].map((w) => ({ ...w, billed: r2(w.billed), paid: r2(w.paid), owed: r2(w.owed) })).filter((w) => w.billed > 0.004).sort((a, b) => b.owed - a.owed || rank(a) - rank(b) || b.billed - a.billed || a.name.localeCompare(b.name)),
-      open: open.sort((a, b) => String(a.date).localeCompare(String(b.date))) };
-  }).filter((v) => v.owed > 0.004 || (!v.archived && (v.creditLimit != null || v.paidThisYear > 0)))
-    .sort((a, b) => b.owed - a.owed || a.name.localeCompare(b.name));
-  return { year, totalOwed: r2(vendors.reduce((n, v) => n + v.owed, 0)), vendors };
+    owed = r2(owed); const limit = s.credit_limit > 0 ? s.credit_limit : null, credit = extra.credit.get(s.id) ?? 0, balance = r2(owed - credit), due = extra.due.get(s.id);
+    return { id: s.id, name: s.name, type: s.provider_type, archived: s.archived, creditLimit: limit, owed, credit, balance, overLimit: limit != null && balance > limit + 0.004, openCount: open.length,
+      paidThisYear: r2(paidBy.get(s.id) ?? 0), statementDay: s.statement_day, statementDue: due ? { closeDate: due.closeDate } : null,
+      payments: (extra.payments.get(s.id) ?? []).map((p) => ({ id: p.id, date: day(p.paid_date), amount: p.amount, method: p.method, reference: p.reference, note: p.note, documentId: p.document_id, credit: r2(p.credit) })),
+      statements: (extra.statements.get(s.id) ?? []).map((x) => ({ id: x.id, date: day(x.statement_date), closingBalance: x.closing, documentId: x.document_id, lines: x.lines, open: x.open })),
+      byProject: [...where.values()].map((w) => ({ ...w, billed: r2(w.billed), paid: r2(w.paid), owed: r2(w.owed) })).filter((w) => w.billed > 0.004).sort((a, b) => b.owed - a.owed || rank(a) - rank(b) || b.billed - a.billed || a.name.localeCompare(b.name)) };
+  }).filter((v) => Math.abs(v.balance) > 0.004 || v.owed > 0.004 || (!v.archived && (v.creditLimit != null || v.paidThisYear > 0 || v.statementDay != null || v.payments.length)))
+    .sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name));
+  return { year, totalOwed: r2(vendors.reduce((n, v) => n + Math.max(0, v.balance), 0)), vendors };   // a credit at one vendor does not lower what is owed to the others
 }

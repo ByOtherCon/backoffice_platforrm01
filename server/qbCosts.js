@@ -169,6 +169,7 @@ async function applyPayments(t, billQbId, invoiceId) {
   for (const p of await t(`SELECT * FROM qb_cost_payments WHERE bill_qb_id=$1 AND NOT imported ORDER BY paid_date FOR UPDATE`, [billQbId])) {
     const [inv] = await t('SELECT total, COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE supplier_invoice_id=$1),0) paid FROM supplier_invoices WHERE id=$1', [invoiceId]);
     const room = toCents(inv.total) - toCents(inv.paid), amt = Math.min(room, toCents(p.amount)); if (amt > 0) await t('INSERT INTO supplier_payments(supplier_invoice_id,paid_date,amount,qb_payment_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [invoiceId, p.paid_date, toDollars(amt), `${p.qb_id}:${billQbId}`]);
+    if (amt <= 0) continue;   // nothing left open on the bill (a payment entered on the platform covers it): tried again at the next sync
     await t('UPDATE qb_cost_payments SET imported=true WHERE id=$1', [p.id]); n++;
   }
   return n;

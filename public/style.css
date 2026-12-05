@@ -489,3 +489,16 @@ header.top>:not(nav){align-self:center}
 @media (min-width:1200px){.grid.kpis.kpis-8{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
 /* a red main button (Delete Project) in both themes */
 button.primary.danger,button.primary.danger:hover:not(:disabled){background:linear-gradient(180deg,#d1453b,#b42318);border-color:#9b1c13;color:#fff}
+
+/* Compliance, Vendor Balances: one fold per vendor, closed until opened */
+details.vb{border:1px solid var(--line);border-radius:var(--radius);margin-bottom:.5rem;background:var(--card)}
+details.vb>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;gap:.4rem 1.4rem;align-items:center;padding:.65rem .9rem}
+details.vb>summary::-webkit-details-marker{display:none}
+details.vb>summary::before{content:"\25B8";display:inline-block;color:var(--muted);transition:transform .15s}
+details.vb[open]>summary::before{transform:rotate(90deg)}
+details.vb .vb-name{font-weight:700;min-width:12rem;flex:1 1 12rem}
+details.vb .vb-fig{white-space:nowrap;font-variant-numeric:tabular-nums}
+details.vb .vb-fig .muted{font-size:12px;margin-right:.35rem}
+details.vb>.vb-body{padding:0 .9rem .8rem;border-top:1px solid var(--line)}
+details.vb h3{font-size:.95rem;margin:.9rem 0 .35rem}
+.stmt-sum{display:flex;flex-wrap:wrap;gap:.4rem 1.6rem;margin:.3rem 0 .6rem}

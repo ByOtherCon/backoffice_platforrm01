@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { q, tx, lockProjects } from './db.js';
+import { q, tx, lockProjects, lockVendor } from './db.js';
 import { bad, money, text, dateStr, HttpError } from './http.js';
 import { assertValid } from './projectApi.js';
 import { readReceipt } from './ai.js';
@@ -86,7 +86,7 @@ export async function getSupplierInvoice(id) {
   if (!i) throw new HttpError(404, 'Vendor invoice not found.');
   const lines = await q(`SELECT sa.description, sa.amount, sa.item_kind, sa.project_id, CASE WHEN p.deleted_at IS NOT NULL THEN p.name || ' (deleted project)' ELSE p.name END AS project, sa.project_trade_id, t.name AS trade, sa.overhead_category FROM supplier_allocations sa LEFT JOIN projects_all p ON p.id=sa.project_id LEFT JOIN project_trades pt ON pt.id=sa.project_trade_id LEFT JOIN trades t ON t.id=pt.trade_id WHERE sa.supplier_invoice_id=$1 ORDER BY sa.seq`, [id]);
   return { id: i.id, supplierId: i.supplier_id, supplier: i.supplier, reference: String(i.reference).startsWith('NO-NUMBER') ? '' : i.reference, date: i.invoice_date instanceof Date ? i.invoice_date.toISOString().slice(0, 10) : i.invoice_date, total: Number(i.total), tax: Number(i.tax || 0), description: i.description || '', paid: Number(i.paid), source: i.source,
-    payments: (await q('SELECT id, paid_date, amount FROM supplier_payments WHERE supplier_invoice_id=$1 ORDER BY paid_date', [id])).map((p) => ({ id: p.id, date: p.paid_date instanceof Date ? p.paid_date.toISOString().slice(0, 10) : p.paid_date, amount: Number(p.amount) })),
+    payments: (await q('SELECT id, paid_date, amount, vendor_payment_id FROM supplier_payments WHERE supplier_invoice_id=$1 ORDER BY paid_date', [id])).map((p) => ({ id: p.id, date: p.paid_date instanceof Date ? p.paid_date.toISOString().slice(0, 10) : p.paid_date, amount: Number(p.amount), fromVendorPayment: !!p.vendor_payment_id })),
     lines: lines.map((l) => ({ description: l.description || '', amount: Number(l.amount), kind: l.item_kind || 'Materials', projectId: l.project_id, project: l.project, projectTradeId: l.project_trade_id, trade: l.trade, overhead: l.overhead_category })) };
 }
 // Saves the edited invoice: vendor, number, date, description, and its lines (projects, trades, overhead, amounts). Payments stay as
@@ -94,6 +94,7 @@ export async function getSupplierInvoice(id) {
 export async function updateSupplierInvoice(id, b) {
   const { alloc, total, tax } = readLines({ ...b, taxIncluded: true }), date = dateStr(b.date, 'Date', true);
   return tx(async (t) => {
+    await lockVendor(t, (await t('SELECT supplier_id FROM supplier_invoices WHERE id=$1', [id]))[0]?.supplier_id);   // vendor, then the bill, then projects
     const [cur] = await t('SELECT * FROM supplier_invoices WHERE id=$1 FOR UPDATE', [id]); if (!cur) throw new HttpError(404, 'Vendor invoice not found.');
     const before = (await t('SELECT DISTINCT project_id FROM supplier_allocations WHERE supplier_invoice_id=$1 AND project_id IS NOT NULL', [id])).map((r) => r.project_id);
     const all = [...new Set([...before, ...alloc.map((a) => a.projectId).filter(Boolean)])];
@@ -104,6 +105,7 @@ export async function updateSupplierInvoice(id, b) {
     const ref = text(b.reference, 'Receipt / invoice #', { max: 80, required: false }) || (String(cur.reference).startsWith('NO-NUMBER') ? cur.reference : `NO-NUMBER-${crypto.randomUUID().slice(0, 8)}`);
     try { await t('UPDATE supplier_invoices SET supplier_id=$2, reference=$3, invoice_date=$4, total=$5, tax=$6, description=$7 WHERE id=$1', [id, supplierId, ref, date, total, tax, text(b.description, 'Description', { max: 500, required: false }) || null]); }
     catch (e) { throw e.code === '23505' ? new HttpError(409, 'That vendor already has an invoice with this number.') : e; }
+    if (supplierId !== cur.supplier_id) await t('DELETE FROM supplier_payments WHERE supplier_invoice_id=$1 AND vendor_payment_id IS NOT NULL', [id]);   // the old vendor's payment no longer pays it
     await t('DELETE FROM supplier_allocations WHERE supplier_invoice_id=$1', [id]);
     for (const a of alloc) await t('INSERT INTO supplier_allocations(supplier_invoice_id,project_id,project_trade_id,overhead_category,amount,description,item_kind) VALUES ($1,$2,$3,$4,$5,$6,$7)', [id, a.projectId, a.projectTradeId, a.overhead, a.amount, a.description, a.kind]);
     if (Array.isArray(b.payments)) await setSupplierPayments(t, id, b.payments);

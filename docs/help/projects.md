@@ -1,0 +1,245 @@
+# Projects
+
+The Projects tab is job costing: every job we won, what it is worth, what we billed and collected, and what it costs. The owner, Sub Admins and Exec Assistants see every project and can change them. Project Managers see only the projects they are assigned to and mostly read them.
+
+## How It Works
+
+The tab has two sub-tabs: **Projects** and **Receipts & Supplier Invoices**. You see each one only if you have that part of the system turned on.
+
+### The projects page
+
+At the top, pick the **Year**. The tiles show:
+
+- **Active In** the year (for example **Active In 2026**), with how many are inactive, closed out, and inactive but still owing.
+- **Active Contract Value** and how much of it is billed.
+- **Invoiced, Not Paid** — invoiced to GCs and not paid yet, on every project, active or not.
+- **Owed, Not Yet Invoiced** — retainage the GCs are holding, to invoice at the end.
+- **Still To Bill** — contract not invoiced yet. Closed-out jobs are left out.
+- **We Owe Subs And Vendors** — their bills we have not paid, plus subcontracts not billed to us yet.
+- **Projected Profit** of the active projects.
+- **Notices To Owner** — how many are needed, overdue and sent.
+
+**Alerts & Deadlines** lists what needs a person, the serious ones first: a red dot is urgent, amber is soon, gray is for your information. You get alerts for:
+
+- A Notice to Owner that is overdue, or due within 10 days.
+- Change orders still pending.
+- A project with no contract file.
+- A project that starts within two weeks.
+- A GC that owes us money, on any project.
+- An invoice from the contract schedule that is expected soon or past its expected date.
+- A package that was delivered, is out for delivery, is ready for pickup, or has a problem.
+
+Click an alert to open the right project tab. **Clear** hides one alert for you only. It comes back only if it becomes more serious. **Clear All** hides all alerts shown. A button such as **Show 3 Cleared** brings cleared alerts back. Six alerts show at first; click **Show All** for the rest.
+
+The **Projects** list shows active projects. Type in the search box to find a project by name, GC, client, address or code. Tick **Show Inactive** to see the rest. Each row shows the **Start** date, the **Notice To Owner** status, **Contract**, **Billed**, **Owed To Us** and an **Active** box. The office can change the start date, the notice status and the Active box right in the list.
+
+### Active, Inactive and Closed Out
+
+- **Active** — being worked and shown in the list.
+- **Inactive** — off the list, but money is still owed to us or by us. It is still counted in every total.
+- **Closed Out** — inactive with nothing owed either way.
+
+### Inside a project
+
+Under the project name you see its contract code (C plus a number), its GC, client and address, and the SharePoint folder buttons. A summary shows **Contract Value**, **Billed To Date**, **Billed, Not Paid**, **Still To Bill**, **Total Cost** and **Projected Profit** with a margin ring: Strong is 20% or more, Fair 10% to 20%, Thin under 10%, Loss below zero. **Where Each $1.00 Of The Contract Goes** splits the contract into subcontractors, vendors, labor and profit. **What Stands Out** points out unpaid invoices, cost running ahead of billing, cost not tied to a trade, and trades losing money.
+
+The project has these tabs:
+
+- **Trade Overview** — each trade's original contract, approved change orders, billing, cost and profit.
+- **Contract** — the signed contract or work order, read by AI, and the tentative invoice schedule.
+- **Change Orders** — change orders and the proposals we write on the official template.
+- **Progress Billing** — invoices to the GC, payments, retainage and billing notes.
+- **Costs & Payables** — subcontractors, vendor invoices, deliveries and labor cost.
+- **Labor** — hours from the time clock and the jobsite location.
+- **Documents** — Notice to Owner, files from the lead, and all project documents.
+- **Bid History** — the lead, proposal and notes from Estimating, if the job came from there.
+
+Projected profit is the contract minus actual cost minus subcontract amounts not billed yet. Only approved change orders change the contract.
+
+Project Managers can add billing notes, tracking numbers and change orders typed by hand on their own projects. The rest of the project is read only for them.
+
+### Where projects come from
+
+Most projects are made in Estimating when a lead is moved to Awarded. The office can also make one here with **+ New Project**. A new project gets its Notice to Owner record and, when its address is verified, a time clock fence of 3 miles around the jobsite.
+
+## How To Fill It Out
+
+### Create a project
+
+1. On the projects page, click **+ New Project**.
+2. Optional: under **Start From A Document (Optional)**, click **Upload Proposal Or Signed Contract** or **Choose From SharePoint**. AI reads it and fills in the form. Wait for it; it can take a minute.
+3. Check or type every field.
+4. Click **Create Project**.
+
+- **Project Name** — the job name. Required.
+- **GC** — pick the general contractor. Required.
+- **Client** — the owner or tenant. Required.
+- **Project Address (Florida)** — street, city and ZIP, then click **Verify Address** until you see the green check. Required.
+- **GC Retainage %** — the percent the GC holds back, from 0 to 100. Use 0 if they hold none.
+- **Trades And Contract Amounts** — pick each trade and type its contract amount. Click **+ Add Trade** for more. At least one trade is required.
+
+The document you started from is kept as the project's contract file.
+
+### Edit a project
+
+1. Open the project and click **Edit Project**.
+2. Change **Project Name**, **Client**, **GC Retainage %** or the address, then click **Save**.
+
+### Close or delete a project
+
+- To close a finished job, untick its **Active** box in the list. Nothing is deleted.
+- To delete, the owner opens the project and clicks **Delete Project**. Type the project name exactly in **Type "name" To Confirm**, then click **Delete Project**.
+
+A deleted project is no longer shown or counted anywhere. Its files stay in SharePoint. The owner can bring it back from Admin, Company, **Deleted Projects** with **Restore**; it comes back inactive.
+
+### Add a signed document
+
+1. On the projects page, click **Add Signed Document** and choose the signed PDF (for example, downloaded from DocuSign).
+2. Check the suggested **Project**, the **Type** and **Save As** name.
+3. For a contract, keep the box ticked if this is the project's signed contract.
+4. Click **Save To Project**. It goes into the project's Documents and its SharePoint folder.
+
+### Trades
+
+On **Trade Overview**, click a trade's original contract amount to change it. To add a trade, pick it in the trade list at the bottom, type the amount and click **Add**. Click the trash can to remove a trade.
+
+### Contract and invoice schedule
+
+1. On **Contract**, pick Contract or Work order in the list, then click **Upload And Read**. Use a PDF or a photo.
+2. Check the review: **Contract / PO Number**, **Dated**, **Total Price**, **Retainage %**, **Payment Due (Net Days)** (0 to 365) and **Payment Terms**. Click **Save These Details**.
+3. Under **Scope Lines**, tick **Use** for each line that counts, fix the wording, and pick a **Trade** and **Price** for every used line. **+ Add A Line** adds one.
+4. Compare with the figures on the project, then click **Apply To Project**. Click **Discard** to drop the reading.
+
+Applying sets the trades, amounts and retainage from the contract. Trades not on the contract stay as they are. Next to Contract file, use **Add File**, **Replace File** or **Remove File** for the kept copy.
+
+**Tentative Invoice Schedule** lists what the contract says will be billed. Click **+ Add Line** and fill **What Is Being Billed**, **Amount** and **Expected Date**. Change an amount or date in the row, or click **Skip** or **Restore**. Nothing is invoiced from here; it feeds the alerts.
+
+### Change orders
+
+1. On **Change Orders**, click **+ Add Change Order**.
+2. Fill the fields and click **Save**.
+
+- **CO #** — the GC's change order number. Required and unique on the project.
+- **Trade** — the trade it changes. Required.
+- **Description** — what changed. Required.
+- **Status** — Pending, Approved or Rejected.
+- **Approved Date** — required when the status is Approved.
+- **Revenue Change** — the amount. Use a minus sign for a deduct.
+
+To read a change order with AI, click **From A Document**, then **Upload Change Order PDF** or **Choose From SharePoint**. Check **CO #**, **Status**, **Approved Date** and **What Changed**, give every line a **Trade** and **Revenue Change**, and click **Add To Trades**. Each trade gets its own change order. A trade not on the project yet is added to it. Use **Add File**, **Replace** or **Remove** in the **File** column for the paper copy.
+
+### Proposals and change order proposals
+
+1. Click **New Proposal / Change Order**.
+2. Fill **Title**, **Number** and **Date**. For each trade, pick the **Trade** and fill **Price**, **Scope** (one line per bullet) and **Exclusions / Notes**. **+ Add Trade** adds another.
+3. Click **Preview PDF** and check it. Then click **Save Proposal**.
+
+**Edit** saves a new revision; earlier files stay. Use **Mark Sent**, **Mark Rejected** or **Mark Approved**. Mark Approved asks for the **Approved Date** and adds one approved change order per trade.
+
+### Invoices to the GC
+
+1. On **Progress Billing**, click **+ New Invoice**.
+2. Fill the fields and click **Add Invoice**.
+
+- **Trade** — the trade billed.
+- **Invoice #** and **Invoice Date** — as on the invoice you sent.
+- **Due Date** — optional. It cannot be before the invoice date.
+- **Invoice Amount (What Will Be Paid)** — the total on the invoice. Must be more than zero.
+- **Retainage Held By GC (Logged, Not Deducted)** — filled in from the project percent. Change it only if the GC held a different amount.
+
+Click **+ Payment** on an invoice to record a payment: **Date** and **Amount Received**, then **Record**. Use **Retainage Received** only when the GC paid retainage without a separate retainage invoice.
+
+At the end of the job, click **+ Retainage Invoice** for one invoice covering the retainage held. Click **Change %** to change the project's retainage. If older invoices do not match the percent, click **Review And Update**, check the table, and click the Apply button. Nothing changes until you do.
+
+The **Billing Matrix** shows each trade's contract and every invoice by trade, colored by paid, partly paid, unpaid or past due. Click an amount to edit that invoice. **QuickBooks Invoices That May Belong Here** lists invoices waiting to be matched; click **Review And Import**. Type in **Billing Notes** and click **Add Note** to keep pay app dates or what the GC said.
+
+### Subcontractors
+
+1. On **Costs & Payables**, click **+ Add Subcontractor**.
+2. Fill the fields and click **Add Subcontractor**.
+
+- **Trade** — the trade, or Project-level.
+- **Subcontractor (From Admin)** — the sub must already be set up in Admin.
+- **Scope Or Description** — what they are doing. Up to 300 characters.
+- **Subcontract Amount** — their contract with us.
+- **Final-Payment Hold** — an amount kept back until the end, such as 500 or 1000.
+- **Hold Reason** — for example, inspection or punch list.
+- **Materials Included** — tick if their price includes materials.
+
+Under each subcontractor:
+
+- **+ Bill** — enter their bill: **Bill #**, **Bill Date**, **Amount Billed**.
+- **Pay Now** — owner and Sub Admin only. Pick the **Bill**, **Payment Date** and **Amount**, then **Record Payment**.
+- **Request Payment** — pick the bill and amount and click **Send For Approval**. It is approved on the Compliance page.
+- **Pay Without Invoice** — for cash, Zelle, a check on site or a credit. Fill **How Was It Paid?**, **Payment Date**, **Amount** and **Explanation (Required)**. The owner and Sub Admin record it; anyone else sends it for approval.
+- **Release Hold** or **Re-Hold**, **Edit** and **Remove**.
+
+### Vendor invoices
+
+1. On **Costs & Payables**, click **+ Vendor Invoice**.
+2. Pick the vendor in **Vendor (From Admin)**, or type a new one in the box below it. For a new vendor, choose **Save This Vendor For Future Purchases** or the one-time purchase option.
+3. Fill **Invoice #** (required), **Invoice Date**, **Invoice Total** and **Description Of The Purchase**.
+4. Optional: add **Tracking Numbers**, one per line.
+5. Tick the already paid box for a website purchase or card charge, and set **Date Paid**.
+6. Split the total across trades. Click **+ Split To Another Trade** for more lines. The lines must add up to the total.
+7. Click **Add Invoice**.
+
+In the list, click **Pay** to record a payment, **Edit** to change it, **Tracking** for its packages, or the trash can to delete it from every project.
+
+### Receipts & Supplier Invoices
+
+1. Open the **Receipts & Supplier Invoices** sub-tab.
+2. Click **Upload Receipt Or Invoice** and choose a PDF or photo. AI reads the vendor, number, date, tax and each item. Or click **Enter By Hand**.
+3. Check **Vendor** (or type a new vendor), **Receipt / Invoice #** (optional), **Date** and **Tax**. Tick **Paid At Purchase** if it was paid at the store.
+4. For each line, check the item and amount, pick Materials, Tools, Equipment or Other, and choose where it goes: a project, company overhead (Tools, Insurance, Vehicles & fuel, Office, Software or Other), or Personal (not a company cost). Only active projects are offered. For a project, pick the trade or leave Project-level.
+5. Add lines with **+ Add Line**. Click **Save Receipt**.
+
+The tax is shared across the lines by their amounts. If the AI suggests a project from the job name on the receipt, check it. When AI is not connected, the file is still saved and you enter it by hand.
+
+### Tracking numbers
+
+Add them when you enter a vendor invoice or receipt, or later with its **Tracking** button. For a package with no invoice yet, click **+ Tracking Number** in **Deliveries** on **Costs & Payables** and fill **Tracking Numbers** and **What Is Being Delivered**. Project Managers on the job can add them too. **Check Now** asks the carrier right away.
+
+### Notice to Owner
+
+1. On **Documents**, click **Update Notice**.
+2. Fill the fields and click **Save**.
+
+- **Status** — Needed, Sent or Not Required.
+- **First Furnished Labor/Materials** — the first day we worked or delivered. If blank, the first time clock day on the project is used.
+- **Date Sent** — required when the status is Sent.
+- **How Sent** — for example, certified mail and its tracking number.
+- **Sent To (Owner)**, **Year**, **Document Link** and **Notes**.
+
+### Documents and SharePoint
+
+- If the project has no folder, click **Create Folder In SharePoint**. Then use **Open The Project Folder**.
+- Click **+ Add Document**, pick the **Type**, give an optional **Name**, and choose a **File** or paste a **Link**. Click **Add**.
+- Files go into the project's numbered SharePoint folder (contracts in 04. Documents, approved change orders in 03. Change Orders), named with the contract code.
+- **Send For Signature** emails a PDF through DocuSign to up to three signers in order. The signed PDF comes back into the list.
+
+### Labor and jobsite location
+
+The **Labor** tab lists time clock entries. The office can **Edit** or delete one; labor cost updates everywhere. Under **Jobsite Location For The Time Clock**, click **Set From Project Address**, or fill **Latitude**, **Longitude** and **Radius (Miles)**, tick **Require Location To Clock In**, and click **Save Location**.
+
+## Rules And Why
+
+- Billing on a trade cannot be more than its original contract plus approved change orders. Why: you cannot bill for work that is not in the contract; add the change order first.
+- An approved change order needs an approved date, and each CO # is used once per project. Why: the date and number tie it to the GC's paperwork.
+- Only approved change orders change the contract. Why: pending ones may never be signed, so they are shown apart.
+- The invoice amount is what will be paid; retainage is logged beside it and never taken off. Why: it matches the invoices we send, and retainage is billed once at the end on the retainage invoice.
+- A due date cannot be before the invoice date, and payments cannot be more than the invoice. Why: it keeps what is owed to us right.
+- Subcontractor bills cannot be more than the subcontract, and payments cannot be more than the bills. Why: raise the subcontract first, so the cost on the job is true.
+- A held final payment is not paid until you click **Release Hold**. Why: it keeps money back until inspection or punch list is done.
+- A subcontractor without a W-9 and valid insurance or exemption cannot be paid. Only the owner can go ahead, and the payment is marked as made while unverified. Why: it protects the company from uninsured work and 1099 problems.
+- Only the owner and Sub Admin pay subcontractors directly. A request must be approved by someone other than the person who asked; the owner may approve their own. Why: two people see every payment.
+- A payment without an invoice needs an explanation. Why: it still counts against the subcontract and on the 1099 totals.
+- Vendor invoice lines must add up to the total, and every receipt line must go to a project or to company overhead. Why: every dollar spent lands somewhere.
+- A vendor cannot have two invoices with the same number. Why: it stops the same bill being entered twice.
+- A trade with change orders, costs or billing cannot be removed. Why: those records would lose their trade. Remove them first.
+- The project address must be in Florida and verified. Why: it is used for the time clock fence and the Notice to Owner.
+- A Notice to Owner is due 45 days after labor or materials were first furnished. Why: that is the Florida deadline. Confirm the rule with your attorney.
+- Tracking numbers are 8 to 40 letters and numbers, up to 20 at a time. Why: the carrier is worked out from the number.
+- Files can be PDF, PNG, JPG, DOCX, XLSX, CSV or TXT, up to 25 MB. The same file is never saved twice. Why: it keeps files safe and the folder clean.
+- Only the owner can delete a project, and the name must be typed. Why: it is removed from every total. If money is still owed, mark it inactive instead.
+- Pay per crew member is shown to the owner only. Why: it would show each person's pay rate.

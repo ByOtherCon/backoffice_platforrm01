@@ -1,0 +1,188 @@
+# Estimating
+
+The Estimating tab takes a Florida bid invitation from the first email to a submitted proposal and, when the job is won, to a project in Job Costing. The owner, Sub Admins and Estimators can work here. Exec Assistants can see everything but cannot change it. The owner can turn the tab on for another person; that person then works here as an Estimator.
+
+## How It Works
+
+Every job is one lead. A lead moves through these statuses: New, Reviewing, Accepted, Started, Submitted, and then Awarded, Not Awarded or No Communication From GC. A lead can also be Declined (before work starts) or Decided Not To Submit (after work starts).
+
+The tab has five sub-tabs:
+
+- **Bid Opportunities** — New leads waiting for a decision, grouped by the week their bid is due.
+- **Proposal Tracker** — Leads in Reviewing, Accepted and Started.
+- **Submittal Tracker** — Work that is accepted, started or submitted, as a list or a calendar.
+- **Follow Ups** — One follow-up case for each submitted bid version.
+- **Insights** — Win rates, margins by trade, and the lead clean-up rules.
+
+Above the sub-tabs is the figures strip. It shows counts such as Accepted, Submitted, Awarded and Win Rate. Pick the period (This Month unless you change it), pick **Mine** or **All**, and use **Choose Figures** to pick which figures show. Click **Figures** to fold the strip to one line.
+
+The search box at the top finds any lead by project, GC, client, contact, city or proposal number, whatever its status, declined ones too. Click **Clear** to go back to the list.
+
+### Where leads come from
+
+- The Gmail feed reads bid invitations at 8:00 AM and 1:00 PM Eastern. Click **Refresh Now** to read them right away. Only Florida jobs are kept.
+- Add one by hand with **+ Opportunity**.
+- Import a CSV export with **Import Leads**.
+
+If the bar at the top turns red, the Gmail feed has lost its connection. Click **Reconnect Gmail** and sign in with the mailbox named in the bar.
+
+### Tiers and the order of the list
+
+Each lead gets a tier from its city. Tier 1 is closest to Orlando, Tier 4 is farthest. A city that is not on the city list gets Tier 3; hover over the tier to see why. An awarded job is Tier 0. The city list is kept in Admin.
+
+Within each week, leads are ordered by tier, then shopping-center jobs, then project type (Retail, Restaurant, Medical / Office, Other). Weeks run Monday to Sunday. A bid due on a Monday counts in the week before. Leads due this week show as too tight to bid. Leads with no date stay visible under no bid due date provided.
+
+### Proposal numbers and folders
+
+When a lead is Accepted it gets the next proposal number: P, then the month and day, then a running number (for example P10281). A project folder is made in SharePoint when the lead is Reviewed, Accepted or Started. It holds 01. DL (plans), 02. Proposal, 03. Change Orders, 04. Documents and 05. Material & Equipment Specs.
+
+### One job from several GCs
+
+The same job often comes from more than one GC. Bundled, it is one lead with one submission, and any of those GCs can award it. Each GC gets its own folder; plans are copied to all of them, proposals are not. When a bundled lead is Started, each GC becomes its own proposal (P11031, P11031-B, P11031-C) and is submitted on its own.
+
+### Awarding a job
+
+Moving a Submitted lead to **Awarded — Create Project in JC** creates the project in Job Costing with the lead, proposal and submittal details attached. The trade prices from the submission become the project's contract amounts, and the follow-up closes. The folder becomes the contract folder.
+
+## How To Fill It Out
+
+### Add an opportunity
+
+1. Click **+ Opportunity**.
+2. Fill in the form and click **Add Opportunity**.
+3. If the same job is already on the list, choose **Bundle With This Job**, **Create Separately** or **Go Back**.
+
+- **Project Name** — The job name as the invitation shows it. Required.
+- **Client Name** — The store, brand or owner the work is for. Required.
+- **GC Name** — The general contractor that invited us. Required. A GC we already work with fills in its address and contact. A name typed a little differently is offered as a match.
+- **GC Address** — Optional. If you fill it in, it must be verified.
+- **GC Estimating Contact** — **Name**, **Email** and **Phone** of the person at the GC. The email must be a valid address.
+- **Project Address (Florida)** — Street, city and ZIP. Required. Click **Verify Address** until it shows a green check.
+- **Source** — Where the lead came from: Building Connected, PlanHub, GC Bid Portal, Email, Website, In-Person or Referral. Required.
+- **Invitation Link** (or **Bid Portal Link**) — The https link to the invitation. Required when the source is Building Connected or GC Bid Portal.
+- **Estimator** — Who will price it. Required.
+- **Bid Due Date** — Required on a new lead.
+- **Due Time (ET)** — Optional, Eastern time, for example 17:00.
+- **Planned Start** — The construction start, if known. It shortens the follow-up schedule.
+- **Project Type** — Retail, Restaurant, Medical / Office or Other. Required.
+- **In A Shopping Center / Mall** — Tick it for mall and plaza jobs. They rank higher.
+- **Trades Being Considered** — Click each trade we may price.
+- **Note** — Optional. Your name and the time are added.
+
+### Import bid invitations
+
+1. Click **Import Leads**.
+2. Paste the CSV into **CSV**, or choose it in **File**.
+3. Click **Import**. The window says how many were added, already there, or skipped.
+
+- The first row must be headings. Project and GC (or Company) are needed; City, State, Bid Due, Contact, Email, Phone and Link are read when present.
+- Up to 500 rows at a time. Rows outside Florida are skipped.
+
+### Open or edit a lead
+
+1. Click **Open** on any row, or click the project name.
+2. Click **Edit**, change the fields, and click **Save Changes**. **Cancel** leaves without saving.
+3. Click **Close** to go back to the list at the same place.
+
+On the lead page you also find:
+
+- **Project Folder** — **Open The Project Folder** opens it in SharePoint.
+- **Plans** — **Upload Plans** takes the ZIP from BuildingConnected or a PDF, up to 600 MB. A PDF with BID SET in its name saved in the 01. DL folder also counts as the plans.
+- **Proposals** — **Upload Proposal** takes a PDF or Word file. Only the latest PDF and latest Word show; older ones are under **Earlier Files**. The trash can (**Remove**) takes a file off the lead and sends the SharePoint copy to the recycle bin. **Sync With SharePoint** makes the folder if it is missing and reads what is in it.
+- **Notes And Activity** — Every status change and edit is logged here. Type a note and click **Add Note**.
+- **Bid Versions** — Each submission. While the lead is Submitted, the trash can (**Remove**) voids a submission; you must give a reason. The PDF stays in the folder.
+- **Pitched To More Than One GC** — For a bundled job. **Split Out** makes a GC its own lead again. **Not This Job** takes a GC's invitation off when it is a different job.
+- **Join Another Lead** — Joins a lead that is the same job but was not joined on its own. The lead you opened is the one kept.
+
+### Change a status
+
+1. Pick the new status in the status box on the row or lead page. Only allowed moves are listed.
+2. Fill in the window and click **Confirm**. For an award the button is **Award And Create Project**; for a reopen it is **Reopen**.
+
+- **Estimator** and **Bid Due Date** — Asked when you accept a lead. A lead cannot be accepted without a due date.
+- **Reason** — Required for Declined, Decided Not To Submit and Not Awarded. Pick from the list.
+- **Which GC awarded the job?** — Asked when a bundled job is awarded.
+- **Note** — Optional.
+
+A Declined lead comes back with **Reopen as New**. A Submitted lead can be reopened with **Reopen for revision**; the next proposal becomes a new bid version.
+
+### Accept several leads at once
+
+1. Click **Accept Several**.
+2. Paste the job names, one on each line. A date in brackets, like (November 20th), is used as the bid date if the lead has none.
+3. Click **Find These Leads** and check what each line matched.
+4. Pick the estimator in **Assign To** and click **Accept And Assign**.
+5. Read the **Result** column. Anything in red was not changed.
+
+### Find missing bid due dates
+
+1. Click **Find It** on a row with no date. The AI reads the invitation email and page.
+2. If dates are still missing, click **Update Due Dates**.
+3. For each lead, click **1. Open The Invitation** (sign in to BuildingConnected), then type **2. Bid Due Date** and **Time (Optional)** and click **Save**. Or paste the whole page and click **Read The Date From The Page**.
+
+The **Send Bid Date** bookmark does the same in one click: drag it to your bookmarks bar once, then click it on an invitation page.
+
+### Submit a proposal
+
+1. Click **Submit** on an Accepted or Started lead.
+2. Fill in the window and click **Record Submission**.
+3. If the app finds other leads that may be the same job, choose **Submit To** (GC name) **Too**, **Same Job: Join It In** or **Not The Same Job**, then **Done**.
+
+- **Proposal PDF** — Upload the PDF that was sent, or pick one already on the lead. Required. The AI reads the prices from it.
+- **Trades And Amounts** — One row per trade, each with an amount above zero. Check every amount the AI filled in. **+ Add Trade** adds a row.
+- **Date Submitted** — The day it was really sent. Required. Cannot be in the future.
+- **How It Was Sent** — Email, via BuildingConnected, PlanHub, GC Bid Portal or Other.
+- **Known Project Start (Optional)** — Fills the planned start.
+- **Note** — Optional.
+
+### Log follow-up
+
+1. Open the case from **Follow Ups**, or click **Follow Up** on the Submittal Tracker.
+2. Use the drafts under **Messages** (**Copy**, or **Open in my email app**) and send or call yourself.
+3. Under **Log What Happened**, pick **What**, the **Date**, the **Call Outcome** for a call, and a **Note**. Click **Log It**.
+4. When the GC answers, use **What The GC Said**: **GC: Not Awarded Yet**, **GC: Selected Us**, **GC: Not Selected** or **Needs A Reply**.
+5. Use **Pause** and **Resume** to stop and restart outreach. **Resume** asks for the **Next Action Date**.
+
+- **Planned Project Start** — Change it and click **Save** to reset the schedule.
+- **Next Check Date** — Asked for GC: Not Awarded Yet. The day the GC agreed to be checked again.
+
+### Estimate with AI
+
+1. On the lead, click **Open The Estimating Chat**.
+2. Tap the trades under **Trades To Estimate**. The AI estimates only those.
+3. Type a question or ask for the proposal, and click **Send**. Use **Attach…** for a PlanSwift takeoff, photos or documents, a proposal to check, or revised plans.
+4. Each proposal shows as a preview first. Check **How It Was Priced**, the flagged items and **Needs Update**. Click **Open Preview** to see the PDF.
+5. Click **Create Final Proposal** to save the Word and PDF on the lead as the next version.
+
+- **New Conversation** starts a fresh chat; the old one stays on the lead.
+- **Estimating Instructions**, **Needs Update List** and **What The AI Learned** show what the AI follows and has learned.
+
+### Bid dates on your calendar
+
+1. Click **Calendar**.
+2. Copy **Every Open Bid**, or the link for only the bids you estimate, and add it to Outlook or Google Calendar.
+3. **Reset The Link** makes a new link and turns the old one off.
+
+## Rules And Why
+
+- Every lead needs a verified Florida project address. Why: this system is for Florida projects only, and the address carries over to the project.
+- An invitation link is required when the source is Building Connected or GC Bid Portal. Why: the estimator must be able to open the invitation.
+- A lead must have a bid due date before it is accepted. Why: the trackers, clean-up and calendar all run on that date.
+- Only accepting a lead makes someone its estimator. Why: reviewing or fixing a date should not hand the job to the person who did it.
+- A submission needs the proposal PDF and a priced trade on every row. Why: the record must show exactly what was sent, and the project is built from those prices.
+- A submission date cannot be in the future or before the lead was accepted. Only the owner can enter an earlier date. Why: some bids went out before they were entered here; the owner records those and the dates are moved back to match.
+- A PDF used for one submission cannot be used again. Why: each bid version keeps its own file.
+- A submitted PDF is never deleted. Removing a submission needs a reason. Why: the bid history must stay complete.
+- Only a submitted proposal can be Awarded, Not Awarded or No Communication From GC. Awarding needs priced trades. Why: the project's contract amounts come from them.
+- GC: Selected Us does not create the project. Why: the project is created only after the issued contract is confirmed; a to-do is made to get it.
+- GC: Not Selected is only for an explicit rejection of all the submitted scope. Why: it records the bid as lost and stops outreach.
+- Follow-up steps go in order: first email after 7 business days, Call 1 three days later, Call 2 at least two days after Call 1, final email four days later, then the case closes as No Response two days after. Why: this is the approved follow-up workflow. Waits count Monday to Friday, Eastern time.
+- The first email cannot be logged without a GC contact email. A call needs an outcome, and an answered call needs a note. Why: nothing is invented, and an answered call usually changes the plan.
+- Nothing can be logged for a future date or before the submission. Why: the log records only what really happened.
+- With a planned start, the last contact is four business days before it. If the steps cannot fit, the case moves to Needs Schedule Review and outreach pauses. Why: chasing a GC after work starts is pointless.
+- Closed as No Response is not a loss. Why: the GC never answered; the proposal and history are kept.
+- The clean-up declines a New lead two days after its bid date, after 7 working days if nobody takes it up, and a Tier 3 or 4 lead when its week is over. Why: the Bid Opportunities list stays short and current. The numbers can be changed on Insights.
+- Accepted or Started work with nothing submitted shows Lead is expiring three days after the bid date and becomes Decided Not To Submit five days after. Why: unfinished work should not sit on the trackers.
+- The clean-up never moves a lead with no due date, a lead brought back or taken on by hand after its bid date, or anything submitted. Why: those were done on purpose.
+- Only the owner and Sub Admins change the clean-up rules and the target margin. Only the owner changes the AI instructions and the proposal template. Why: these affect every estimator's work.
+- Keep your calendar link private. Why: anyone with the link can see the bid list.

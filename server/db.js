@@ -16,6 +16,9 @@ export async function tx(fn) {
 // Money rules (never pay more than is owed, never bill past the contract) are checked by reading the totals first and writing after, so two people
 // working on the same project at the same moment could both pass. Each money-changing transaction takes this lock first, so they take turns.
 // Ids are locked in a fixed order so two projects locked together can never wait on each other.
+// One vendor's bills and payments are changed one transaction at a time (payments applied to its oldest bills, credit, statement lines).
+// Taken before any project lock, so the order is always vendor, then projects.
+export async function lockVendor(t, supplierId) { if (supplierId) await t('SELECT pg_advisory_xact_lock(hashtext($1))', ['vendor:' + supplierId]); }
 export async function lockProjects(t, ids) {
   const u = [...new Set((ids || []).filter(Boolean))].sort(); if (!u.length) return;
   await t('SELECT id FROM projects_all WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', [u]);   // projects_all: a deleted project's rows are locked too (its old receipts and time can still be fixed)

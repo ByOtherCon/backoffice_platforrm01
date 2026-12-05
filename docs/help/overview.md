@@ -1,0 +1,128 @@
+# Getting Started
+
+by Other Desk Platform is the back office for By Other Construction: estimating, projects and job costing, billing, compliance, reports and the crew time clock, all in one place. This page is for everyone who signs in.
+
+## How It Works
+
+The platform has two doors. The first screen asks where you want to go.
+
+- **Office Platform** is for office staff. You sign in with your company Google account, or with your company email and a password.
+- **Time Clock** is for field crews. You pick your name and type your PIN. It has its own web address, which the office can copy from Admin.
+
+After you sign in to the Office Platform you land on the **Dashboard**. The tabs along the top take you to each part of the system. You only see the tabs your access allows.
+
+### The Tabs In The Top Bar
+
+- **Dashboard**: everyone. Cards with the numbers and lists for your job, plus your to-dos and messages.
+- **Estimating**: people with the Estimating area (Super Admin, Sub Admin, Exec Assistant, Estimator). Leads, proposals and follow-ups.
+- **Projects**: people with the Job Costing area or the Costs And Receipts area. Projects, contracts, change orders, billing, costs, labor and documents. **Receipts & Supplier Invoices** sits here too.
+- **Messages**: everyone in the office. Conversations and the to-do list.
+- **Reports**: people with the Reports area. Every kind of record can be listed, filtered, grouped and exported.
+- **QuickBooks**: people with the Invoice Matching area. QuickBooks invoices and costs matched to projects.
+- **Compliance**: people with the Compliance area. Subcontractor insurance and paperwork, notices to owner and vendor payments.
+- **Time & Pay**: Super Admin, Sub Admin and Exec Assistant, when they have the Job Costing area. The office side of the time clock.
+- **Time Clock**: only a login that the owner linked to a time clock employee. The same clock the crew uses.
+- **Admin**: the Super Admin, Sub Admins, and anyone with the Admin Lists area. Trades, GCs, vendors, employees, company settings and connections.
+
+### The Buttons On The Right Of The Top Bar
+
+- **Alerts** opens your alerts. It reads **Alerts (3)** when you have 3 unread alerts.
+- **Dark** or **Light** switches the look of the app on this device.
+- Your name and your role show next to the buttons.
+- **Password** opens the form to change your password. It is hidden when the company signs in with Google.
+- **Sign Out** ends your session on this device.
+
+### Roles
+
+Each person has one role. The role decides which areas they get and what they may do in them.
+
+- **Super Admin**: the owner. There is only one. Sees and does everything, including users and access, pay rates, and deleting projects.
+- **Sub Admin**: all office areas. Can approve vendor payments and change the time clock pay rules. Does not manage users or see pay rates.
+- **Exec Assistant**: all office areas. Enters records and money. Cannot approve vendor payments.
+- **Estimator**: Estimating and Reports.
+- **Project Manager**: Projects and Reports. Sees only the projects they are assigned to, mostly to read.
+- **Employee**: field crew. Uses the Time Clock with a name and PIN only. Has no office login.
+
+The owner can turn areas on or off for one person in Admin, Company, **Users & Access**. When a person is given an area their role does not normally have, they work in that area as an office assistant would (as an estimator for Estimating). Approving payments and owner settings never come with it.
+
+### Alerts
+
+Alerts tell you something needs you. You get them for things like these:
+
+- A new message, or a reply in a conversation you are in.
+- A to-do someone gives you, or a comment on a to-do you added or were given.
+- A vendor payment waiting for approval (Super Admin and Sub Admin), and the answer on a payment you asked for.
+- Subcontractor insurance expiring or expired, and notices to owner coming due or overdue (office staff).
+- A time change request from a crew member (office staff).
+- Leads that need a bid due date, and replies to follow-ups (estimators).
+- Packages delivered, ready for pickup or with a problem.
+
+In the **Alerts** window each alert has an **Open** link that takes you to the right page, and a **Clear** button. **Mark All Read** keeps them but stops the count. **Clear All** removes them all.
+
+### When A New Version Is Ready
+
+A bar may appear at the bottom: "A newer version of the platform is ready." Click **Refresh Now**, or keep working. The page refreshes by itself the next time you go to another page, never in the middle of a form.
+
+### Using A Phone
+
+The app fits a phone screen. There is no separate phone app to install.
+
+- A bar along the bottom holds **Dashboard**, **Projects**, **Estimating** and **Messages** (or the first four tabs you have). The red number on **Messages** is the same as on a computer.
+- **More** opens the rest of your tabs, plus **Alerts**, the light or dark switch, **Change Password** and **Sign Out**.
+- Tables turn into cards. Each row shows its name first and then one line per column.
+- Forms open from the bottom of the screen and fill the width.
+- To open it like an app: on an iPhone tap Share, then Add to Home Screen. On Android open the browser menu, then Install App.
+
+## How To Fill It Out
+
+### Sign In With Google
+
+1. Open the platform and click **Office Platform**.
+2. Click **Sign In With Google**.
+3. Pick your company Google account.
+
+- Only a company account works. Any other Google account is turned away.
+- The owner must have added you first. If not, the sign-in page tells you to ask the owner to add you.
+
+### Sign In With Email And Password
+
+Use this only when the company does not sign in with Google.
+
+1. Click **Office Platform**.
+2. Fill in the form and click **Sign In**.
+
+- **Company Email**: the email the owner set up for you.
+- **Password**: your password.
+
+### Forgot Your Password
+
+1. On the sign-in form click **Forgot Password?**.
+2. Fill in the form and click **Email Me A Link**.
+3. Open the email and click the link.
+4. Type the new password twice and click **Save New Password**.
+
+- **Company Email**: the email you sign in with.
+- **New Password**: at least 10 characters.
+- **Type It Again**: the same password.
+
+### Change Your Password
+
+1. Click **Password** in the top bar (on a phone: **More**, then **Change Password**).
+2. Fill in the form and click **Change Password**.
+
+- **Current Password**: the one you use now.
+- **New Password**: at least 10 characters, and different from the current one.
+- **Type The New Password Again**: the same new password.
+
+## Rules And Why
+
+- Five wrong passwords for one email within 15 minutes stop sign-in for that email for 15 minutes. Why: it stops someone from guessing a password.
+- The forgot-password message is the same whether or not the email has an account. Why: nobody can use it to find out which emails have accounts.
+- A reset link works once and expires after 60 minutes. Why: an old link sitting in an inbox cannot be used later.
+- A password must be at least 10 characters. Why: short passwords are easy to guess.
+- Changing your password signs you out on every other device. Why: if someone else had your old password, they lose access at once.
+- With Google sign-in turned on, only Google sign-in is shown and nobody uses a password. Why: one company account per person, managed in one place.
+- You stay signed in for 14 days on a device unless you click **Sign Out**. Why: you do not have to sign in every morning, but an old session does not last forever.
+- A cleared alert stays hidden even if the same alert is raised again. Why: once you have dealt with it, it should not keep coming back.
+- Going to another page closes any open window. Why: a form left open behind a new page could be saved by mistake.
+- Field crews use a name and PIN, not an office login. Why: crews only need the clock, and they never see office records.

@@ -1,0 +1,123 @@
+# Messages
+
+The Messages tab is where office staff talk to each other and hand out work. It has two parts: **Conversations** and the **To-Do List**. Everyone with an office login uses it; field crews on the time clock do not.
+
+## How It Works
+
+The page is called **Messages & To-Dos**. Two tabs sit under the title.
+
+- **Conversations**: messages between people on the team. The number on the tab is your unread messages.
+- **To-Do List**: tasks, each with a person, a priority and dates. The number on the tab counts to-dos that need you; it is highlighted when one is overdue.
+
+The number on the **Messages** tab in the top bar adds these up: unread messages, plus your open to-dos that are new to you, due today or overdue. It updates every minute.
+
+### Conversations
+
+- The list on the left shows your conversations, newest first, with the last line and who wrote it. Bold means unread, and a number shows how many.
+- Click one to read it on the right. Opening it marks it read.
+- Above the messages you see who is in the conversation. Your own messages have a different background.
+- Records attached to a message show as small tags. Click one to open the project, document, lead or other record.
+- To-dos made from the conversation are listed under **To-Dos From This Conversation**.
+
+### The To-Do List
+
+- Two choices at the top filter the list: **Mine** or **Everyone**, and **Open** or **Done**.
+- Columns: **To-Do**, **Priority**, **Attached**, **Assigned To**, **Starts**, **Due**.
+- Urgent comes first, then High, Normal and Low; within each, the earliest due date first.
+- **New** marks a to-do someone else gave you that you have not seen yet. Opening **Mine** and **Open** counts as seeing it.
+- **Overdue** marks an open to-do past its due date.
+- **General** in **Attached** means the to-do is not about any one record.
+- Tick the box at the start of a row to mark it done. Untick it in the **Done** list to reopen it.
+- Click a to-do's name to open it: its details, the notes log, and comments.
+
+### The Notes Log
+
+Every to-do keeps a log that writes itself: who added it, who it was given to, priority changes, due date changes, when it was marked done or reopened, and when it was sent as a message. People can add comments to the same log.
+
+### Alerts And Emails
+
+- A new conversation or a reply gives every other person in it an alert under **Alerts**, and an email.
+- A to-do given to someone else gives that person an alert and an email, when it is added and when it is handed over later.
+- A comment on a to-do gives an alert (no email) to the person who added it and the person it is assigned to.
+- The email goes to the address you sign in with. It shows who sent it, the subject and the text (or the to-do with its priority, due date and notes), and a link that opens it in the app.
+- Nothing is emailed for a to-do you give yourself, and you never get an email for your own message.
+
+## How To Fill It Out
+
+### Start A New Conversation
+
+1. On **Conversations**, click **+ New Message**.
+2. Fill in the form and click **Send**.
+
+- **To**: tick each person who should get it. Only active office staff are listed.
+- **Subject**: a short title. Required, up to 200 characters.
+- **Message**: what you want to say. Required, up to 5,000 characters.
+- **Attach Records**: optional. Choose the kind (**Project**, **Document**, **Subcontractor**, **Vendor**, **Receipt** or **Opportunity**), type part of the name, and click a result. Click a tag again to take it off.
+
+### Reply In A Conversation
+
+1. Open the conversation.
+2. Type in **Write a reply…**.
+3. Attach records if needed, the same way as above.
+4. Click **Send**.
+
+- The reply is required and can be up to 5,000 characters.
+
+### Add A To-Do
+
+1. On **To-Do List**, click **+ Add To-Do**. Or, inside a conversation, click **+ To-Do From This Conversation**.
+2. Fill in the form and click **Add To-Do**.
+
+- **What Needs Doing**: the task. Required, up to 300 characters.
+- **Notes**: optional details, up to 2,000 characters.
+- **Start**: the day work can begin. It is today unless you change it.
+- **Due**: optional. The day it must be done. It cannot be before **Start**.
+- **Priority**: **Low**, **Normal**, **High** or **Urgent**. Normal unless you change it.
+- **Assign To**: the person who will do it. You, unless you pick someone else.
+- **Attach Records (Optional)**: the records it is about. Leave it empty for a general to-do.
+
+### Change A To-Do
+
+1. Click **Edit** on the row, or open the to-do and click **Edit**.
+2. Change what you need and click **Save**.
+
+- Changing **Assign To** to someone else sends them an alert and an email.
+- Records you attach are added to the ones already there.
+
+### Comment On A To-Do
+
+1. Click the to-do's name.
+2. Type in **Add a comment…** under **Notes And Comments**.
+3. Click **Add Comment**.
+
+- A comment can be up to 2,000 characters.
+
+### Send A To-Do As A Message
+
+1. Click the to-do's name.
+2. Click **Send As Message**.
+3. Fill in the form and click **Send**.
+
+- **To**: tick at least one person.
+- **Note**: optional, up to 3,000 characters. It goes above the to-do in the message.
+
+A new conversation opens with the to-do's name, priority, due date and notes. The to-do is linked to that conversation, so everyone in it can open the to-do and comment.
+
+### Delete A To-Do
+
+1. Click the trash can on the row.
+2. Confirm.
+
+## Rules And Why
+
+- Only active office staff can be messaged or given a to-do. Why: field crews use the time clock only and have no office login.
+- A message or to-do can carry up to 10 attached records. Why: it keeps each item about a few clear things.
+- Employee ID documents and restricted documents cannot be attached. Why: they hold private information that should not travel in messages.
+- A due date cannot be before the start date. Why: a task cannot be due before it can begin.
+- A to-do added with a due date already past starts on its due date. Why: the start date cannot come after the due date.
+- You can open a to-do's details only if it was assigned to you, you added it, or it came up in a conversation you are in. The Super Admin and Sub Admins can open any. Why: comments on a to-do are for the people working on it.
+- Only the person who added a to-do, the Super Admin or a Sub Admin can delete it. Why: a task someone gave you should not disappear without them knowing.
+- You can only read conversations you are in. Why: messages are private to the people in them.
+- Emails are sent in the background through the company's connected Gmail. If Gmail is down, they are tried again for two days. Why: sending a message is never slowed down or blocked by email.
+- Each message or to-do is emailed once per person. Why: nobody gets the same email twice.
+- Alert emails are kept apart from email to subcontractors and are not listed on the Compliance page. Why: they carry internal messages, and vendor email has its own sending setup.

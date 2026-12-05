@@ -33,14 +33,15 @@ export function scopeLines(raw) {
 const plainLines = (raw) => String(raw ?? '').replace(/\r/g, '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 60);
 
 // Checks the form and returns it in the shape that is kept (the revision's input). Throws a plain sentence when something is missing.
-async function parseInput(b, t = q) {
+// A trade can be any trade that is not archived, or an archived trade that is still on this project (the form offers those under On This Project).
+async function parseInput(b, projectId, t = q) {
   const title = text(b?.title, 'Title', { max: 200 }), date = dateStr(b?.date || todayEastern(), 'Date', true);
   const list = Array.isArray(b?.trades) ? b.trades : []; if (!list.length) throw bad('Add at least one trade.'); if (list.length > 20) throw bad('A proposal can have up to 20 trades.');
   const seen = new Set(), trades = [];
   for (const x of list) {
     if (!x?.tradeId || !/^[0-9a-f-]{36}$/i.test(String(x.tradeId))) throw bad('Choose a trade for every row.');
     if (seen.has(x.tradeId)) throw bad('Each trade can be on the proposal only once. Put its scope lines together.'); seen.add(x.tradeId);
-    const [tr] = await t('SELECT id, name FROM trades WHERE id=$1 AND NOT archived', [x.tradeId]); if (!tr) throw bad('Choose a trade from the list.');
+    const [tr] = await t('SELECT tr.id, tr.name FROM trades tr WHERE tr.id=$1 AND (NOT tr.archived OR EXISTS (SELECT 1 FROM project_trades pt WHERE pt.project_id=$2 AND pt.trade_id=tr.id))', [x.tradeId, projectId]); if (!tr) throw bad('Choose a trade from the list.');
     const scope = text(x.scope, `${tr.name} scope`, { max: 20000 }); if (!scopeLines(scope).length) throw bad(`Write at least one scope line for ${tr.name}.`);
     trades.push({ tradeId: tr.id, name: tr.name, scope, exclusions: text(x.exclusions, `${tr.name} exclusions / notes`, { max: 6000, required: false }), price: wholeUp(money(x.price, `${tr.name} price`)) });
   }
@@ -72,15 +73,18 @@ export async function nextNumber(projectId) {
   for (const n of used) { const m = String(n).trim().match(/^(.*?)(\d+)$/); if (m && (!best || Number(m[2]) > best.n)) best = { prefix: m[1], n: Number(m[2]), width: m[2].length }; }
   return best ? best.prefix + String(best.n + 1).padStart(best.width, '0') : 'CO-01';
 }
+// Checked when a proposal is made, and again when it is approved (a change order with that number may have been added by hand in between).
 async function numberFree(t, projectId, number, exceptId = null) {
   if ((await t('SELECT 1 FROM project_proposals WHERE project_id=$1 AND lower(number)=lower($2) AND id IS DISTINCT FROM $3', [projectId, number, exceptId])).length) throw new HttpError(409, `Proposal ${number} already exists on this project. Open it and use Edit to make a new revision.`);
   const cos = await t('SELECT c.number, t.name AS trade FROM change_orders c JOIN project_trades pt ON pt.id=c.project_trade_id JOIN trades t ON t.id=pt.trade_id WHERE c.project_id=$1', [projectId]);
-  if (cos.some((c) => baseNumber(c.number, c.trade).toLowerCase() === number.toLowerCase())) throw new HttpError(409, `${number} is already used by a change order on this project. Use the next number.`);
+  if (cos.some((c) => baseNumber(c.number, c.trade).toLowerCase() === number.toLowerCase())) throw new HttpError(409, exceptId
+    ? `${number} is already used by a change order on this project. Rename that change order first, then approve the proposal.`
+    : `${number} is already used by a change order on this project. Use the next number.`);
 }
 
 // The preview: the document exactly as it will be saved, every page marked PREVIEW. Nothing is kept.
 export async function previewPdf(projectId, b) {
-  const p = await projectOf(projectId), input = await parseInput(b);
+  const p = await projectOf(projectId), input = await parseInput(b, projectId);
   let number = text(b?.number, 'Number', { max: 40, required: false }), rev = 0;
   if (b?.proposalId) { const [x] = await q('SELECT number, (SELECT COALESCE(MAX(rev),-1)+1 FROM project_proposal_revisions WHERE proposal_id=pp.id) AS next FROM project_proposals pp WHERE id=$1 AND project_id=$2', [b.proposalId, projectId]); if (!x) throw new HttpError(404, 'Proposal not found.'); number = x.number; rev = x.next; }
   const spec = specOf(p, number, input, rev);
@@ -109,7 +113,7 @@ async function addRevision(user, p, proposalId, number, input, rev) {
 }
 
 export async function createProposal(user, projectId, b) {
-  const p = await projectOf(projectId), input = await parseInput(b), number = text(b?.number, 'Number', { max: 40 });
+  const p = await projectOf(projectId), input = await parseInput(b, projectId), number = text(b?.number, 'Number', { max: 40 });
   const id = await tx(async (t) => {
     await lockProjects(t, [projectId]); await numberFree(t, projectId, number);
     const [x] = await t('INSERT INTO project_proposals(project_id,number,title,created_by) VALUES ($1,$2,$3,$4) RETURNING id', [projectId, number, input.title, user.id]); return x.id;
@@ -120,7 +124,7 @@ export async function createProposal(user, projectId, b) {
 
 // Editing: a new revision with its own files. The status goes back to Draft (the new revision has not been sent). An approved one is final.
 export async function reviseProposal(user, projectId, id, b) {
-  const p = await projectOf(projectId), input = await parseInput(b);
+  const p = await projectOf(projectId), input = await parseInput(b, projectId);
   const x = await tx(async (t) => {
     const [cur] = await t('SELECT * FROM project_proposals WHERE id=$1 AND project_id=$2 FOR UPDATE', [id, projectId]); if (!cur) throw new HttpError(404, 'Proposal not found.');
     if (cur.status === 'Approved') throw new HttpError(409, `${cur.number} is approved and its change orders are added. Write a new proposal for more work.`);
@@ -151,6 +155,7 @@ export async function approveProposal(user, projectId, id, b) {
       await lockProjects(t, [projectId]);
       const [cur] = await t('SELECT * FROM project_proposals WHERE id=$1 AND project_id=$2 FOR UPDATE', [id, projectId]); if (!cur) throw new HttpError(404, 'Proposal not found.');
       if (cur.status === 'Approved' || (await t('SELECT 1 FROM change_orders WHERE proposal_id=$1 LIMIT 1', [id])).length) throw new HttpError(409, `${cur.number} is already approved. Its change orders are in the list.`);
+      await numberFree(t, projectId, cur.number, id);
       const [rv] = await t('SELECT * FROM project_proposal_revisions WHERE proposal_id=$1 AND pdf_document_id IS NOT NULL ORDER BY rev DESC LIMIT 1', [id]); if (!rv) throw bad('This proposal has no saved document yet. Edit and save it first.');
       const lines = rv.input.trades, made = [];
       for (const l of lines) {

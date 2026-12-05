@@ -140,3 +140,29 @@ test('a single-trade proposal keeps the plain number; a rejected one stays liste
   const ok = await call('POST', `/api/projects/${pid}/proposals/${r.body.id}/approve`, { approvedDate: '2026-12-05' }, owner); assert.equal(ok.status, 200);
   assert.deepEqual(ok.body.created.map((c) => [c.number, c.amount]), [['CO-04', 2500]]);
 });
+
+test('an archived trade that is still on the project can be on a proposal (new or revised); an archived trade not on the project cannot', async () => {
+  const [{ id: tOld }] = await q(`INSERT INTO trades(name,sort,archived) VALUES ('Old Trade',9,true) RETURNING id`);
+  await q('UPDATE trades SET archived=true WHERE id=$1', [tDry]);   // Framing & Drywall is on the project
+  try {
+    const one = (over = {}) => form({ number: 'CO-05', title: 'Bulkhead', trades: [{ tradeId: tDry, scope: 'Frame bulkhead', price: 900 }], ...over });
+    assert.equal((await call('POST', `/api/projects/${pid}/proposals/preview`, one(), owner)).status, 200);
+    const r = await call('POST', `/api/projects/${pid}/proposals`, one(), owner); assert.equal(r.status, 200, JSON.stringify(r.body));
+    const rv = await call('PUT', `/api/projects/${pid}/proposals/${r.body.id}`, one({ trades: [{ tradeId: tDry, scope: 'Frame bulkhead', price: 950 }] }), owner); assert.equal(rv.status, 200, JSON.stringify(rv.body)); assert.equal(rv.body.rev, 1);
+    const no = await call('POST', `/api/projects/${pid}/proposals`, one({ number: 'CO-06', trades: [{ tradeId: tOld, scope: 'x', price: 1 }] }), owner);
+    assert.equal(no.status, 400); assert.match(no.body.error, /Choose a trade from the list/);
+  } finally { await q('UPDATE trades SET archived=false WHERE id=$1', [tDry]); }
+});
+
+test('approving checks the number again: a change order added by hand with the same number since the proposal was saved stops it', async () => {
+  const r = await call('POST', `/api/projects/${pid}/proposals`, form({ number: 'CO-07', title: 'Ceiling patch' }), owner); assert.equal(r.status, 200, JSON.stringify(r.body));
+  const demoPt = (await proj()).changeOrders.find((c) => c.number === 'CO-01').projectTradeId;
+  const m = await call('POST', `/api/projects/${pid}/change-orders`, { number: 'CO-07', description: 'By hand', projectTradeId: demoPt, status: 'Pending', amount: 100 }, owner); assert.equal(m.status, 200, JSON.stringify(m.body));
+  const before = (await proj()).changeOrders.length;
+  const a = await call('POST', `/api/projects/${pid}/proposals/${r.body.id}/approve`, { approvedDate: '2026-12-05' }, owner);
+  assert.equal(a.status, 409); assert.match(a.body.error, /^CO-07 is already used by a change order on this project\. Rename that change order first/);
+  assert.equal((await proj()).changeOrders.length, before); assert.equal((await list()).proposals.find((x) => x.id === r.body.id).status, 'Draft');
+  // once the change order is renamed, approving works
+  assert.equal((await call('PUT', `/api/projects/${pid}/change-orders/${m.body.id}`, { number: 'CO-08' }, owner)).status, 200);
+  assert.equal((await call('POST', `/api/projects/${pid}/proposals/${r.body.id}/approve`, { approvedDate: '2026-12-05' }, owner)).status, 200);
+});

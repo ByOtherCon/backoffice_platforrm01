@@ -1,14 +1,13 @@
 // Proposals and change order proposals on a live project (Change Orders tab). The form makes the company's official proposal document:
 // a PDF preview first, then Save keeps the .docx and .pdf with the project. Edit makes a new revision; Mark Approved adds the change orders.
 // Everything is inserted with textContent (never innerHTML).
-import { h, usd, notice, guard, modal, field, todayStr } from '/ui.js';
+import { h, usd, notice, guard, modal, field, todayStr, day, when } from '/ui.js';
 let C;
 export const init = (c) => { C = c; };
 const api = (...a) => C.api(...a);
 
 const TONE = { Draft: '', Sent: 'Pending', Approved: 'Approved', Rejected: 'Rejected' };
 const pill = (s) => h('span', { class: 'pill ' + TONE[s] }, s);
-const day = (d) => (d ? new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—');
 const fileLink = (f, label) => (f ? h('a', { href: `/api/documents/${f.id}/file`, target: '_blank', rel: 'noopener', title: f.name }, label) : '');
 
 // The form: new (no proposal) or a new revision of an existing one. Save works only after a preview of exactly what is in the form.
@@ -94,7 +93,7 @@ export function proposalsCard(p, canEdit, reload) {
       h('button', { class: 'small', onclick: () => approveForm(p, x, reload) }, 'Mark Approved'), ' ',
       x.status !== 'Rejected' ? h('button', { class: 'small', onclick: status(x, 'Rejected') }, 'Mark Rejected') : '']);
     const files = (x) => h('td', { style: 'white-space:normal' }, x.latest ? [fileLink(x.latest.pdf, 'PDF'), ' · ', fileLink(x.latest.docx, 'Word')] : '—',
-      x.revisions.length > 1 ? h('details', {}, h('summary', {}, `Earlier Revisions (${x.revisions.length - 1})`), x.revisions.slice(1).map((r) => h('div', { style: 'font-size:13px' }, `${r.rev ? 'Rev ' + r.rev : 'Original'} · ${usd(r.total)} · ${day(r.at)} `, fileLink(r.pdf, 'PDF'), ' · ', fileLink(r.docx, 'Word')))) : '');
+      x.revisions.length > 1 ? h('details', {}, h('summary', {}, `Earlier Revisions (${x.revisions.length - 1})`), x.revisions.slice(1).map((r) => h('div', { style: 'font-size:13px' }, `${r.rev ? 'Rev ' + r.rev : 'Original'} · ${usd(r.total)} · ${when(r.at)} `, fileLink(r.pdf, 'PDF'), ' · ', fileLink(r.docx, 'Word')))) : '');
     box.replaceChildren(
       h('div', { class: 'row spread' }, h('h2', {}, 'Proposals And Change Order Proposals'), canEdit ? h('button', { class: 'primary', onclick: () => proposalForm(p, data.nextNumber, reload) }, 'New Proposal / Change Order') : ''), err,
       data.proposals.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Number', 'Title', 'Trades', 'Status', 'Revision', 'Date'].map((t) => h('th', {}, t)), h('th', { class: 'n' }, 'Total'), h('th', {}, 'Files'), h('th'))),

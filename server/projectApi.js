@@ -251,6 +251,7 @@ export async function dashboard(user, manageAll) {
   const rows = await listProjects(user, manageAll);
   const active = rows.filter((r) => r.active);
   const sum = (k) => Math.round(active.reduce((n, r) => n + Math.round((r[k] ?? 0) * 100), 0)) / 100;
+  const sumAll = (k) => Math.round(rows.reduce((n, r) => n + Math.round((r[k] ?? 0) * 100), 0)) / 100;   // money owed either way: every project, active or not
   const byGc = new Map();
   for (const r of active) {
     const g = byGc.get(r.gc) ?? { gc: r.gc, projects: 0, contract: 0, currentlyDue: 0, projectedProfit: 0 };
@@ -259,8 +260,8 @@ export async function dashboard(user, manageAll) {
   }
   const contract = sum('contract'), profit = sum('projectedProfit');
   return {
-    activeProjects: active.length, contract, billed: sum('billed'), received: sum('received'), totalOwed: sum('totalOwed'), currentlyDue: sum('currentlyDue'),
-    retainageOutstanding: sum('retainageOutstanding'), totalPayable: sum('totalPayable'), projectedProfit: profit, marginPct: contract > 0 ? Math.round((profit / contract) * 10000) / 100 : null,
+    activeProjects: active.length, contract, billed: sum('billed'), received: sum('received'), totalOwed: sumAll('totalOwed'), currentlyDue: sumAll('currentlyDue'),
+    retainageOutstanding: sumAll('retainageOutstanding'), totalPayable: sumAll('totalPayable'), projectedProfit: profit, marginPct: contract > 0 ? Math.round((profit / contract) * 10000) / 100 : null,
     byGc: [...byGc.values()].sort((a, b) => b.contract - a.contract),
   };
 }

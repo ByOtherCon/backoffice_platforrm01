@@ -32,7 +32,7 @@ export function checkFile(bytes, filename) {
 export const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 // The earlier copy of a file with this fingerprint: a document (any project) or a file kept on a lead.
 export async function findDuplicate(sha) {
-  const [d] = await q(`SELECT d.id, d.name, d.category, d.created_at, d.project_id, p.name AS project FROM documents d LEFT JOIN projects p ON p.id=d.project_id WHERE d.sha256=$1 ORDER BY d.created_at LIMIT 1`, [sha]);
+  const [d] = await q(`SELECT d.id, d.name, d.category, d.created_at, d.project_id, p.name AS project FROM documents d LEFT JOIN projects p ON p.id=d.project_id WHERE (d.project_id IS NULL OR p.id IS NOT NULL) AND d.sha256=$1 ORDER BY d.created_at LIMIT 1`, [sha]);
   if (d) return { kind: 'document', ...d };
   const [f] = await q(`SELECT f.id, f.name, f.kind AS category, f.created_at, f.opportunity_id, o.name AS lead FROM opportunity_files f JOIN opportunities o ON o.id=f.opportunity_id WHERE f.sha256=$1 ORDER BY f.created_at LIMIT 1`, [sha]);
   return f ? { kind: 'lead', ...f } : null;
@@ -108,7 +108,7 @@ export async function addLink(user, { category, name, url, projectId, expiresOn 
   if (!CATEGORIES.includes(category)) throw bad('Choose a document category.');
   if (projectId && VENDOR_DOC[category]) throw bad(NOT_ON_PROJECT);
   const u = httpsUrl(url, 'Link'); if (!u) throw bad('Enter the document link.');
-  const [same] = await q('SELECT d.name, d.created_at, p.name AS project FROM documents d LEFT JOIN projects p ON p.id=d.project_id WHERE d.url=$1 AND d.project_id IS NOT DISTINCT FROM $2 LIMIT 1', [u, projectId || null]); if (same) throw new DuplicateFile({ ...same });   // the same link is not kept twice either
+  const [same] = await q('SELECT d.name, d.created_at, p.name AS project FROM documents d LEFT JOIN projects p ON p.id=d.project_id WHERE (d.project_id IS NULL OR p.id IS NOT NULL) AND d.url=$1 AND d.project_id IS NOT DISTINCT FROM $2 LIMIT 1', [u, projectId || null]); if (same) throw new DuplicateFile({ ...same });   // the same link is not kept twice either
   const [d] = await q('INSERT INTO documents(category,name,url,project_id,expires_on,created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [category, text(name, 'Name', { max: 200, required: false }) || `${category} link`, u, projectId || null, dateStr(expiresOn, 'Expiration date', category === 'COI'), user.id]);
   return { id: d.id };
 }

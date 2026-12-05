@@ -99,11 +99,15 @@ route('GET', '/api/team/estimators', async ({ user }) => { auth.requireRole(user
 // Dashboard and projects
 route('GET', '/api/dashboard', async ({ user }) => { auth.requireRole(user, [...auth.MANAGE, 'Project Manager', 'Estimator']); return pj.dashboard(user, auth.MANAGE.includes(user.role)); });
 route('GET', '/api/projects', async ({ user }) => { auth.requireRole(user, [...auth.MANAGE, 'Project Manager']); return pj.listProjects(user, auth.MANAGE.includes(user.role)); });
+route('GET', '/api/projects/deleted', async ({ user }) => { auth.requireRole(user, ['Super Admin']); return (await import('./projectDelete.js')).deletedProjects(); });
 route('GET', '/api/projects/home', async ({ req, user }) => { auth.requireRole(user, [...auth.MANAGE, 'Project Manager']); return projectsHome(user, auth.MANAGE.includes(user.role), q1(req, 'year')); });
 route('POST', '/api/projects', async ({ user, body }) => { manage(user); return pj.createProject(body); });
 route('GET', '/api/projects/:id', async ({ user, params }) => { await auth.requireProject(user, uuid(params.id)); return pj.getProject(params.id); });
 route('POST', '/api/projects/:id/locate', async ({ user, params, body }) => { manage(user); const g = await pj.locateProject(uuid(params.id), { enable: !!body?.enable }); if (!g) throw new HttpError(422, 'The address could not be found on the map. Check the project address, or enter the coordinates by hand.'); return g; });
 route('PUT', '/api/projects/:id', async ({ user, params, body }) => { manage(user); await pj.updateProject(uuid(params.id), body); return { ok: true }; });
+// deleting a project from the platform (owner only; it can be restored from Admin, its files stay in SharePoint)
+route('POST', '/api/projects/:id/delete', async ({ user, params, body }) => { auth.requireRole(user, ['Super Admin']); return (await import('./projectDelete.js')).deleteProject(user, uuid(params.id), { confirmName: body?.confirmName }); });
+route('POST', '/api/projects/:id/restore', async ({ user, params }) => { auth.requireRole(user, ['Super Admin']); return (await import('./projectDelete.js')).restoreProject(user, uuid(params.id)); });
 route('POST', '/api/projects/:id/trades', async ({ user, params, body }) => { manage(user); await pj.addTrade(uuid(params.id), body); return { ok: true }; });
 route('PUT', '/api/projects/:id/trades/:tid', async ({ user, params, body }) => { manage(user); await pj.setTradeAmount(uuid(params.id), uuid(params.tid), body); return { ok: true }; });
 route('DELETE', '/api/projects/:id/trades/:tid', async ({ user, params }) => { manage(user); await pj.removeTrade(uuid(params.id), uuid(params.tid)); return { ok: true }; });

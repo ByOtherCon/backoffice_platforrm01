@@ -17,6 +17,9 @@ export async function clearAlerts(user, b) {
   for (const k of keys) await q('INSERT INTO dismissed_alerts(user_id, alert_key) VALUES ($1,$2) ON CONFLICT DO NOTHING', [user.id, k]);
   return { ok: true, cleared: keys.length };
 }
+// Active: being worked and shown. Inactive: not shown by default, but money is still owed to us or by us on it (and counted everywhere).
+// Closed Out: inactive with nothing owed either way.
+export const projectState = (p) => (p.active ? 'Active' : (Number(p.totalOwed) || 0) > 0.004 || (Number(p.totalPayable) || 0) > 0.004 ? 'Inactive' : 'Closed Out');
 export async function projectsHome(user, manageAll, yearArg) {
   const today = todayEastern(), thisYear = Number(today.slice(0, 4));
   const all = await listProjects(user, manageAll); const ids = all.map((p) => p.id);
@@ -32,10 +35,15 @@ export async function projectsHome(user, manageAll, yearArg) {
   const rows = all.map((p) => { const m = by.get(p.id) || {}, n = ntos.get(p.id);
     return { id: p.id, name: p.name, gc: p.gc, client: p.client, address: addrLine({ street: m.address, city: m.city, state: m.state, zip: m.zip }), active: p.active, year: m.year ?? null, startDate: m.start_date ? String(m.start_date.toISOString?.().slice(0, 10) ?? m.start_date).slice(0, 10) : null, proposalId: p.proposalId ?? null, refCode: m.ref_code ?? null,
       contract: p.contract, billed: p.billed, currentlyDue: p.currentlyDue, projectedProfit: p.projectedProfit, hasContractFile: !!m.contract_document_id,
+      // owed to us: invoiced and not paid (dueNow) + retainage the GC holds (owed, not invoiced yet); still to bill: the contract not invoiced yet
+      owedToUs: p.totalOwed ?? 0, retainageHeld: p.retainageOutstanding ?? 0, stillToBill: p.unbilled ?? 0, weOwe: p.totalPayable ?? 0, subNotBilled: p.subRemaining ?? 0, state: projectState(p),
       nto: n ? { status: n.status, firstFurnished: n.firstFurnished, due: n.due, daysLeft: n.daysLeft, overdue: n.overdue, sentDate: n.sentDate } : null }; });
   const inYear = rows.filter((r) => r.year === year), active = inYear.filter((r) => r.active), inactive = inYear.filter((r) => !r.active);
   const sum = (list, k) => Math.round(list.reduce((n, r) => n + Math.round((r[k] ?? 0) * 100), 0)) / 100;
   const openNtos = rows.filter((r) => r.active && r.nto?.status === 'Needed');
+  // money owed either way is counted for every project, active or not (Active only decides what is shown)
+  const owedToUsAll = sum(rows, 'owedToUs'), dueNowAll = sum(rows, 'currentlyDue'), retainageHeldAll = sum(rows, 'retainageHeld'), weOweAll = sum(rows, 'weOwe');
+  const open = rows.filter((r) => r.state !== 'Closed Out'), stillToBillAll = sum(open, 'stillToBill'), subNotBilledAll = sum(open, 'subNotBilled');   // a closed-out job has nothing left to bill
 
   const alerts = [], link = (id, tab = '') => `#/projects/${id}${tab ? '/' + tab : ''}`;
   for (const r of rows.filter((x) => x.active)) {
@@ -43,11 +51,12 @@ export async function projectsHome(user, manageAll, yearArg) {
       if (r.nto.overdue) alerts.push({ severity: 'high', kind: 'nto', title: `Notice To Owner Overdue: ${r.name}`, detail: `Deadline was ${r.nto.due}.`, date: r.nto.due, link: link(r.id, 'docs'), projectId: r.id });
       else if (r.nto.daysLeft <= 10) alerts.push({ severity: 'medium', kind: 'nto', title: `Notice To Owner Due In ${r.nto.daysLeft} Day${r.nto.daysLeft === 1 ? '' : 's'}: ${r.name}`, detail: `Deadline ${r.nto.due}.`, date: r.nto.due, link: link(r.id, 'docs'), projectId: r.id });
     }
-    if (r.currentlyDue > 0) alerts.push({ severity: 'info', kind: 'billing', title: `Client Owes Us: ${r.name}`, detail: `${money(r.currentlyDue)} is billed and not yet paid.`, link: link(r.id, 'billing'), projectId: r.id });
     const pc = pending.get(r.id); if (pc) alerts.push({ severity: 'info', kind: 'co', title: `Pending Change Orders: ${r.name}`, detail: `${pc.n} waiting for approval (${money(pc.amt)}).`, link: link(r.id, 'cos'), projectId: r.id });
     if (!r.hasContractFile) alerts.push({ severity: 'info', kind: 'contract', title: `No Contract File: ${r.name}`, detail: 'Add the signed contract on the Contract tab.', link: link(r.id, 'contract'), projectId: r.id });
     if (r.startDate && r.startDate >= today && r.startDate <= shift(today, 14)) alerts.push({ severity: 'info', kind: 'start', title: `Starts ${r.startDate}: ${r.name}`, detail: 'Starting within two weeks.', date: r.startDate, link: link(r.id), projectId: r.id });
   }
+  // a GC that still owes us, on any project (an inactive one too: it still has to be collected)
+  for (const r of rows.filter((x) => x.currentlyDue > 0)) alerts.push({ severity: 'info', kind: 'billing', title: `Client Owes Us: ${r.name}${r.active ? '' : ' (inactive)'}`, detail: `${money(r.currentlyDue)} is billed and not yet paid.`, link: link(r.id, 'billing'), projectId: r.id });
   for (const s of sched) { const r = rows.find((x) => x.id === s.project_id); if (!r || !r.active) continue; const late = s.d < today;
     alerts.push({ severity: late ? 'medium' : 'info', kind: 'schedule', title: `${late ? 'Invoice Past Its Expected Date' : 'Invoice Expected Soon'}: ${r.name}`, detail: `${s.label}${s.amount != null ? ' · ' + money(s.amount) : ''} · expected ${s.d}`, date: s.d, link: link(r.id, 'contract'), projectId: r.id }); }
   alerts.sort((a, b) => sev[a.severity] - sev[b.severity] || String(a.date || '9').localeCompare(String(b.date || '9')));
@@ -66,7 +75,7 @@ export async function projectsHome(user, manageAll, yearArg) {
   const gone = new Set((await q('SELECT alert_key FROM dismissed_alerts WHERE user_id=$1', [user.id])).map((r) => r.alert_key));
   const shown = alerts.filter((a) => !gone.has(a.key)), clearedCount = alerts.length - shown.length;
   return { year, years,
-    summary: { active: active.length, inactive: inactive.length, contractActive: sum(active, 'contract'), billedActive: sum(active, 'billed'), dueNowActive: sum(active, 'currentlyDue'), profitActive: sum(active, 'projectedProfit'),
+    summary: { active: active.length, inactive: inactive.length, owedToUsAll, dueNowAll, retainageHeldAll, stillToBillAll, weOweAll, subNotBilledAll, inactiveOwing: rows.filter((r) => r.state === 'Inactive').length, closedOut: rows.filter((r) => r.state === 'Closed Out').length, contractActive: sum(active, 'contract'), billedActive: sum(active, 'billed'), dueNowActive: sum(active, 'currentlyDue'), profitActive: sum(active, 'projectedProfit'),
       ntoNeeded: openNtos.length, ntoOverdue: openNtos.filter((r) => r.nto.overdue).length, ntoSent: rows.filter((r) => r.year === year && r.nto?.status === 'Sent').length },
-    alerts: shown.slice(0, 40), alertCount: shown.length, clearedCount, rows: rows.filter((r) => r.active || r.year === year) };
+    alerts: shown.slice(0, 40), alertCount: shown.length, clearedCount, rows: rows.filter((r) => r.active || r.year === year || r.state === 'Inactive') };   // an inactive project that still owes or is owed money stays in the list
 }

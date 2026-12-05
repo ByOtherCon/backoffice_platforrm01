@@ -270,7 +270,7 @@ function projectSummary(p) {
       card('amber', 'Billed, Not Paid', usd(unpaidBilled), T.retainageOutstanding ? `Retainage held ${usd(T.retainageOutstanding)} · due now ${usd(T.currentlyDue)}` : `Due now ${usd(T.currentlyDue)}`),
       card('gray', 'Still To Bill', usd(T.unbilled), `${rd(100 - billedPct)}% of the contract remaining`),
       card('gray', 'Total Cost', usd(cost), `Subs ${usd(subs)} · Vendors ${usd(vendors)} · Labor ${usd(labor)}`, bar([[pct(subs, cost), '#4c4aa8'], [pct(vendors, cost), '#d68910'], [pct(labor, cost), '#2a9d8f']])),
-      h('div', { class: 'pcard ' + health[0], style: 'padding-right:4.8rem' }, h('div', { class: 'l' }, 'Projected Profit'), h('div', { class: 'pprofit' }, h('div', {}, h('div', { class: 'v' }, usd(profit)), h('div', { class: 's' }, `${health[2]} margin · contract minus total cost`)),
+      h('div', { class: 'pcard ' + health[0] }, h('div', { class: 'l' }, 'Projected Profit'), h('div', { class: 'pprofit' }, h('div', {}, h('div', { class: 'v' }, usd(profit)), h('div', { class: 's' }, `${health[2]} margin · contract minus total cost`)),
         h('div', { class: 'ring', style: `--p:${Math.max(0, Math.min(100, margin || 0))};--c:${health[1]}`, title: 'Projected margin' }, h('span', {}, fp(margin)))))),
     split, read);
 }
@@ -410,13 +410,13 @@ function pie(slices) {
   const total = slices.reduce((n, s) => n + Math.max(0, s.value), 0);
   const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('viewBox', '-1 -1 2 2'); svg.setAttribute('width', '190'); svg.setAttribute('height', '190'); svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', 'Contract breakdown: ' + slices.map((s) => `${s.label} ${usd(s.value)}`).join(', '));
-  if (total <= 0) { const c = document.createElementNS(SVGNS, 'circle'); c.setAttribute('r', '1'); c.setAttribute('fill', '#e2e8f0'); svg.append(c); return svg; }
+  if (total <= 0) { const c = document.createElementNS(SVGNS, 'circle'); c.setAttribute('r', '1'); c.style.fill = 'var(--surface-3)'; svg.append(c); return svg; }
   let a = -Math.PI / 2;
   for (const s of slices.filter((x) => x.value > 0)) {
     const f = s.value / total, b = a + f * 2 * Math.PI;
-    if (f >= 0.9999) { const c = document.createElementNS(SVGNS, 'circle'); c.setAttribute('r', '1'); c.setAttribute('fill', s.color); svg.append(c); break; }
+    if (f >= 0.9999) { const c = document.createElementNS(SVGNS, 'circle'); c.setAttribute('r', '1'); c.style.fill = s.color; svg.append(c); break; }
     const path = document.createElementNS(SVGNS, 'path');
-    path.setAttribute('d', `M0 0 L${Math.cos(a)} ${Math.sin(a)} A1 1 0 ${f > 0.5 ? 1 : 0} 1 ${Math.cos(b)} ${Math.sin(b)} Z`); path.setAttribute('fill', s.color);
+    path.setAttribute('d', `M0 0 L${Math.cos(a)} ${Math.sin(a)} A1 1 0 ${f > 0.5 ? 1 : 0} 1 ${Math.cos(b)} ${Math.sin(b)} Z`); path.style.fill = s.color;
     const t = document.createElementNS(SVGNS, 'title'); t.textContent = `${s.label}: ${usd(s.value)} (${(f * 100).toFixed(1)}%)`; path.append(t); svg.append(path); a = b;
   }
   return svg;
@@ -512,7 +512,7 @@ function billingMatrix(p, inv, canEdit, openInvoice) {
 async function billingTab(p, canEdit, reload) {
   const inv = await api('GET', `/projects/${p.project.id}/billing`); const err = h('div'); const base = `/projects/${p.project.id}`;
   const T = p.totals;
-  const slices = [{ label: 'Received', value: T.received, color: '#15803d' }, { label: 'Owed to us now', value: T.currentlyDue, color: '#b45309' }, { label: 'Retainage held', value: T.retainageOutstanding, color: '#6366f1' }, { label: 'Unbilled', value: Math.max(0, T.unbilled), color: '#cbd5e1' }];
+  const slices = [{ label: 'Received', value: T.received, color: '#15803d' }, { label: 'Owed to us now', value: T.currentlyDue, color: '#b45309' }, { label: 'Retainage held', value: T.retainageOutstanding, color: '#6366f1' }, { label: 'Unbilled', value: Math.max(0, T.unbilled), color: 'var(--line-strong)' }];
   const th = (t, n) => h('th', { class: n ? 'n' : '' }, t);
   const sov = h('div', { class: 'card' }, h('h2', {}, 'Schedule of values'), h('div', { class: 'scroll' }, h('table', {},
     h('thead', {}, h('tr', {}, th('Trade'), th('Contract (orig + COs)', 1), th('Work billed (invoices + retainage)', 1), th('% billed', 1), th('Retainage held', 1), th('Received', 1), th('Owed To Us Now', 1), th('Balance to finish', 1))),
@@ -783,7 +783,7 @@ installMobile();
 // ------------------------------------------------------------------ alerts bell
 async function updateBell() {
   const el = document.getElementById('bell'); if (!el) return;
-  try { const n = await api('GET', '/notifications'); const unread = n.filter((x) => !x.read_at).length; el.textContent = unread ? `Alerts (${unread})` : 'Alerts'; el.style.fontWeight = unread ? '700' : '600'; if (unread) el.style.borderColor = '#b36b00'; } catch { /* ignore */ }
+  try { const n = await api('GET', '/notifications'); const unread = n.filter((x) => !x.read_at).length; el.textContent = unread ? `Alerts (${unread})` : 'Alerts'; el.style.fontWeight = unread ? '700' : '600'; el.style.borderColor = unread ? 'var(--amber)' : ''; } catch { /* ignore */ }
 }
 async function openNotifications() {
   const n = await api('GET', '/notifications'); const err = h('div');
@@ -1094,7 +1094,7 @@ function qboInvoices(s, rows, err) {
   const pick = h('select', { onchange: () => { qbFilter = pick.value; render(); } }, ['New', 'Changed', 'Imported', 'Ignored', 'All'].map((k) => h('option', { value: k }, k + (counts[k] ? ` (${counts[k]})` : '')))); pick.value = qbFilter;
   const start = h('input', { type: 'date', value: cfg.startDate || '' }), auto = h('input', { type: 'checkbox' }); auto.checked = cfg.autoImport !== false;
   const saveCfg = guard(err, async () => { await api('PUT', '/quickbooks/settings', { startDate: start.value, autoImport: auto.checked }); notice(err, 'Saved. The next sync reads from that date.', 'ok'); render(); });
-  const find = h('input', { type: 'search', placeholder: 'Search number, customer or memo…', value: qbSearch, style: 'min-width:22rem', onkeydown: (e) => { if (e.key === 'Enter') { qbSearch = find.value; render(); } } });
+  const find = h('input', { type: 'search', placeholder: 'Search number, customer or memo…', value: qbSearch, style: 'min-width:min(22rem,100%)', onkeydown: (e) => { if (e.key === 'Enter') { qbSearch = find.value; render(); } } });
   const table = rows.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Invoice', 'Date', 'QuickBooks customer', 'Total', 'Project', 'Status'].map((t, i) => h('th', { class: i === 3 ? 'n' : '' }, t)), h('th'))),
     h('tbody', {}, rows.map((r) => h('tr', {}, h('td', {}, r.number || r.qbId), h('td', {}, r.date || ''), h('td', {}, r.customer || ''), h('td', { class: 'n' }, usd(r.total)),
       h('td', {}, r.project || (r.suggestedProjectId ? h('span', { class: 'muted', title: r.suggestedBy || '' }, 'Suggested (' + (r.suggestedBy || 'match') + ')') : h('span', { class: 'muted' }, 'Not matched'))),
@@ -1247,7 +1247,7 @@ async function qboCosts(err) {
   const counts = st.counts || {}, last = st.lastSync;
   const sync = h('button', { class: 'primary', onclick: guard(err, async () => { notice(err, 'Reading QuickBooks…', 'ok'); const r = await api('POST', '/quickbooks/costs/sync', {}); notice(err, `Done. ${r.added} new cost${r.added === 1 ? '' : 's'}${r.hidden ? `, ${r.hidden} hidden by what you taught it` : ''}${r.autoPaid ? `, ${r.autoPaid} payment${r.autoPaid === 1 ? '' : 's'} added` : ''}${r.changed ? `, ${r.changed} changed in QuickBooks` : ''}.`, 'ok'); render(); }) }, 'Sync Costs From QuickBooks');
   const pick = h('select', { onchange: () => { qbCostFilter = pick.value; render(); } }, ['New', 'Changed', 'Imported', 'Ignored', 'All'].map((k) => h('option', { value: k }, k + (counts[k] ? ` (${counts[k]})` : '')))); pick.value = qbCostFilter;
-  const find = h('input', { type: 'search', placeholder: 'Search vendor, number, memo or account…', value: qbCostSearch, style: 'min-width:22rem', onkeydown: (e) => { if (e.key === 'Enter') { qbCostSearch = find.value; render(); } } });
+  const find = h('input', { type: 'search', placeholder: 'Search vendor, number, memo or account…', value: qbCostSearch, style: 'min-width:min(22rem,100%)', onkeydown: (e) => { if (e.key === 'Enter') { qbCostSearch = find.value; render(); } } });
   const hideAsk = (c) => { const bg = modal(`Hide ${c.vendor || 'this one'}?`, h('div', {}, h('p', {}, 'Use this for things that are not job costs, like taxes, insurance or loan payments. Hidden items leave this list and can be found again on the Hidden tab.'),
     h('div', { class: 'row', style: 'flex-wrap:wrap;gap:.5rem;margin-top:.8rem' }, h('button', { class: 'primary', onclick: guard(err, async () => { const r = await api('POST', `/quickbooks/costs/${c.id}/hide`, { learn: true }); bg.remove(); notice(err, `Hid ${r.hidden} from ${c.vendor || 'this vendor'}. Future ones from them are hidden automatically.`, 'ok'); render(); }) }, `Hide All From ${c.vendor || 'This Vendor'}, Now And Later`),
       h('button', { onclick: guard(err, async () => { await api('POST', `/quickbooks/costs/${c.id}/hide`, { learn: false }); bg.remove(); render(); }) }, 'Hide Just This One')))); };
@@ -1268,7 +1268,7 @@ async function qboCosts(err) {
 // The hidden list: vendors that are always hidden (with what they hid), and every hidden transaction. Both are searchable.
 async function qboHidden(err) {
   const r = await api('GET', '/quickbooks/costs/hidden' + (qbHiddenSearch ? '?search=' + encodeURIComponent(qbHiddenSearch) : ''));
-  const find = h('input', { type: 'search', placeholder: 'Search vendor, memo or number…', value: qbHiddenSearch, style: 'min-width:22rem', onkeydown: (e) => { if (e.key === 'Enter') { qbHiddenSearch = find.value; render(); } } });
+  const find = h('input', { type: 'search', placeholder: 'Search vendor, memo or number…', value: qbHiddenSearch, style: 'min-width:min(22rem,100%)', onkeydown: (e) => { if (e.key === 'Enter') { qbHiddenSearch = find.value; render(); } } });
   const vendors = r.vendors.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Vendor'), h('th', { class: 'n' }, 'Hidden'), h('th', { class: 'n' }, 'Amount'), h('th'))),
     h('tbody', {}, r.vendors.map((v) => h('tr', {}, h('td', {}, v.vendor || '—'), h('td', { class: 'n' }, v.hidden), h('td', { class: 'n' }, usd(v.amount)), h('td', {}, h('button', { class: 'small', onclick: guard(err, async () => { if (confirm(`Stop hiding ${v.vendor}? Its ${v.hidden} hidden item${v.hidden === 1 ? '' : 's'} come back to the Costs list.`)) { await api('DELETE', `/quickbooks/costs/rules/${v.id}`); render(); } }) }, 'Stop Hiding Vendor'))))))) : h('p', { class: 'muted' }, qbHiddenSearch ? 'No hidden vendor matches.' : 'No vendors are hidden for good yet.');
   const items = r.items.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Date', 'Type', 'Vendor', 'What'].map((t) => h('th', {}, t)), h('th', { class: 'n' }, 'Total'), h('th'))),
@@ -1353,7 +1353,7 @@ async function aiReportCard() {
   const days = state.aiDays || 30, r = await api('GET', `/ai/report?days=${days}`), err = h('div'); const th = (t, n) => h('th', { class: n ? 'n' : '' }, t); const fmt = (n) => Number(n).toLocaleString(); const money = (v) => (v == null ? '—' : '$' + v.toFixed(2));
   const kpi = (l, v, sub2) => h('div', { class: 'kpi' }, h('div', { class: 'l' }, l), h('div', { class: 'v' }, v), sub2 ? h('div', { class: 'muted', style: 'font-size:12px' }, sub2) : '');
   const maxDay = Math.max(1, ...r.byDay.map((d) => d.tokens)), maxUser = Math.max(1, ...r.byUser.map((d) => d.tokens)), maxTask = Math.max(1, ...r.byTask.map((d) => d.tokens));
-  const bar = (v, max, tone = 'var(--navy)') => h('div', { style: `background:#eef0f4;border-radius:6px;height:10px;min-width:120px` }, h('div', { style: `width:${Math.max(2, Math.round((v / max) * 100))}%;background:${tone};height:10px;border-radius:6px` }));
+  const bar = (v, max, tone = 'var(--navy)') => h('div', { style: `background:var(--surface-3);border-radius:6px;height:10px;min-width:120px` }, h('div', { style: `width:${Math.max(2, Math.round((v / max) * 100))}%;background:${tone};height:10px;border-radius:6px` }));
   const days2 = h('div', { class: 'seg' }, [7, 30, 90, 365].map((d) => h('button', { type: 'button', class: d === days ? 'on' : '', onclick: () => { state.aiDays = d; render(); } }, d === 365 ? '1 year' : d + ' days')));
   const inP = num(r.rates.inputPerM ?? '', { step: '0.01', placeholder: 'e.g. 3.00' }), outP = num(r.rates.outputPerM ?? '', { step: '0.01', placeholder: 'e.g. 15.00' });
   const table = (head, rows) => rows.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, head.map(([t, n]) => th(t, n)))), h('tbody', {}, rows))) : h('p', { class: 'muted' }, 'No AI use in this period.');
@@ -1361,7 +1361,7 @@ async function aiReportCard() {
     h('div', { class: 'grid kpis' }, kpi('AI calls', fmt(r.total.calls), `avg ${fmt(r.total.avgTokensPerCall)} tokens each`), kpi('Tokens in', fmt(r.total.input)), kpi('Tokens out', fmt(r.total.output)), kpi('Estimated cost', r.priced ? money(r.total.cost) : 'Set prices', r.priced ? 'from your prices below' : 'enter prices to see dollars'),
       kpi('This month vs cap', r.month.pctOfCap == null ? '—' : r.month.pctOfCap + '%', `${fmt(r.month.tokens)} of ${fmt(r.month.cap)} tokens`)),
     h('h3', { style: 'margin:1rem 0 .3rem' }, 'By person'), table([['Person'], ['Calls', 1], ['Tokens', 1], ['Est. cost', 1], ['']], r.byUser.map((u) => h('tr', {}, h('td', {}, u.who), h('td', { class: 'n' }, fmt(u.calls)), h('td', { class: 'n' }, fmt(u.tokens)), h('td', { class: 'n' }, money(u.cost)), h('td', {}, bar(u.tokens, maxUser))))),
-    h('h3', { style: 'margin:1rem 0 .3rem' }, 'By task'), table([['Task'], ['Calls', 1], ['Tokens', 1], ['Avg per call', 1], ['Est. cost', 1], ['']], r.byTask.map((t) => h('tr', {}, h('td', {}, t.task), h('td', { class: 'n' }, fmt(t.calls)), h('td', { class: 'n' }, fmt(t.tokens)), h('td', { class: 'n' }, fmt(Math.round(t.tokens / Math.max(1, t.calls)))), h('td', { class: 'n' }, money(t.cost)), h('td', {}, bar(t.tokens, maxTask, '#5b6cc9'))))),
+    h('h3', { style: 'margin:1rem 0 .3rem' }, 'By task'), table([['Task'], ['Calls', 1], ['Tokens', 1], ['Avg per call', 1], ['Est. cost', 1], ['']], r.byTask.map((t) => h('tr', {}, h('td', {}, t.task), h('td', { class: 'n' }, fmt(t.calls)), h('td', { class: 'n' }, fmt(t.tokens)), h('td', { class: 'n' }, fmt(Math.round(t.tokens / Math.max(1, t.calls)))), h('td', { class: 'n' }, money(t.cost)), h('td', {}, bar(t.tokens, maxTask, 'var(--brand-fill)'))))),
     h('h3', { style: 'margin:1rem 0 .3rem' }, 'Who does what'), table([['Person'], ['Task'], ['Calls', 1], ['Tokens', 1], ['Est. cost', 1]], r.byUserTask.map((x) => h('tr', {}, h('td', {}, x.who), h('td', {}, x.task), h('td', { class: 'n' }, fmt(x.calls)), h('td', { class: 'n' }, fmt(x.tokens)), h('td', { class: 'n' }, money(x.cost))))),
     h('h3', { style: 'margin:1rem 0 .3rem' }, 'By day'), r.byDay.length ? h('div', {}, r.byDay.map((d) => h('div', { class: 'row', style: 'gap:.6rem;margin:.15rem 0' }, h('span', { class: 'muted', style: 'width:84px;font-size:13px' }, d.day), h('div', { style: 'flex:1' }, bar(d.tokens, maxDay)), h('span', { style: 'width:150px;text-align:right;font-size:13px' }, `${fmt(d.tokens)} · ${d.calls} call${d.calls === 1 ? '' : 's'}`)))) : h('p', { class: 'muted' }, 'No AI use in this period.'),
     r.byMonth.length > 1 ? h('div', {}, h('h3', { style: 'margin:1rem 0 .3rem' }, 'By month'), table([['Month'], ['Calls', 1], ['Tokens', 1], ['Est. cost', 1]], r.byMonth.map((m) => h('tr', {}, h('td', {}, m.month), h('td', { class: 'n' }, fmt(m.calls)), h('td', { class: 'n' }, fmt(m.tokens)), h('td', { class: 'n' }, money(m.cost)))))) : '',
@@ -1403,7 +1403,7 @@ async function conversationsPanel(openId, err) {
   if (openId && openId !== 'todos') {
     const t = await api('GET', '/threads/' + openId); const body = h('textarea', { rows: 3, placeholder: 'Write a reply…' }); const lp = linkPicker();
     pane = h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, t.subject), h('span', { class: 'muted' }, t.members.map((m) => m.name || '').join(', '))),
-      t.messages.map((m) => h('div', { style: `margin:.6rem 0;padding:.6rem .8rem;border-radius:10px;background:${m.mine ? 'var(--navy-soft)' : '#f4f5f8'}` }, h('div', { class: 'muted', style: 'font-size:12px' }, `${m.from} · ${new Date(m.at).toLocaleString()}`), h('div', { style: 'white-space:pre-wrap' }, m.body), m.links.length ? h('div', { style: 'margin-top:.4rem' }, linkChips(m.links)) : '')),
+      t.messages.map((m) => h('div', { style: `margin:.6rem 0;padding:.6rem .8rem;border-radius:10px;background:${m.mine ? 'var(--navy-soft)' : 'var(--surface-3)'}` }, h('div', { class: 'muted', style: 'font-size:12px' }, `${m.from} · ${new Date(m.at).toLocaleString()}`), h('div', { style: 'white-space:pre-wrap' }, m.body), m.links.length ? h('div', { style: 'margin-top:.4rem' }, linkChips(m.links)) : '')),
       t.todos.length ? h('div', { style: 'margin:.8rem 0' }, h('label', {}, 'To-dos from this conversation'), t.todos.map((d) => h('div', {}, `${d.status === 'Done' ? '✓' : '○'} ${d.title}${d.dueDate ? ' · due ' + d.dueDate : ''}${d.assignedTo ? ' · ' + d.assignedTo : ''}`))) : '',
       h('div', { style: 'margin-top:1rem' }, body, h('div', { style: 'margin-top:.4rem' }, lp.el), h('div', { class: 'row', style: 'margin-top:.6rem;justify-content:space-between' }, h('button', { onclick: () => todoForm(null, openId, () => render()) }, '+ To-do from this conversation'), h('button', { class: 'primary', onclick: guard(err, async () => { await api('POST', `/threads/${openId}/messages`, { body: body.value, links: lp.get() }); render(); }) }, 'Send'))));
   }

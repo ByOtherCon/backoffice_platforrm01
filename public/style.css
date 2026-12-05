@@ -180,7 +180,7 @@ table tr.grp th{text-align:center;border-bottom:1px solid var(--line);padding-bo
 .pcard.gray{--accent:#9aa0b4}
 .pbar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;display:flex;margin-top:.5rem}
 .pbar>i{display:block;height:100%}
-.pprofit{position:static}
+.pprofit{position:static;display:flex;align-items:center;justify-content:space-between;gap:.5rem}.pprofit>div:first-child{min-width:0;flex:1 1 auto}.pprofit .ring{position:static;flex:none;width:52px;height:52px}.pprofit .ring>span{width:40px;height:40px}.pprofit .v{font-size:clamp(1.15rem,1.6vw,1.65rem)}
 .ring{--p:0;--c:var(--green);position:absolute;right:.8rem;top:.75rem;width:58px;height:58px;border-radius:50%;background:conic-gradient(var(--c) calc(var(--p)*1%),var(--line) 0);display:grid;place-items:center}
 .ring>span{width:44px;height:44px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-weight:700;font-size:.78rem;color:var(--c);font-family:"Calibri",Carlito,sans-serif}
 .psplit{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:.9rem 1.05rem}
@@ -441,3 +441,30 @@ button.theme-toggle{font-size:15px;line-height:1;padding:.32rem .7rem}
 details.adm>summary{border-radius:var(--radius);box-shadow:var(--shadow-sm),0 4px 14px rgba(16,24,40,.04);transition:transform .12s,box-shadow .15s}
 details.adm>summary:hover{transform:translateY(-1px);box-shadow:0 6px 18px rgba(16,24,40,.09)}
 details.adm[open]>summary{box-shadow:none;transform:none}
+
+/* ---- fixes from the visual check */
+/* buttons in a row line up (an icon button and a text button side by side) */
+button.small,td button,td .btn,button.small.icon{vertical-align:middle}
+/* every header item centred except the section tabs (the time clock page has its own links in the header) */
+header.top>:not(nav){align-self:center}
+/* an opened lead (read only): its chosen project type stays readable */
+.oform.ro .seg button.on:disabled,.oform.ro .seg button.on:disabled:hover{opacity:1;cursor:default}
+@media (max-width:700px){
+  /* folder tabs on a phone: one row that scrolls sideways, the front tab always joins the strip */
+  .tabs{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs a{flex:none;white-space:nowrap}
+  /* a page heading row that stacks: the line and the tabs under it keep their distance */
+  main>.row.spread+.sub,.row.spread+.sub{margin-top:.6rem}
+  main>.row.spread+.tabs{margin-top:.75rem}
+  /* status rows as cards: the whole card is tinted */
+  table.m-stack>tbody>tr.tone-green{background:linear-gradient(var(--ok-row),var(--ok-row)),var(--card);border-color:var(--ok-line)}
+  table.m-stack>tbody>tr.tone-yellow{background:linear-gradient(var(--warn-row),var(--warn-row)),var(--card);border-color:var(--warn-line)}
+  table.m-stack>tbody>tr.tone-red{background:linear-gradient(var(--bad-row),var(--bad-row)),var(--card);border-color:var(--bad-line)}
+  table.m-stack>tbody>tr:is(.tone-green,.tone-yellow,.tone-red)>td{background:transparent}
+  /* the billing matrix total as a card: one accent line on top, not a rule on every line */
+  .bm tfoot tr.total td{border-top:0}
+  .bm tfoot tr.total{box-shadow:inset 0 3px 0 var(--brand-fill),var(--shadow-sm),0 6px 16px rgba(16,24,40,.05)}
+  /* a cell with a button does not force a wide column (time clock My Week) */
+  td:has(> button){min-width:0}
+}

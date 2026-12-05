@@ -52,11 +52,11 @@ function barChart(series, mode, tall) {
   const W = 560, H = tall ? 240 : 170, pad = { l: 8, r: 8, t: 12, b: 26 }, max = Math.max(1, ...rows.flatMap((r) => [r.revenue, r.cost])), bw = (W - pad.l - pad.r) / rows.length;
   const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', '100%'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Billed versus cost by ' + mode);
   const el = (n, a, t) => { const e = document.createElementNS(SVGNS, n); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (t) e.textContent = t; return e; };
-  svg.append(el('line', { x1: pad.l, x2: W - pad.r, y1: H - pad.b, y2: H - pad.b, stroke: '#e2e5ec' }));
+  svg.append(el('line', { x1: pad.l, x2: W - pad.r, y1: H - pad.b, y2: H - pad.b, style: 'stroke:var(--line-strong)' }));
   rows.forEach((r, i) => { const x = pad.l + i * bw, h1 = ((H - pad.t - pad.b) * r.revenue) / max, h2 = ((H - pad.t - pad.b) * r.cost) / max;
-    const b1 = el('rect', { x: x + bw * 0.12, y: H - pad.b - h1, width: bw * 0.36, height: Math.max(0, h1), fill: '#1B1462', rx: 2 }); b1.append(el('title', {}, `${r.label}: billed ${usd(r.revenue)}`));
+    const b1 = el('rect', { x: x + bw * 0.12, y: H - pad.b - h1, width: bw * 0.36, height: Math.max(0, h1), style: 'fill:var(--brand-fill)', rx: 2 }); b1.append(el('title', {}, `${r.label}: billed ${usd(r.revenue)}`));
     const b2 = el('rect', { x: x + bw * 0.52, y: H - pad.b - h2, width: bw * 0.36, height: Math.max(0, h2), fill: '#b6bac6', rx: 2 }); b2.append(el('title', {}, `${r.label}: cost ${usd(r.cost)}`));
-    svg.append(b1, b2, el('text', { x: x + bw / 2, y: H - 9, 'text-anchor': 'middle', 'font-size': 10.5, fill: '#7b8294' }, r.label)); });
+    svg.append(b1, b2, el('text', { x: x + bw / 2, y: H - 9, 'text-anchor': 'middle', 'font-size': 10.5, style: 'fill:var(--muted)' }, r.label)); });
   return svg;
 }
 
@@ -81,7 +81,7 @@ const RENDER = {
   chart: (d, { size, detail }) => {
     if (!d.series) return null; const mode = state.chartMode || 'month';
     return { actions: detail === 'compact' ? null : toggle(mode, (m) => { state.chartMode = m; }, [['month', 'Monthly'], ['quarter', 'Quarterly']]),
-      body: h('div', {}, barChart(d.series, mode, detail === 'full' || size === 'XL'), detail === 'compact' ? '' : h('div', { class: 'row', style: 'gap:1rem;margin-top:.3rem;font-size:13px' }, h('span', {}, h('span', { class: 'dot', style: 'background:#1B1462' }), 'Billed'), h('span', {}, h('span', { class: 'dot', style: 'background:#b6bac6' }), 'Job cost (subcontractors, vendors, labor)'), h('span', { class: 'muted', style: 'margin-left:auto' }, `Profit, last 12 months: ${usd(d.series.reduce((n, x) => n + x.profit, 0))}`))) };
+      body: h('div', {}, barChart(d.series, mode, detail === 'full' || size === 'XL'), detail === 'compact' ? '' : h('div', { class: 'row', style: 'gap:1rem;margin-top:.3rem;font-size:13px' }, h('span', {}, h('span', { class: 'dot', style: 'background:var(--brand-fill)' }), 'Billed'), h('span', {}, h('span', { class: 'dot', style: 'background:#b6bac6' }), 'Job cost (subcontractors, vendors, labor)'), h('span', { class: 'muted', style: 'margin-left:auto' }, `Profit, last 12 months: ${usd(d.series.reduce((n, x) => n + x.profit, 0))}`))) };
   },
   receivables: (d, { detail }) => {
     if (!d.receivables) return null; const tot = d.receivables.reduce((n, r) => n + r.amount, 0), worst = [...d.receivables].filter((r) => r.bucket !== 'Not due' && r.bucket !== 'No due date' && r.amount > 0).pop();

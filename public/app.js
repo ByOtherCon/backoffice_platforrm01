@@ -91,6 +91,26 @@ async function jobs2026Card() {
         h('td', { class: 'n' }, j.qbCount ? `${usd(j.qbBilled)} (${j.qbCount})` : ''), h('td', { class: 'n' }, j.manualCount ? `${usd(j.manualBilled)} (${j.manualCount})` : ''), h('td', {}, j.paidInFull ? h('span', { class: 'pill Approved', title: 'The GC paid this job out: everything is recorded as paid' }, 'Paid In Full') : ''), h('td', { style: 'white-space:normal' }, status(j)), h('td', {}, action(j))))),
       h('tfoot', {}, h('tr', {}, h('td', {}, `${r.jobs.length} jobs · ${done} added`), h('td', {}), h('td', { class: 'n' }, usd(r.totalContract)), h('td', {}), h('td', {}), h('td', {}), h('td', {}), h('td', {}))))));
 }
+// Admin, Company: past 2026 vendor bills (Sunbelt, Home Depot, L&W, FBM), so Compliance shows what is owed to each vendor today.
+async function vendorBills2026Card() {
+  const r = await api('GET', '/admin/vendor-bills-2026').catch(() => null), err = h('div'); if (!r) return h('div', { class: 'card' }, h('h2', {}, 'Past Vendor Bills'), h('p', { class: 'err' }, 'Could not load the list.'));
+  const addOne = (v) => guard(err, async (e) => {
+    if (v.jobsMissing.length && !confirm(`These jobs are not on the platform yet, so their ${v.name} bills go to General: ${v.jobsMissing.join(', ')}.\n\nTo put them on their jobs, add the jobs first (2026 Jobs From QuickBooks). Add the bills now anyway?`)) return;
+    const btn = e.target, label = btn.textContent; btn.disabled = true; btn.textContent = 'Adding…';
+    let x; try { x = await api('POST', `/admin/vendor-bills-2026/${v.key}/add`, {}); } catch (ex) { btn.disabled = false; btn.textContent = label; throw ex; }
+    alert([`${x.vendor}: ${x.added} bill${x.added === 1 ? '' : 's'} added (${usd(x.addedTotal)}).`, x.alreadyThere.length ? `${x.alreadyThere.length} already on the platform, not added again.` : '', x.toGeneral.length ? `Went to General because the job is not on the platform: ${x.toGeneral.join(', ')}.` : ''].filter(Boolean).join('\n\n'));
+    render();
+  });
+  const th = (t, n) => h('th', { class: n ? 'n' : '' }, t);
+  return h('div', { class: 'card' }, h('h2', {}, 'Past Vendor Bills'),
+    h('p', { class: 'muted', style: 'margin-top:0' }, 'Vendor bills from before the platform, so Compliance shows what is owed to each vendor today. Sunbelt comes from its 12/01/26 statement; the ZPT1 rentals are already in that project and are not added again. Home Depot comes from the account charges in the purchase history, matched to the 11/05/26 statement; HM purchases go to Personal. L&W and FBM are paid in full. Each bill goes to its job when the job is on the platform, otherwise to General. Bills already on the platform are never added twice.'), err,
+    h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, th('Vendor'), th('Bills', 1), th('Owed Per Statement', 1), th('Owed On The Platform', 1), th('Where It Comes From'), th('Status'), th(''))),
+      h('tbody', {}, r.vendors.map((v) => h('tr', {}, h('td', { style: 'white-space:normal' }, v.name, v.account ? h('div', { class: 'muted', style: 'font-size:12px' }, `Account ${v.account}${v.creditLimit ? ` · Limit ${usd(v.creditLimit)}` : ''}`) : ''),
+        h('td', { class: 'n' }, `${usd(v.total)} (${v.count})`), h('td', { class: 'n' }, usd(v.owed), h('div', { class: 'muted', style: 'font-size:12px' }, `as of ${v.owedAsOf}`)), h('td', { class: 'n' }, v.supplier ? usd(v.owedNow) : h('span', { class: 'muted' }, '—')),
+        h('td', { class: 'muted', style: 'white-space:normal;min-width:16rem;font-size:13px' }, v.source, v.skipped.length ? h('div', {}, `Not added: ${v.skipped.map((x) => `${x.ref} ${usd(x.total)}`).join(', ')} (${v.skipped[0].why.replace(/\.$/, '')}).`) : '', v.personal ? h('div', {}, `Personal (HM): ${usd(v.personal)}.`) : '', v.jobsMissing.length ? h('div', { class: 'err', style: 'margin:0' }, `Not on the platform yet, goes to General: ${v.jobsMissing.join(', ')}.`) : ''),
+        h('td', { style: 'white-space:normal' }, !v.supplier ? h('span', { class: 'muted' }, 'Not In Admin Yet') : v.toAdd === 0 ? h('span', { class: 'pill Approved' }, 'Added') : v.onPlatform ? h('span', { class: 'muted' }, `${v.onPlatform} of ${v.count} on the platform`) : h('span', { class: 'muted' }, 'Not Added')),
+        h('td', {}, v.toAdd > 0 ? h('button', { class: 'small', onclick: addOne(v) }, v.onPlatform ? 'Add Missing' : 'Add') : '')))))));
+}
 function changePasswordForm() {
   const cur = h('input', { type: 'password', autocomplete: 'current-password' }), n1 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'At least 10 characters' }), n2 = h('input', { type: 'password', autocomplete: 'new-password' });
   formModal('Change your password', [field('Current password', cur), field('New password', n1), field('Type the new password again', n2)], async () => {
@@ -890,6 +910,21 @@ async function complianceView() {
   parts.push(h('div', { class: 'card' }, h('h2', {}, 'Subcontractor W-9 and insurance'), vendors.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, th('Subcontractor'), th('Verified'), th('Status'), th('W-9'), th('COI'), th('Exemption'), h('th', { title: 'The jobs this subcontractor works on, so you know which projects an expiring insurance affects. The documents themselves are kept in the subcontractor\'s own folder, not on these projects.' }, 'Jobs They Work On'), th(''))),
     h('tbody', {}, vendors.filter((v) => !v.archived).map((v) => h('tr', {}, h('td', {}, v.name, v.folderUrl ? h('div', {}, h('a', { href: v.folderUrl, target: '_blank', rel: 'noopener', style: 'font-size:12px' }, 'SharePoint Folder')) : ''), verifyCell(v), h('td', {}, h('span', { class: 'pill ' + v.status, title: v.reasons.join('; ') }, v.status), v.daysLeft != null && v.status !== 'Valid' ? h('span', { class: 'muted', style: 'margin-left:.4rem;font-size:12px' }, `${v.daysLeft} days`) : ''), h('td', {}, docCell(v, 'W-9')), h('td', {}, docCell(v, 'COI')), h('td', {}, docCell(v, 'Exemption')), h('td', { style: 'white-space:normal' }, v.activeProjects.join(', ') || '—'), h('td', {}, h('button', { class: 'small', onclick: () => docForm(v) }, 'Add / Update')))))) ) : h('p', { class: 'muted' }, 'No subcontractors yet. Add them in Admin.')));
 
+  // Vendor balances: what is owed to each vendor (Admin, Vendors) against its credit limit, and on which projects it sits.
+  const vb = await api('GET', '/compliance/vendor-balances').catch(() => null);
+  const stateCls = { Active: 'Approved', Inactive: 'Pending', Deleted: 'Expired' };
+  parts.push(h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Vendor Balances'), vb ? h('strong', {}, `Total Owed: ${usd(vb.totalOwed)}`) : ''),
+    h('p', { class: 'muted' }, 'What is owed to each vendor today against its credit limit, and where it sits: each project (active or inactive) that still has a balance, General when it is not on a project, and Personal. Vendors and credit limits are set in Admin, Vendors.'),
+    !vb ? h('p', { class: 'err' }, 'Could not load vendor balances.') : vb.vendors.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, th('Vendor'), th('Type'), th('Credit Limit', 1), th('Owed Now', 1), th('Available', 1), th(`Paid ${vb.year}`, 1), th('Open Invoices', 1), th('Oldest Open'))),
+      h('tbody', {}, vb.vendors.flatMap((v) => [
+        h('tr', {}, h('td', {}, h('strong', {}, v.name)), h('td', { class: 'muted' }, v.type), h('td', { class: 'n' }, v.creditLimit == null ? h('span', { class: 'muted' }, 'Not Set') : usd(v.creditLimit)), h('td', { class: 'n' }, h('strong', {}, usd(v.owed))),
+          h('td', { class: 'n ' + (v.overLimit ? 'neg' : '') }, v.available == null ? '' : v.overLimit ? `Over by ${usd(-v.available)}` : usd(v.available)), h('td', { class: 'n' }, usd(v.paidThisYear)), h('td', { class: 'n' }, v.openCount || ''), h('td', {}, v.oldestOpen || '')),
+        v.byProject.length ? h('tr', {}, h('td', { colspan: 8, style: 'white-space:normal;padding-top:0;border-top:0' },
+          h('div', { style: 'display:flex;flex-wrap:wrap;gap:.35rem .9rem;font-size:13px;padding-left:1rem' }, v.byProject.map((w) => h('span', {}, w.projectId ? h('a', { href: `#/projects/${w.projectId}` }, w.name) : h('strong', {}, w.name), w.state ? h('span', { class: 'pill ' + (stateCls[w.state] || ''), style: 'margin-left:.3rem' }, w.state) : '', ' ', usd(w.owed)))),
+          h('details', { style: 'padding-left:1rem;font-size:13px;margin-top:.3rem' }, h('summary', { class: 'muted' }, `Open Invoices (${v.openCount})`), h('table', {}, h('thead', {}, h('tr', {}, th('Date'), th('Invoice'), th('Where'), th('Invoice Total', 1), th('Open', 1))),
+            h('tbody', {}, v.open.map((i) => h('tr', {}, h('td', {}, i.date || '—'), h('td', {}, i.reference), h('td', { style: 'white-space:normal' }, i.where), h('td', { class: 'n' }, usd(i.total)), h('td', { class: 'n' }, usd(i.open))))))))) : null,
+      ].filter(Boolean))))) : h('p', { class: 'muted' }, 'No vendor balances yet. Add vendors and their credit limits in Admin, Vendors.')));
+
   // 1099 readiness: what each crew member and subcontractor was paid in a year, and whether the information for their 1099 is complete.
   const taxYear = state.taxYear || new Date().getFullYear(), tax = await api('GET', `/tax/1099?year=${taxYear}`), sup = isSuper();
   const taxSel = h('select', { onchange: (e) => { state.taxYear = Number(e.target.value); render(); } }, [taxYear + 1, taxYear, taxYear - 1, taxYear - 2, taxYear - 3].map((y) => h('option', { value: y }, y))); taxSel.value = taxYear;
@@ -1015,7 +1050,7 @@ function receiptReview(res, opts, done) {
   const newSup = h('input', { value: res.supplierId ? '' : parsed.merchant || '', placeholder: 'New vendor name' });
   const keepVendor = vendorKeepChoice(sup, newSup);
   const f = { ref: h('input', { value: parsed.number || '' }), date: h('input', { type: 'date', value: parsed.date || todayStr() }), tax: num(parsed.tax || 0), paid: h('input', { type: 'checkbox' }) }; f.paid.checked = !!parsed.paid;
-  const lines = h('div'); const targets = () => [h('option', { value: '' }, 'Where does it go…'), ...opts.projects.map((p) => h('option', { value: 'p:' + p.id }, p.name)), ...CATS_OVERHEAD.map((c) => h('option', { value: 'o:' + c }, `Company overhead · ${c}`))];
+  const lines = h('div'); const targets = () => [h('option', { value: '' }, 'Where does it go…'), ...opts.projects.map((p) => h('option', { value: 'p:' + p.id }, p.name)), ...CATS_OVERHEAD.map((c) => h('option', { value: 'o:' + c }, `Company overhead · ${c}`)), h('option', { value: 'o:Personal' }, 'Personal · not a company cost')];
   const addLine = (l) => {
     const desc = h('input', { value: l.description || '', placeholder: 'Item' }), amt = num(l.amount ?? '', { placeholder: 'Amount' }), kind = h('select', {}, ['Materials', 'Tools', 'Equipment', 'Other'].map((k) => h('option', { value: k }, k))), where = h('select', {}, targets()), trade = h('select', { disabled: true }, h('option', { value: '' }, 'Trade'));
     kind.value = l.kind || 'Materials'; if (res.suggestedProjectId) where.value = 'p:' + res.suggestedProjectId;
@@ -1700,7 +1735,7 @@ const ADMIN_GROUPS = [
 async function adminCards(group) {
   const top = ['Super Admin', 'Sub Admin'].includes(state.user.role), parts = [];
   if (group === 'lists') for (const s of SECTIONS) parts.push(await adminSection(s));
-  else if (group === 'company') { if (isSuper()) { parts.push(await usersSection()); parts.push(await deletedProjectsCard()); parts.push(await jobs2026Card()); } parts.push(await clockSettingsCard()); if (top) { parts.push(await estimating.rulesCard()); parts.push(await overheadCard()); } if (top) parts.push(await loginTimeCard()); }
+  else if (group === 'company') { if (isSuper()) { parts.push(await usersSection()); parts.push(await deletedProjectsCard()); parts.push(await jobs2026Card()); parts.push(await vendorBills2026Card()); } parts.push(await clockSettingsCard()); if (top) { parts.push(await estimating.rulesCard()); parts.push(await overheadCard()); } if (top) parts.push(await loginTimeCard()); }
   else if (group === 'connections') { if (isSuper()) parts.push(await googleSigninCard()); if (top) parts.push(await bidFeedCard()); if (isSuper()) { parts.push(await sharepointCard()); parts.push(await quickbooksCard()); parts.push(await docusignCard()); parts.push(await smsCard()); } }
   else if (group === 'ai') { parts.push(await aiCard()); if (isSuper()) parts.push(await aiReportCard()); }
   return parts;

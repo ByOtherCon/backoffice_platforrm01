@@ -1,0 +1,1895 @@
+{
+ "note": "Past vendor bills for 2026. Built by a one-off script from the vendor statements and exports.",
+ "jobs": {
+  "old-navy-alafaya": {
+   "name": "Old Navy Alafaya",
+   "match": [
+    "old navy",
+    "alafaya"
+   ]
+  },
+  "foot-locker-brandon": {
+   "name": "Foot Locker Brandon",
+   "match": [
+    "foot locker"
+   ]
+  },
+  "amazon-zfl9": {
+   "name": "Amazon ZFL9",
+   "match": [
+    "zfl9"
+   ]
+  }
+ },
+ "vendors": [
+  {
+   "key": "sunbelt",
+   "name": "Sunbelt Rentals",
+   "match": [
+    "sunbelt"
+   ],
+   "type": "Equipment",
+   "creditLimit": 0,
+   "account": "916589",
+   "owed": 10179.77,
+   "owedAsOf": "2026-12-01",
+   "source": "Sunbelt statement dated 12/01/26 (13 open items). No payment since.",
+   "invoices": [
+    {
+     "ref": "185209163-0003",
+     "date": "2026-08-19",
+     "total": 707.81,
+     "tax": 0.0,
+     "job": "homegoods-orlando",
+     "description": "Rental at 2544 E Colonial Dr, Orlando.",
+     "kind": "Equipment",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "188664329-0001",
+     "date": "2026-08-31",
+     "total": 43.49,
+     "tax": 0.0,
+     "job": "general",
+     "description": "Late charge.",
+     "kind": "Other",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "183336156-0005",
+     "date": "2026-09-02",
+     "total": 695.03,
+     "tax": 0.0,
+     "job": "burlington-856-ocala",
+     "description": "Rental at 2403 SW 27th Ave, Ocala.",
+     "kind": "Equipment",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "185209163-0004",
+     "date": "2026-09-16",
+     "total": 707.81,
+     "tax": 0.0,
+     "job": "homegoods-orlando",
+     "description": "Rental at 2544 E Colonial Dr, Orlando.",
+     "kind": "Equipment",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "189489010-0001",
+     "date": "2026-09-30",
+     "total": 1149.03,
+     "tax": 0.0,
+     "job": "barn-conversion-weirsdale",
+     "description": "Rental at 3130 Marion County Rd, Weirsdale.",
+     "kind": "Equipment",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "185209163-0005",
+     "date": "2026-10-06",
+     "total": 61.95,
+     "tax": 0.0,
+     "job": "homegoods-orlando",
+     "description": "Rental at 2544 E Colonial Dr, Orlando.",
+     "kind": "Equipment",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "189489010-0002",
+     "date": "2026-10-28",
+     "total": 750.28,
+     "tax": 0.0,
+     "job": "barn-conversion-weirsdale",
+     "description": "Rental at 3130 Marion County Rd, Weirsdale.",
+     "kind": "Equipment",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "191101773-0001",
+     "date": "2026-10-29",
+     "total": 711.31,
+     "tax": 0.0,
+     "job": "amazon-zpt1",
+     "description": "Rental at 2318 W Columbus Dr, Tampa.",
+     "kind": "Equipment",
+     "overhead": null,
+     "payments": [],
+     "skip": "Already in the ZPT1 project."
+    },
+    {
+     "ref": "191409159-0001",
+     "date": "2026-10-31",
+     "total": 10.62,
+     "tax": 0.0,
+     "job": "general",
+     "description": "Late charge.",
+     "kind": "Other",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "191555349-0001",
+     "date": "2026-11-11",
+     "total": 2689.06,
+     "tax": 0.0,
+     "job": "amazon-zpt1",
+     "description": "Rental at 2318 W Columbus Dr, Tampa.",
+     "kind": "Equipment",
+     "overhead": null,
+     "payments": [],
+     "skip": "Already in the ZPT1 project."
+    },
+    {
+     "ref": "191441253-0001",
+     "date": "2026-11-17",
+     "total": 1854.2,
+     "tax": 0.0,
+     "job": "amazon-zpt1",
+     "description": "Rental at 2318 W Columbus Dr, Tampa.",
+     "kind": "Equipment",
+     "overhead": null,
+     "payments": [],
+     "skip": "Already in the ZPT1 project."
+    },
+    {
+     "ref": "189489010-0003",
+     "date": "2026-11-25",
+     "total": 750.28,
+     "tax": 0.0,
+     "job": "barn-conversion-weirsdale",
+     "description": "Rental at 3130 Marion County Rd, Weirsdale.",
+     "kind": "Equipment",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "192531227-0001",
+     "date": "2026-11-30",
+     "total": 48.9,
+     "tax": 0.0,
+     "job": "general",
+     "description": "Late charge.",
+     "kind": "Other",
+     "overhead": "Other",
+     "payments": []
+    }
+   ]
+  },
+  {
+   "key": "home-depot",
+   "name": "The Home Depot",
+   "match": [
+    "home depot"
+   ],
+   "type": "Materials",
+   "creditLimit": 7800,
+   "account": "xxxx2905",
+   "owed": 10450.25,
+   "owedAsOf": "2026-12-05",
+   "source": "Home Depot Commercial Account statement closing 11/05/26 ($10,451.05), plus charges since, less the $871 AutoPay on 12/01/26. Purchases marked HM are personal.",
+   "invoices": [
+    {
+     "ref": "6901866",
+     "date": "2026-01-20",
+     "total": 1.07,
+     "tax": 0.07,
+     "job": "old-navy-alafaya",
+     "description": "Home Depot store 287: . Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-05",
+       "amount": 1.07
+      }
+     ]
+    },
+    {
+     "ref": "5902062",
+     "date": "2026-01-21",
+     "total": 211.65,
+     "tax": 13.85,
+     "job": "old-navy-alafaya",
+     "description": "Home Depot store 287: Tool Rental. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-05",
+       "amount": 211.65
+      }
+     ]
+    },
+    {
+     "ref": "6611580",
+     "date": "2026-03-11",
+     "total": 346.27,
+     "tax": 22.65,
+     "job": "old-navy-alafaya",
+     "description": "Home Depot store 6331: Electrical, Bldg. Materials, Garden/Seasonal. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-05",
+       "amount": 346.27
+      }
+     ]
+    },
+    {
+     "ref": "1510510",
+     "date": "2026-03-26",
+     "total": 251.18,
+     "tax": 16.43,
+     "job": "old-navy-alafaya",
+     "description": "Home Depot store 6331: Electrical, Garden/Seasonal, Hardware. Sales tax estimated at 7%. Less credit 1141928 of $22.79.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-05",
+       "amount": 251.18
+      }
+     ]
+    },
+    {
+     "ref": "1556409",
+     "date": "2026-03-26",
+     "total": 1847.89,
+     "tax": 120.89,
+     "job": "personal",
+     "description": "Home Depot store 8119: Wall&Floor Cover. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Personal",
+     "payments": [
+      {
+       "date": "2026-11-05",
+       "amount": 1847.89
+      }
+     ]
+    },
+    {
+     "ref": "6902435",
+     "date": "2026-03-31",
+     "total": 329.5,
+     "tax": 21.56,
+     "job": "amazon-zma5",
+     "description": "Home Depot store 6322: Paint, Wall&Floor Cover, Bldg. Materials. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-05",
+       "amount": 329.5
+      }
+     ]
+    },
+    {
+     "ref": "4552288",
+     "date": "2026-04-02",
+     "total": 320.89,
+     "tax": 20.99,
+     "job": "personal",
+     "description": "Home Depot store 261: Lumber, Hardware. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Personal",
+     "payments": [
+      {
+       "date": "2026-11-05",
+       "amount": 320.89
+      }
+     ]
+    },
+    {
+     "ref": "1540841",
+     "date": "2026-04-05",
+     "total": 363.7,
+     "tax": 23.79,
+     "job": "dms-fdva-nursing-home",
+     "description": "Home Depot store 261: Lumber, Hardware, Garden/Seasonal. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-05",
+       "amount": 363.7
+      }
+     ]
+    },
+    {
+     "ref": "0513925",
+     "date": "2026-04-06",
+     "total": 139.89,
+     "tax": 9.15,
+     "job": "dms-fdva-nursing-home",
+     "description": "Home Depot store 266: Hardware, Garden/Seasonal, Wall&Floor Cover. Sales tax estimated at 7%. Less credit 8180839 of $189.95.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-05",
+       "amount": 139.89
+      }
+     ]
+    },
+    {
+     "ref": "0513942",
+     "date": "2026-04-06",
+     "total": 194.62,
+     "tax": 12.73,
+     "job": "dms-fdva-nursing-home",
+     "description": "Home Depot store 266: Hardware, Plumbing. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-05",
+       "amount": 194.62
+      }
+     ]
+    },
+    {
+     "ref": "9613604",
+     "date": "2026-05-07",
+     "total": 96.21,
+     "tax": 6.29,
+     "job": "burlington-856-ocala",
+     "description": "Home Depot store 253: Paint. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-05",
+       "amount": 96.21
+      }
+     ]
+    },
+    {
+     "ref": "4901054",
+     "date": "2026-06-01",
+     "total": 28.8,
+     "tax": 1.88,
+     "job": "general",
+     "description": "Home Depot store 261: Wall&Floor Cover, Fees. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-11-05",
+       "amount": 28.8
+      }
+     ]
+    },
+    {
+     "ref": "3904829",
+     "date": "2026-06-02",
+     "total": 97.84,
+     "tax": 6.4,
+     "job": "general",
+     "description": "Home Depot store 253: Hardware. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-11-05",
+       "amount": 97.84
+      }
+     ]
+    },
+    {
+     "ref": "2905082",
+     "date": "2026-06-03",
+     "total": 233.73,
+     "tax": 15.29,
+     "job": "general",
+     "description": "Home Depot store 253: Bldg. Materials, Garden/Seasonal. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-11-05",
+       "amount": 233.73
+      }
+     ]
+    },
+    {
+     "ref": "9401112",
+     "date": "2026-06-06",
+     "total": 25.65,
+     "tax": 1.68,
+     "job": "general",
+     "description": "Home Depot store 8119: Plumbing. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-11-05",
+       "amount": 25.65
+      }
+     ]
+    },
+    {
+     "ref": "7905400",
+     "date": "2026-06-08",
+     "total": 2127.8,
+     "tax": 139.2,
+     "job": "burlington-1116-winter-garden",
+     "description": "Home Depot store 6375: Bldg. Materials, Fees. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-05",
+       "amount": 1851.45
+      },
+      {
+       "date": "2026-11-15",
+       "amount": 276.35
+      }
+     ]
+    },
+    {
+     "ref": "0542671",
+     "date": "2026-06-15",
+     "total": 260.55,
+     "tax": 17.05,
+     "job": "athleta-7640",
+     "description": "Home Depot store 261: Garden/Seasonal, Paint, Electrical. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-15",
+       "amount": 45.52
+      },
+      {
+       "date": "2026-12-01",
+       "amount": 215.03
+      }
+     ]
+    },
+    {
+     "ref": "0903173",
+     "date": "2026-06-15",
+     "total": 362.73,
+     "tax": 23.73,
+     "job": "athleta-7640",
+     "description": "Home Depot store 256: Bldg. Materials. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-12-01",
+       "amount": 362.73
+      }
+     ]
+    },
+    {
+     "ref": "4522590",
+     "date": "2026-06-21",
+     "total": 41.49,
+     "tax": 2.71,
+     "job": "athleta-7640",
+     "description": "Home Depot store 256: Paint, Bldg. Materials, Garden/Seasonal. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-12-01",
+       "amount": 41.49
+      }
+     ]
+    },
+    {
+     "ref": "4541426",
+     "date": "2026-06-21",
+     "total": 81.06,
+     "tax": 5.3,
+     "job": "athleta-7640",
+     "description": "Home Depot store 256: Paint. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-12-01",
+       "amount": 81.06
+      }
+     ]
+    },
+    {
+     "ref": "4543263",
+     "date": "2026-06-21",
+     "total": 96.6,
+     "tax": 6.32,
+     "job": "athleta-7640",
+     "description": "Home Depot store 261: Hardware, Paint, Lumber. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-12-01",
+       "amount": 96.6
+      }
+     ]
+    },
+    {
+     "ref": "2101169",
+     "date": "2026-06-23",
+     "total": 355.58,
+     "tax": 23.26,
+     "job": "homegoods-orlando",
+     "description": "Home Depot store 266: Garden/Seasonal, Hardware, Lumber. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-12-01",
+       "amount": 74.09
+      }
+     ]
+    },
+    {
+     "ref": "1523259",
+     "date": "2026-06-24",
+     "total": 377.15,
+     "tax": 24.67,
+     "job": "athleta-7640",
+     "description": "Home Depot store 256: Hardware, Garden/Seasonal. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "4902238",
+     "date": "2026-07-01",
+     "total": 251.71,
+     "tax": 16.47,
+     "job": "general",
+     "description": "Home Depot store 253: Hardware, Bldg. Materials, Paint. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "4902302",
+     "date": "2026-07-01",
+     "total": 336.41,
+     "tax": 22.01,
+     "job": "general",
+     "description": "Home Depot store 253: Bldg. Materials. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "2544467",
+     "date": "2026-07-03",
+     "total": 218.28,
+     "tax": 14.28,
+     "job": "personal",
+     "description": "Home Depot store 261: Kit/Bath. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Personal",
+     "payments": []
+    },
+    {
+     "ref": "2512796",
+     "date": "2026-07-13",
+     "total": 142.86,
+     "tax": 9.35,
+     "job": "homegoods-orlando",
+     "description": "Home Depot store 266: Garden/Seasonal, Bldg. Materials, Plumbing. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "0513179",
+     "date": "2026-07-15",
+     "total": 242.86,
+     "tax": 15.89,
+     "job": "homegoods-orlando",
+     "description": "Home Depot store 266: Paint, Bldg. Materials. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "4532529",
+     "date": "2026-07-21",
+     "total": 53.48,
+     "tax": 3.5,
+     "job": "homegoods-orlando",
+     "description": "Home Depot store 261: Hardware. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "3902863",
+     "date": "2026-07-22",
+     "total": 112.31,
+     "tax": 7.35,
+     "job": "general",
+     "description": "Home Depot store 266: Hardware. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "5533421",
+     "date": "2026-07-30",
+     "total": 106.96,
+     "tax": 7.0,
+     "job": "homegoods-orlando",
+     "description": "Home Depot store 261: Hardware. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "8034135",
+     "date": "2026-08-06",
+     "total": 400.61,
+     "tax": 26.21,
+     "job": "burlington-856-ocala",
+     "description": "Home Depot store 253: Bldg. Materials. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "5904239",
+     "date": "2026-08-19",
+     "total": 197.79,
+     "tax": 12.94,
+     "job": "homegoods-orlando",
+     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "4904598",
+     "date": "2026-08-20",
+     "total": 351.23,
+     "tax": 22.98,
+     "job": "general",
+     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "9900500",
+     "date": "2026-08-25",
+     "total": 113.63,
+     "tax": 7.43,
+     "job": "general",
+     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "1902139",
+     "date": "2026-09-02",
+     "total": 151.34,
+     "tax": 9.9,
+     "job": "general",
+     "description": "Home Depot store 253: Bldg. Materials, Hardware. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "0903058",
+     "date": "2026-09-03",
+     "total": 273.51,
+     "tax": 17.89,
+     "job": "homegoods-orlando",
+     "description": "Home Depot store 266: Fees, Hardware, Lumber. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "9903131",
+     "date": "2026-09-04",
+     "total": 79.96,
+     "tax": 5.23,
+     "job": "general",
+     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "3510730",
+     "date": "2026-09-10",
+     "total": 180.15,
+     "tax": 11.79,
+     "job": "burlington-856-ocala",
+     "description": "Home Depot store 253: Hardware. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "2510797",
+     "date": "2026-09-11",
+     "total": 45.41,
+     "tax": 2.97,
+     "job": "burlington-856-ocala",
+     "description": "Home Depot store 253: Hardware. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "2613328",
+     "date": "2026-09-11",
+     "total": 214.58,
+     "tax": 14.04,
+     "job": "burlington-856-ocala",
+     "description": "Home Depot store 253: Garden/Seasonal, Bldg. Materials, Hardware. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "8093245",
+     "date": "2026-09-15",
+     "total": 62.83,
+     "tax": 4.11,
+     "job": "burlington-856-ocala",
+     "description": "Home Depot store 253: Paint, Garden/Seasonal, Plumbing. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "8905809",
+     "date": "2026-09-15",
+     "total": 134.07,
+     "tax": 8.77,
+     "job": "burlington-856-ocala",
+     "description": "Home Depot store 266: Bldg. Materials, Paint. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "5614126",
+     "date": "2026-09-18",
+     "total": 70.22,
+     "tax": 4.59,
+     "job": "burlington-856-ocala",
+     "description": "Home Depot store 253: Hardware. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "5620528",
+     "date": "2026-09-18",
+     "total": 153.41,
+     "tax": 10.04,
+     "job": "burlington-856-ocala",
+     "description": "Home Depot store 253: Hardware, Wall&Floor Cover, Paint. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "5906624",
+     "date": "2026-09-18",
+     "total": 120.14,
+     "tax": 7.86,
+     "job": "general",
+     "description": "Home Depot store 266: Bldg. Materials, Hardware, Plumbing. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "0033710",
+     "date": "2026-09-23",
+     "total": 392.37,
+     "tax": 25.67,
+     "job": "homegoods-orlando",
+     "description": "Home Depot store 266: Hardware, Bldg. Materials, Lumber. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "0033743",
+     "date": "2026-09-23",
+     "total": 123.93,
+     "tax": 8.11,
+     "job": "homegoods-orlando",
+     "description": "Home Depot store 266: Hardware. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "0520156",
+     "date": "2026-09-23",
+     "total": 113.36,
+     "tax": 7.42,
+     "job": "barn-conversion-weirsdale",
+     "description": "Home Depot store 8447: Hardware. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "5902179",
+     "date": "2026-09-28",
+     "total": 413.23,
+     "tax": 27.03,
+     "job": "general",
+     "description": "Home Depot store 266: Bldg. Materials, Fees. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "3034584",
+     "date": "2026-09-30",
+     "total": 127.27,
+     "tax": 8.33,
+     "job": "homegoods-orlando",
+     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "2902872",
+     "date": "2026-10-01",
+     "total": 199.64,
+     "tax": 13.06,
+     "job": "homegoods-orlando",
+     "description": "Home Depot store 266: Bldg. Materials, Paint, Lumber. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "2902886",
+     "date": "2026-10-01",
+     "total": 8.53,
+     "tax": 0.56,
+     "job": "general",
+     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "2902889",
+     "date": "2026-10-01",
+     "total": 69.28,
+     "tax": 4.53,
+     "job": "general",
+     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "2902989",
+     "date": "2026-10-01",
+     "total": 48.66,
+     "tax": 3.18,
+     "job": "general",
+     "description": "Home Depot store 266: Bldg. Materials, Paint. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "0553175",
+     "date": "2026-10-13",
+     "total": 926.99,
+     "tax": 55.26,
+     "job": "personal",
+     "description": "Home Depot store 261: Garden/Seasonal, Electrical, Hardware.",
+     "kind": "Materials",
+     "overhead": "Personal",
+     "payments": []
+    },
+    {
+     "ref": "9024444",
+     "date": "2026-10-14",
+     "total": 708.44,
+     "tax": 57.6,
+     "job": "dms-fdva-nursing-home",
+     "description": "Home Depot store 266: Lumber, Garden/Seasonal, Paint.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "8031308",
+     "date": "2026-10-15",
+     "total": 144.66,
+     "tax": 8.83,
+     "job": "dms-fdva-nursing-home",
+     "description": "Home Depot store 266: Garden/Seasonal, Hardware, Bldg. Materials.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "8905070",
+     "date": "2026-10-15",
+     "total": 169.74,
+     "tax": 11.1,
+     "job": "general",
+     "description": "Home Depot store 253: Wall&Floor Cover, Paint, Hardware. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "7522371",
+     "date": "2026-10-26",
+     "total": 141.47,
+     "tax": 0.0,
+     "job": "general",
+     "description": "Home Depot Ocala. On the statement, not in the purchase history.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "5512192",
+     "date": "2026-10-28",
+     "total": 281.22,
+     "tax": 20.62,
+     "job": "amazon-zpt1",
+     "description": "Home Depot store 256: Garden/Seasonal, Plumbing, Hardware.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "5523030",
+     "date": "2026-10-28",
+     "total": 247.24,
+     "tax": 14.48,
+     "job": "amazon-zpt1",
+     "description": "Home Depot store 256: Hardware, Electrical, Millwork.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "5613423",
+     "date": "2026-10-28",
+     "total": 7.49,
+     "tax": 0.0,
+     "job": "general",
+     "description": "Home Depot Tampa. On the statement, not in the purchase history.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "0341960",
+     "date": "2026-11-02",
+     "total": 241.73,
+     "tax": 33.14,
+     "job": "general",
+     "description": "Home Depot store 6367: Millwork, Wall&Floor Cover.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "0510362",
+     "date": "2026-11-02",
+     "total": 42.98,
+     "tax": 2.62,
+     "job": "general",
+     "description": "Home Depot store 6367: Wall&Floor Cover, Hardware.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "FIN-2026-11-05",
+     "date": "2026-11-05",
+     "total": 177.56,
+     "tax": 0.0,
+     "job": "general",
+     "description": "Finance charge on the 11/05/26 statement.",
+     "kind": "Other",
+     "overhead": "Other",
+     "payments": []
+    },
+    {
+     "ref": "1532649",
+     "date": "2026-11-11",
+     "total": 53.41,
+     "tax": 3.49,
+     "job": "amazon-zpt1",
+     "description": "Home Depot store 256: Paint. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "1901728",
+     "date": "2026-11-11",
+     "total": 8.92,
+     "tax": 0.58,
+     "job": "amazon-zpt1",
+     "description": "Home Depot store 256: Paint. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "7510779",
+     "date": "2026-11-15",
+     "total": 265.94,
+     "tax": 17.4,
+     "job": "personal",
+     "description": "Home Depot store 6375: Garden/Seasonal. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Personal",
+     "payments": []
+    },
+    {
+     "ref": "4497987",
+     "date": "2026-11-17",
+     "total": 634.47,
+     "tax": 41.51,
+     "job": "amazon-zfl9",
+     "description": "Home Depot store 6851, 8119: Plumbing, Fees. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": []
+    },
+    {
+     "ref": "4550966",
+     "date": "2026-11-28",
+     "total": 229.33,
+     "tax": 15.0,
+     "job": "personal",
+     "description": "Home Depot store 261: Garden/Seasonal. Sales tax estimated at 7%.",
+     "kind": "Materials",
+     "overhead": "Personal",
+     "payments": []
+    }
+   ]
+  },
+  {
+   "key": "lw-supply",
+   "name": "L&W Supply",
+   "match": [
+    "l&w",
+    "l & w",
+    "lw supply",
+    "abc supply"
+   ],
+   "type": "Materials",
+   "creditLimit": 30000,
+   "account": "182032-0001",
+   "owed": 0,
+   "owedAsOf": "2026-11-04",
+   "source": "L&W account export, 38 documents. The 11/03/26 statement was paid in full on 11/04/26.",
+   "invoices": [
+    {
+     "ref": "1017882889-001",
+     "date": "2026-05-12",
+     "total": 479.66,
+     "tax": 28.73,
+     "job": "burlington-1116-winter-garden",
+     "description": "Shipped to Burlington - Winter Garden 3373 Daniels Road Winter Garden, FL 34787. PO 3373.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-05-12",
+       "amount": 479.66
+      }
+     ]
+    },
+    {
+     "ref": "1017897507-001",
+     "date": "2026-05-13",
+     "total": 458.95,
+     "tax": 27.5,
+     "job": "burlington-1116-winter-garden",
+     "description": "Shipped to Burlington - Winter Garden 3373 Daniels Road Winter Garden, FL 34787. PO WG 3373.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-05-13",
+       "amount": 458.95
+      }
+     ]
+    },
+    {
+     "ref": "1017913583-001",
+     "date": "2026-05-14",
+     "total": 65.55,
+     "tax": 3.92,
+     "job": "burlington-1116-winter-garden",
+     "description": "Shipped to Burlington - Winter Garden 3373 Daniels Road Winter Garden, FL 34787. PO Burlington.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-05-14",
+       "amount": 65.55
+      }
+     ]
+    },
+    {
+     "ref": "1017875974-001",
+     "date": "2026-05-15",
+     "total": 9086.99,
+     "tax": 528.46,
+     "job": "burlington-1116-winter-garden",
+     "description": "Shipped to Burlington - Winter Garden 3373 Daniels Road Winter Garden, FL 34787. PO Benny.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-05-15",
+       "amount": 691.76
+      },
+      {
+       "date": "2026-07-15",
+       "amount": 8395.23
+      }
+     ]
+    },
+    {
+     "ref": "1017977460-001",
+     "date": "2026-05-20",
+     "total": 801.07,
+     "tax": 48.01,
+     "job": "burlington-1116-winter-garden",
+     "description": "Shipped to Burlington - Winter Garden 3373 Daniels Road Winter Garden, FL 34787. PO By Other.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-07-15",
+       "amount": 801.07
+      }
+     ]
+    },
+    {
+     "ref": "1018050688-001",
+     "date": "2026-05-28",
+     "total": 84.55,
+     "tax": 5.79,
+     "job": "burlington-1116-winter-garden",
+     "description": "Shipped to Burlington - Winter Garden 3373 Daniels Road Winter Garden, FL 34787. PO BENNY.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-07-15",
+       "amount": 84.55
+      }
+     ]
+    },
+    {
+     "ref": "1018173828-001",
+     "date": "2026-06-09",
+     "total": 151.77,
+     "tax": 10.4,
+     "job": "burlington-1116-winter-garden",
+     "description": "Shipped to Burlington - Winter Garden 3373 Daniels Road Winter Garden, FL 34787. PO BENNY.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-07-15",
+       "amount": 151.77
+      }
+     ]
+    },
+    {
+     "ref": "1018254034-001",
+     "date": "2026-06-16",
+     "total": 448.74,
+     "tax": 30.74,
+     "job": "burlington-1116-winter-garden",
+     "description": "Shipped to Burlington - Winter Garden 3373 Daniels Road Winter Garden, FL 34787. PO Bennie.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-07-15",
+       "amount": 448.74
+      }
+     ]
+    },
+    {
+     "ref": "1018257707-001",
+     "date": "2026-06-16",
+     "total": 184.09,
+     "tax": 12.61,
+     "job": "burlington-1116-winter-garden",
+     "description": "Shipped to Burlington - Winter Garden 3373 Daniels Road Winter Garden, FL 34787. PO call in.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-07-15",
+       "amount": 184.09
+      }
+     ]
+    },
+    {
+     "ref": "1018301348-001",
+     "date": "2026-06-23",
+     "total": 7982.03,
+     "tax": 467.06,
+     "job": "homegoods-orlando",
+     "description": "Shipped to HomeGoods - East Colonial 2544 E Colonial Drive Orlando, FL 32803. PO HGoods.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-07-15",
+       "amount": 1075.96
+      },
+      {
+       "date": "2026-07-27",
+       "amount": 1537.37
+      },
+      {
+       "date": "2026-08-17",
+       "amount": 5368.7
+      }
+     ]
+    },
+    {
+     "ref": "1018397731-001",
+     "date": "2026-06-29",
+     "total": 199.37,
+     "tax": 12.43,
+     "job": "general",
+     "description": "Shipped to By Other Construction 184 E Liberty St Hernando, FL 34442. Less credit 1018806971-001 of $184.76.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-08-17",
+       "amount": 199.37
+      }
+     ]
+    },
+    {
+     "ref": "1018398113-001",
+     "date": "2026-06-29",
+     "total": 192.06,
+     "tax": 13.15,
+     "job": "general",
+     "description": "Shipped to By Other Construction 184 E Liberty St Hernando, FL 34442.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-08-17",
+       "amount": 192.06
+      }
+     ]
+    },
+    {
+     "ref": "1018413564-001",
+     "date": "2026-06-30",
+     "total": 164.46,
+     "tax": 11.26,
+     "job": "general",
+     "description": "Shipped to By Other Construction 184 E Liberty St Hernando, FL 34442.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-08-17",
+       "amount": 164.46
+      }
+     ]
+    },
+    {
+     "ref": "FC0626-040000023",
+     "date": "2026-06-30",
+     "total": 164.64,
+     "tax": 0.0,
+     "job": "general",
+     "description": "Finance charge.",
+     "kind": "Other",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-08-17",
+       "amount": 164.64
+      }
+     ]
+    },
+    {
+     "ref": "1018301348-002",
+     "date": "2026-07-01",
+     "total": 3942.46,
+     "tax": 236.19,
+     "job": "homegoods-orlando",
+     "description": "Shipped to HomeGoods - East Colonial 2544 E Colonial Drive Orlando, FL 32803. PO HGoods.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-08-17",
+       "amount": 2374.4
+      },
+      {
+       "date": "2026-10-19",
+       "amount": 1568.06
+      }
+     ]
+    },
+    {
+     "ref": "1018450178-001",
+     "date": "2026-07-02",
+     "total": 368.64,
+     "tax": 25.25,
+     "job": "burlington-1116-winter-garden",
+     "description": "Shipped to Burlington - Winter Garden 3373 Daniels Road Winter Garden, FL 34787. PO Burlington-WG.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-10-19",
+       "amount": 368.64
+      }
+     ]
+    },
+    {
+     "ref": "1018464119-001",
+     "date": "2026-07-06",
+     "total": 5867.45,
+     "tax": 349.58,
+     "job": "homegoods-orlando",
+     "description": "Shipped to HomeGoods - East Colonial 2544 E Colonial Drive Orlando, FL 32803. PO HGoods.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-10-19",
+       "amount": 5867.45
+      }
+     ]
+    },
+    {
+     "ref": "1018464866-001",
+     "date": "2026-07-06",
+     "total": 897.96,
+     "tax": 53.79,
+     "job": "homegoods-orlando",
+     "description": "Shipped to HomeGoods - East Colonial 2544 E Colonial Drive Orlando, FL 32803. PO HGoods.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-10-19",
+       "amount": 897.96
+      }
+     ]
+    },
+    {
+     "ref": "1018591731-001",
+     "date": "2026-07-16",
+     "total": 7292.97,
+     "tax": 428.78,
+     "job": "homegoods-orlando",
+     "description": "Shipped to HomeGoods - East Colonial 2544 E Colonial Drive Orlando, FL 32803. PO HGoods.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-10-19",
+       "amount": 4458.31
+      },
+      {
+       "date": "2026-11-04",
+       "amount": 2834.66
+      }
+     ]
+    },
+    {
+     "ref": "1018595443-001",
+     "date": "2026-07-16",
+     "total": 511.49,
+     "tax": 30.67,
+     "job": "homegoods-orlando",
+     "description": "Shipped to HomeGoods - East Colonial 2544 E Colonial Drive Orlando, FL 32803. PO HGoods.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-04",
+       "amount": 511.49
+      }
+     ]
+    },
+    {
+     "ref": "1018609505-001",
+     "date": "2026-07-20",
+     "total": 6329.77,
+     "tax": 366.52,
+     "job": "homegoods-orlando",
+     "description": "Shipped to HomeGoods - East Colonial 2544 E Colonial Drive Orlando, FL 32803. PO HGoods. Less credit 1018806902-001 of $445.96.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-04",
+       "amount": 6329.77
+      }
+     ]
+    },
+    {
+     "ref": "1018624287-001",
+     "date": "2026-07-20",
+     "total": 1958.26,
+     "tax": 117.32,
+     "job": "homegoods-orlando",
+     "description": "Shipped to HomeGoods - East Colonial 2544 E Colonial Drive Orlando, FL 32803. PO HGoods.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-04",
+       "amount": 1958.26
+      }
+     ]
+    },
+    {
+     "ref": "FC0726-040000029",
+     "date": "2026-07-31",
+     "total": 119.73,
+     "tax": 0.0,
+     "job": "general",
+     "description": "Finance charge.",
+     "kind": "Other",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-11-04",
+       "amount": 119.73
+      }
+     ]
+    },
+    {
+     "ref": "FC0726-040000062",
+     "date": "2026-07-31",
+     "total": 5.35,
+     "tax": 0.0,
+     "job": "general",
+     "description": "Finance charge.",
+     "kind": "Other",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-11-04",
+       "amount": 5.35
+      }
+     ]
+    },
+    {
+     "ref": "1018807034-001",
+     "date": "2026-08-04",
+     "total": 218.36,
+     "tax": 13.08,
+     "job": "homegoods-orlando",
+     "description": "Shipped to HomeGoods - East Colonial 2544 E Colonial Drive Orlando, FL 32803. PO HGoods.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-04",
+       "amount": 218.36
+      }
+     ]
+    },
+    {
+     "ref": "1018957542-001",
+     "date": "2026-08-18",
+     "total": 4491.64,
+     "tax": 269.08,
+     "job": "homegoods-orlando",
+     "description": "Shipped to HomeGoods - East Colonial 2544 E Colonial Drive Orlando, FL 32803. PO HGoods.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-04",
+       "amount": 4491.64
+      }
+     ]
+    },
+    {
+     "ref": "1018957542-002",
+     "date": "2026-08-19",
+     "total": 21.31,
+     "tax": 0.0,
+     "job": "homegoods-orlando",
+     "description": "Shipped to HomeGoods - East Colonial 2544 E Colonial Drive Orlando, FL 32803. PO HGoods. Less credit 1019400810-001 of $1,134.78.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-04",
+       "amount": 21.31
+      }
+     ]
+    },
+    {
+     "ref": "1019048792-001",
+     "date": "2026-08-25",
+     "total": 164.5,
+     "tax": 11.26,
+     "job": "homegoods-orlando",
+     "description": "Shipped to HomeGoods - East Coloniall 2544 E Colonial Drive Orlando, FL 32803. PO HGoods.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-04",
+       "amount": 164.5
+      }
+     ]
+    },
+    {
+     "ref": "FC0826-040000039",
+     "date": "2026-08-31",
+     "total": 402.0,
+     "tax": 0.0,
+     "job": "general",
+     "description": "Finance charge.",
+     "kind": "Other",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-11-04",
+       "amount": 402.0
+      }
+     ]
+    },
+    {
+     "ref": "1019269385-001",
+     "date": "2026-09-15",
+     "total": 676.97,
+     "tax": 45.68,
+     "job": "homegoods-orlando",
+     "description": "Shipped to HomeGoods - East Colonial 2544 E Colonial Drive Orlando, FL 32803. PO HGoods. Less credit 1019336913-001 of $548.57.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-04",
+       "amount": 676.97
+      }
+     ]
+    },
+    {
+     "ref": "1019269932-001",
+     "date": "2026-09-15",
+     "total": 87.42,
+     "tax": 5.99,
+     "job": "homegoods-orlando",
+     "description": "Shipped to HomeGoods - East Colonial 2544 E Colonial Drive Orlando, FL 32803. PO HGoods.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-11-04",
+       "amount": 87.42
+      }
+     ]
+    },
+    {
+     "ref": "FC0926-040000037",
+     "date": "2026-09-30",
+     "total": 467.21,
+     "tax": 0.0,
+     "job": "general",
+     "description": "Finance charge.",
+     "kind": "Other",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-11-04",
+       "amount": 467.21
+      }
+     ]
+    },
+    {
+     "ref": "FC1026-040000032",
+     "date": "2026-10-31",
+     "total": 289.5,
+     "tax": 0.0,
+     "job": "general",
+     "description": "Finance charge.",
+     "kind": "Other",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-11-04",
+       "amount": 289.5
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "fbm",
+   "name": "Foundation Building Materials",
+   "match": [
+    "foundation building",
+    "fbm"
+   ],
+   "type": "Materials",
+   "creditLimit": 0,
+   "account": "100012460",
+   "owed": 0,
+   "owedAsOf": "2026-10-04",
+   "source": "FBM 2026 invoice export. Everything was paid by the 10/04/26 ACH payment.",
+   "invoices": [
+    {
+     "ref": "329014823-00",
+     "date": "2026-05-04",
+     "total": 7100.06,
+     "tax": 476.36,
+     "job": "burlington-856-ocala",
+     "description": "PO BURLINGTON.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-07-10",
+       "amount": 5000.0
+      },
+      {
+       "date": "2026-08-06",
+       "amount": 2100.06
+      }
+     ]
+    },
+    {
+     "ref": "329014823-01",
+     "date": "2026-05-06",
+     "total": 1941.24,
+     "tax": 135.44,
+     "job": "burlington-856-ocala",
+     "description": "PO BURLINGTON.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-08-06",
+       "amount": 1941.24
+      }
+     ]
+    },
+    {
+     "ref": "329014823-02",
+     "date": "2026-05-08",
+     "total": 3933.53,
+     "tax": 274.43,
+     "job": "burlington-856-ocala",
+     "description": "PO BURLINGTON.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-08-06",
+       "amount": 3933.53
+      }
+     ]
+    },
+    {
+     "ref": "329015365-00",
+     "date": "2026-05-22",
+     "total": 5722.97,
+     "tax": 588.45,
+     "job": "general",
+     "description": "PO BENNY. Freight $85.00. Less return 329017921-00 of $3,311.16.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-08-06",
+       "amount": 5722.97
+      }
+     ]
+    },
+    {
+     "ref": "329016218-00",
+     "date": "2026-06-30",
+     "total": 5884.0,
+     "tax": 399.0,
+     "job": "burlington-856-ocala",
+     "description": "PO BUR OCALA. Freight $85.00.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-09-04",
+       "amount": 5884.0
+      }
+     ]
+    },
+    {
+     "ref": "329016487-00",
+     "date": "2026-07-10",
+     "total": 8681.55,
+     "tax": 557.35,
+     "job": "burlington-856-ocala",
+     "description": "PO bur856. Freight $85.00.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-10-04",
+       "amount": 8681.55
+      }
+     ]
+    },
+    {
+     "ref": "329016815-00",
+     "date": "2026-07-24",
+     "total": 1554.79,
+     "tax": 102.54,
+     "job": "burlington-856-ocala",
+     "description": "PO BUR OCALA. Freight $85.00.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-09-04",
+       "amount": 1554.79
+      }
+     ]
+    },
+    {
+     "ref": "329016903-00",
+     "date": "2026-07-24",
+     "total": 738.1,
+     "tax": 51.5,
+     "job": "general",
+     "description": "PO BENNY.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-08-06",
+       "amount": 738.1
+      }
+     ]
+    },
+    {
+     "ref": "329017057-00",
+     "date": "2026-08-07",
+     "total": 1605.7,
+     "tax": 106.1,
+     "job": "burlington-856-ocala",
+     "description": "PO BUR OCALA. Freight $170.00.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-10-04",
+       "amount": 1605.7
+      }
+     ]
+    },
+    {
+     "ref": "329017057-01",
+     "date": "2026-08-26",
+     "total": 2587.98,
+     "tax": 174.63,
+     "job": "burlington-856-ocala",
+     "description": "PO BUR OCALA. Freight $170.00.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-10-04",
+       "amount": 2587.98
+      }
+     ]
+    },
+    {
+     "ref": "329017748-00",
+     "date": "2026-09-01",
+     "total": 764.97,
+     "tax": 53.37,
+     "job": "burlington-856-ocala",
+     "description": "PO burligton.",
+     "kind": "Materials",
+     "overhead": null,
+     "payments": [
+      {
+       "date": "2026-10-04",
+       "amount": 764.97
+      }
+     ]
+    },
+    {
+     "ref": "329017877-00",
+     "date": "2026-09-08",
+     "total": 105.62,
+     "tax": 7.37,
+     "job": "general",
+     "description": "PO BENNY.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-10-04",
+       "amount": 105.62
+      }
+     ]
+    },
+    {
+     "ref": "329017926-00",
+     "date": "2026-09-10",
+     "total": 159.96,
+     "tax": 11.16,
+     "job": "general",
+     "description": "PO BENNY.",
+     "kind": "Materials",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-10-04",
+       "amount": 159.96
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

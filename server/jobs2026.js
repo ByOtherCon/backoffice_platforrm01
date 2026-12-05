@@ -17,7 +17,7 @@ const gcNorm = (s) => norm(s).replace(/\b(inc|llc|corp|corporation|co|company|th
 const ALIASES = { painting: ['paint'], demolition: ['demo'], 'framing and drywall': ['framing', 'drywall', 'framing drywall', 'metal framing and drywall'], supervision: ['supervisor', 'project supervision'], cleaning: ['final clean', 'final cleaning', 'clean'], 'concrete cutting': ['concrete', 'concrete cut'], 'general contract': ['general', 'general contracting'] };
 
 // Jobs already added, as long as the project is still on the platform (one deleted can be added again).
-async function addedMap() {
+export async function addedMap() {
   const [row] = await q('SELECT value FROM app_settings WHERE key=$1', [KEY]), map = row?.value ?? {};
   const ids = Object.values(map); if (!ids.length) return {};
   const live = new Set((await q('SELECT id FROM projects WHERE id = ANY($1::uuid[])', [ids])).map((r) => r.id));

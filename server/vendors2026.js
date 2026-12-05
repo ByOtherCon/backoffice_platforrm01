@@ -1,0 +1,97 @@
+// Past vendor bills for 2026 (Admin, Company, Past Vendor Bills), so Compliance shows what is owed to each vendor today. Each vendor in
+// data/vendors2026.json is found in the Admin vendors list (or added there), and its bills go in as vendor invoices with what was paid:
+// Sunbelt from its 12/01/26 statement, Home Depot from the account charges in the purchase history matched to the 11/05/26 statement,
+// L&W and FBM from their account exports (both paid in full). Each bill goes to its job when that job is on the platform, otherwise
+// to General. Bills already on the platform are never added twice. Adding again only brings in what is still missing.
+import { readFileSync } from 'node:fs';
+import { q, tx, lockProjects } from './db.js';
+import { HttpError } from './http.js';
+import { assertValid } from './projectApi.js';
+import { DATA as JOBS, addedMap } from './jobs2026.js';
+
+export const DATA = JSON.parse(readFileSync(new URL('./data/vendors2026.json', import.meta.url), 'utf8'));
+const r2 = (n) => Math.round(n * 100) / 100;
+const norm = (s) => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+const refKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^0+/, '');
+const day = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d || '').slice(0, 10));
+const days = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
+const open = (i) => r2(i.total - i.payments.reduce((n, p) => n + p.amount, 0));
+const jobInfo = (key) => JOBS.jobs.find((j) => j.key === key) ?? DATA.jobs[key] ?? null;
+
+// The vendor in the Admin list: the same name, or one that contains a word from the data (Sunbelt Rentals, Sunbelt Rentals Inc).
+async function findSupplier(t, v) {
+  const all = await t(`SELECT s.id, s.name, s.archived, s.credit_limit::float8 AS credit_limit, (SELECT count(*)::int FROM supplier_invoices WHERE supplier_id=s.id) AS n FROM suppliers s WHERE NOT s.one_time`);
+  const hits = all.filter((s) => norm(s.name) === norm(v.name) || v.match.some((m) => (' ' + norm(s.name) + ' ').includes(' ' + norm(m) + ' ')));
+  return hits.sort((a, b) => Number(a.archived) - Number(b.archived) || b.n - a.n || a.name.localeCompare(b.name))[0] ?? null;
+}
+
+// Where each job's bills go: the project added from 2026 Jobs, else the one project whose name has every match word, else General.
+async function jobTargets(t) {
+  const added = await addedMap(), projects = await t('SELECT id, name FROM projects ORDER BY name'), out = {};
+  const keys = new Set(DATA.vendors.flatMap((v) => v.invoices.map((i) => i.job)).filter((k) => k !== 'general' && k !== 'personal'));
+  for (const k of keys) {
+    const j = jobInfo(k), hits = j ? projects.filter((p) => j.match.every((m) => norm(p.name).includes(norm(m)))) : [];
+    const p = added[k] ? projects.find((x) => x.id === added[k]) : hits.length === 1 ? hits[0] : null;
+    out[k] = { name: j?.name ?? k, projectId: p?.id ?? null, project: p?.name ?? null };
+  }
+  return out;
+}
+
+// What is already there for this vendor, so nothing is added twice: the same invoice number, or a bill entered another way (a receipt,
+// QuickBooks) for the same amount within a week. Each bill already there stands for one bill here at most.
+function duplicateOf(i, existing, used) {
+  const k = refKey(i.ref);
+  const hit = existing.find((e) => refKey(e.reference) === k)
+    ?? existing.find((e) => !used.has(e) && e.source !== 'Import' && Math.abs(e.total - i.total) < 0.005 && e.invoice_date && days(day(e.invoice_date), i.date) <= 7) ?? null;
+  if (hit) used.add(hit);
+  return hit;
+}
+const existingBills = (t, supplierId) => (supplierId ? t('SELECT id, reference, invoice_date, total::float8 AS total, source FROM supplier_invoices WHERE supplier_id=$1', [supplierId]) : []);
+
+export async function list() {
+  const targets = await jobTargets(q);
+  const vendors = [];
+  for (const v of DATA.vendors) {
+    const s = await findSupplier(q, v), existing = await existingBills(q, s?.id);
+    const bills = v.invoices.filter((i) => !i.skip), used = new Set(), dup = bills.filter((i) => duplicateOf(i, existing, used));
+    const missing = [...new Set(bills.filter((i) => targets[i.job] && !targets[i.job].projectId).map((i) => targets[i.job].name))];
+    const owedNow = s ? r2((await q(`SELECT COALESCE(SUM(si.total - COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE supplier_invoice_id=si.id),0)),0)::float8 AS o FROM supplier_invoices si WHERE si.supplier_id=$1`, [s.id]))[0].o) : 0;
+    vendors.push({ key: v.key, name: v.name, type: v.type, account: v.account, creditLimit: v.creditLimit, source: v.source, owed: v.owed, owedAsOf: v.owedAsOf,
+      count: bills.length, total: r2(bills.reduce((n, i) => n + i.total, 0)), onPlatform: dup.length, toAdd: bills.length - dup.length,
+      skipped: v.invoices.filter((i) => i.skip).map((i) => ({ ref: i.ref, total: i.total, why: i.skip })),
+      supplier: s ? { id: s.id, name: s.name, creditLimit: s.credit_limit } : null, owedNow, jobsMissing: missing,
+      personal: r2(bills.filter((i) => i.job === 'personal').reduce((n, i) => n + i.total, 0)) });
+  }
+  return { note: DATA.note, vendors };
+}
+
+export async function add(key) {
+  const v = DATA.vendors.find((x) => x.key === key); if (!v) throw new HttpError(404, 'That vendor is not in the list.');
+  return tx(async (t) => {
+    await t(`SELECT pg_advisory_xact_lock(hashtext('vendors2026'))`);   // two clicks never add the bills twice
+    let s = await findSupplier(t, v);
+    if (!s) s = (await t(`INSERT INTO suppliers(name,provider_type,credit_limit) VALUES ($1,$2,$3) RETURNING id, name`, [v.name, v.type, v.creditLimit]))[0];
+    else if (v.creditLimit > 0 && !(s.credit_limit > 0)) await t('UPDATE suppliers SET credit_limit=$2 WHERE id=$1', [s.id, v.creditLimit]);   // a limit already set in Admin is kept
+    const targets = await jobTargets(t), existing = await existingBills(t, s.id), used = new Set();
+    const projectIds = [...new Set(v.invoices.map((i) => targets[i.job]?.projectId).filter(Boolean))];
+    await lockProjects(t, projectIds);
+    const out = { vendor: s.name, added: 0, addedTotal: 0, alreadyThere: [], toGeneral: new Set() };
+    for (const i of v.invoices) {
+      if (i.skip) continue;
+      const d = duplicateOf(i, existing, used); if (d) { out.alreadyThere.push(i.ref); continue; }
+      const tg = targets[i.job], projectId = tg?.projectId ?? null;
+      const overhead = projectId ? null : i.overhead ?? (i.kind === 'Tools' ? 'Tools' : 'Other');
+      if (tg && !projectId) out.toGeneral.add(tg.name);
+      const desc = tg && !projectId ? `For ${tg.name}, which is not on the platform. ${i.description}` : i.description;
+      const [inv] = await t(`INSERT INTO supplier_invoices(supplier_id,reference,invoice_date,total,tax,source,description) VALUES ($1,$2,$3,$4,$5,'Import',$6) RETURNING id`, [s.id, i.ref, i.date, i.total, Math.max(0, i.tax), desc.slice(0, 500)]);
+      await t('INSERT INTO supplier_allocations(supplier_invoice_id,project_id,overhead_category,amount,description,item_kind) VALUES ($1,$2,$3,$4,$5,$6)', [inv.id, projectId, overhead, i.total, desc.slice(0, 500), i.kind]);
+      for (const p of i.payments) if (p.amount > 0) await t('INSERT INTO supplier_payments(supplier_invoice_id,paid_date,amount) VALUES ($1,$2,$3)', [inv.id, p.date, p.amount]);
+      existing.push({ reference: i.ref, invoice_date: i.date, total: i.total, source: 'Import' });
+      out.added++; out.addedTotal = r2(out.addedTotal + i.total);
+    }
+    for (const pid of projectIds) await assertValid(t, pid);
+    return { ...out, toGeneral: [...out.toGeneral] };
+  });
+}
+
+export const _test = { open, refKey, duplicateOf };

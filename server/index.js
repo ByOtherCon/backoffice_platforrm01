@@ -99,6 +99,8 @@ route('PUT', '/api/admin/users/:id', async ({ user, body, params }) => { adminOn
 // finished 2026 jobs, added from QuickBooks for revenue tracking (owner only)
 route('GET', '/api/admin/jobs-2026', async ({ user }) => { adminOnly(user); return (await import('./jobs2026.js')).list(); });
 route('POST', '/api/admin/jobs-2026/:key/add', async ({ user, params }) => { adminOnly(user); return (await import('./jobs2026.js')).add(String(params.key)); });
+route('GET', '/api/admin/vendor-bills-2026', async ({ user }) => { adminOnly(user); return (await import('./vendors2026.js')).list(); });
+route('POST', '/api/admin/vendor-bills-2026/:key/add', async ({ user, params }) => { adminOnly(user); return (await import('./vendors2026.js')).add(String(params.key)); });
 route('GET', '/api/admin/login-time', async ({ user }) => { auth.requireRole(user, auth.APPROVERS); return lt.today(); });
 
 // People who can be assigned estimating work: the owner, Sub Admins, and Estimators
@@ -217,6 +219,7 @@ route('POST', '/api/time/recalculate', async ({ user }) => { auth.requireRole(us
 
 // Compliance, approvals, notifications, notices to owner
 route('GET', '/api/compliance/vendors', async ({ user }) => { manage(user); return cp.vendorCompliance(); });
+route('GET', '/api/compliance/vendor-balances', async ({ user }) => { manage(user); return (await import('./vendorBalances.js')).vendorBalances(); });
 route('POST', '/api/admin/subcontractors/:id/documents', async ({ user, params, body }) => { manage(user); return cp.setVendorDoc(uuid(params.id), body); });
 route('POST', '/api/admin/subcontractors/:id/confirm-address', async ({ user, params, body }) => { manage(user); await cp.confirmAddress(uuid(params.id), user.id, body.confirm !== false); return { ok: true }; });
 route('POST', '/api/admin/subcontractors/:id/verify', async ({ user, params, body }) => { auth.requireRole(user, auth.SUPER); await cp.setVerifyOverride(uuid(params.id), user.id, body.override !== false); return { ok: true }; });

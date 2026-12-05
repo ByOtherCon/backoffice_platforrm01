@@ -5,6 +5,7 @@ import { q, tx } from './db.js';
 import { HttpError, bad } from './http.js';
 import * as R from '../src/lib/bidrules.ts';
 import * as folders from './folders.js';
+import { asUser } from './statusTimes.js';
 
 const OPEN = ['New', 'Reviewing', 'Accepted', 'Started', 'Submitted'];
 const RANK = { Submitted: 5, Started: 4, Accepted: 3, Reviewing: 2, New: 1 };
@@ -185,6 +186,7 @@ async function absorbDuplicates(primaryId, otherIds, user = null) {
 const LETTERS = 'BCDEFGHJKLMNPQRSTUVWXYZ';
 export async function splitByGc(user, id) {
   const made = await tx(async (t) => {
+    await asUser(t, user);   // the status log names the person who started the job (each GC's proposal starts as Started)
     const [main] = await t('SELECT * FROM opportunities WHERE id=$1 FOR UPDATE', [id]);
     if (!main || main.merged_into || main.project_id || main.status !== 'Started' || !main.proposal_id) return [];
     const invs = Array.isArray(main.invitations) ? main.invitations : [], gcs = gcList(main); if (gcs.length < 2) return [];
@@ -206,6 +208,10 @@ export async function splitByGc(user, id) {
       const keys = Object.keys(row); let nid;
       if (old) { await t(`UPDATE opportunities SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(',')} WHERE id=$1`, [old.id, ...keys.map((k) => row[k])]); nid = old.id; }
       else nid = (await t(`INSERT INTO opportunities(${keys.join(',')}) VALUES (${keys.map((_, i) => '$' + (i + 1)).join(',')}) RETURNING id`, keys.map((k) => row[k])))[0].id;
+      // the job's history up to now is the main lead's (New, Accepted, ...), and this GC's proposal has been Started as long as the main lead
+      await t('DELETE FROM opportunity_status_log WHERE opportunity_id=$1 AND left_at IS NOT NULL', [nid]);
+      await t('INSERT INTO opportunity_status_log(opportunity_id,status,entered_at,left_at,changed_by,estimated) SELECT $1,status,entered_at,left_at,changed_by,estimated FROM opportunity_status_log WHERE opportunity_id=$2 AND left_at IS NOT NULL', [nid, id]);
+      await t('UPDATE opportunity_status_log l SET entered_at=m.entered_at, changed_by=m.changed_by, estimated=m.estimated FROM opportunity_status_log m WHERE l.opportunity_id=$1 AND l.left_at IS NULL AND m.opportunity_id=$2 AND m.left_at IS NULL', [nid, id]);
       await t('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) SELECT $1, trade_id FROM opportunity_considered_trades WHERE opportunity_id=$2 ON CONFLICT DO NOTHING', [nid, id]);
       for (const x of tagged) if (R.gcKey(x.meta.gc) === key) await t(`UPDATE opportunity_files SET opportunity_id=$2, meta = meta - 'gc' WHERE id=$1`, [x.id, nid]);   // a proposal made for this GC goes with it
       await note(t, nid, user, `Started as its own proposal for ${gc}, number ${pid}. The job is pitched to ${gcs.join(', ')}; once it was Started each GC got its own proposal so each can be priced and submitted on its own. The lead for ${main.gc_name} is ${main.proposal_id}.`);

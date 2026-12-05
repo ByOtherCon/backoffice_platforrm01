@@ -13,6 +13,7 @@ import { saveFile, adoptFile, sha256, UPLOAD_DIR } from './documents.js';
 import { callClaude, aiConnected } from './ai.js';
 import * as folders from './folders.js';
 import * as bundles from './bundles.js';
+import { asUser } from './statusTimes.js';
 import path from 'node:path';
 
 registerLinkable('opportunity', { sql: 'SELECT name AS label FROM opportunities WHERE id=$1', route: (id) => `#/estimating/${id}` });
@@ -211,6 +212,7 @@ export async function create(user, b) {
   let made;
   try {
     made = await tx(async (t) => {
+      await asUser(t, user);   // the status log names the person who added the lead
       const [r] = await insert(t, { ...v, keep_past_due: !!v.due_date && v.due_date < E.todayEastern(), source: 'Manual', source_key: key, added_by: user.id });
       await saveTrades(t, r.id, ids);
       await rememberGc(t, { ...v, id: r.id });
@@ -303,6 +305,7 @@ export async function transition(user, id, b = {}) {
   const extra = text(b.note, 'Note', { max: 2000, required: false });
   const rl = await rules();
   const done = await tx(async (t) => {
+    await asUser(t, user);   // the status log names the person who moved the lead
     const [o] = await t('SELECT * FROM opportunities WHERE id=$1 FOR UPDATE', [id]); if (!o) throw new HttpError(404, 'Opportunity not found.'); notBundled(o);
     const from = o.status, today = E.todayEastern(); let result = {}, swap = null;
     if (from === to) throw bad(`This is already ${W.statusName(to)}.`);
@@ -504,6 +507,7 @@ export async function addSubmission(user, id, b) {
   if (!Array.isArray(b.prices) || !b.prices.length) throw bad('List the trades and amounts in the proposal.');
   const seen = new Set(), rows = b.prices.map((p) => { if (!p.tradeId || seen.has(p.tradeId)) throw bad('Choose each trade once.'); seen.add(p.tradeId); const amount = money(p.amount, 'Amount'); if (!(amount > 0)) throw bad('Each trade amount must be more than zero.'); return { tradeId: p.tradeId, amount }; });
   return tx(async (t) => {
+    await asUser(t, user);   // the status log names the person who submitted
     const [o] = await t('SELECT * FROM opportunities WHERE id=$1 FOR UPDATE', [id]); if (!o) throw new HttpError(404, 'Opportunity not found.');
     if (!['Accepted', 'Started'].includes(o.status)) throw new HttpError(409, o.status === 'Submitted' ? 'Already submitted. Reopen it for revision to submit a new version.' : `A ${W.statusName(o.status)} opportunity cannot be submitted.`);
     // A submission dated before the lead was accepted is refused, except for the owner, who records bids that went out before they were
@@ -541,6 +545,7 @@ export async function editSubmission(user, id, sid, b) {
 export async function voidSubmission(user, id, sid, reason) {
   const why = text(reason, 'Reason', { max: 300 });
   await tx(async (t) => {
+    await asUser(t, user);   // the status log names the person who removed the submission (the lead goes back to Started)
     const [o] = await t('SELECT * FROM opportunities WHERE id=$1 FOR UPDATE', [id]); if (!o) throw new HttpError(404, 'Opportunity not found.');
     if (o.project_id) throw new HttpError(409, 'This became a project. Manage it from Projects.');
     const [s] = await t('SELECT * FROM submissions WHERE id=$1 AND opportunity_id=$2 AND voided_at IS NULL FOR UPDATE', [sid, id]); if (!s) throw new HttpError(404, 'Submission not found.');

@@ -56,7 +56,7 @@ test('the owner cannot be restricted, and bad choices are refused', async () => 
 });
 test('dashboard cards follow the areas and the cards the owner chose; money cards are not lent to a project manager', async () => {
   const ws = (u) => dash.allowedWidgets(u).sort();
-  assert.ok(ws({ role: 'Exec Assistant' }).includes('receivables')); assert.deepEqual(ws({ role: 'Estimator' }), ['estimating', 'messages', 'todos']); assert.ok(!ws({ role: 'Project Manager' }).includes('receivables'));
+  assert.ok(ws({ role: 'Exec Assistant' }).includes('receivables')); assert.deepEqual(ws({ role: 'Estimator' }), ['estimating', 'messages', 'statusTimes', 'todos']); assert.ok(!ws({ role: 'Project Manager' }).includes('receivables'));
   assert.deepEqual(ws({ role: 'Exec Assistant', access: { widgets: ['todos', 'estimating'] } }), ['estimating', 'messages', 'todos']);   // to-dos and messages are always there
   assert.ok(ws({ role: 'Estimator', access: { areas: ['estimating', 'projects'] } }).includes('receivables'));   // a lent area brings its cards
   assert.ok(!ws({ role: 'Exec Assistant', access: { areas: ['estimating'] } }).includes('costing'));            // an area off removes its cards

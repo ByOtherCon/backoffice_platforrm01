@@ -257,7 +257,7 @@ route('POST', '/api/address/verify', async ({ user, body }) => {
   const kind = ['gc', 'project', 'other'].includes(body.kind) ? body.kind : 'project'; const label = { gc: 'GC address', project: 'Project address', other: 'Address' }[kind];
   return verifyAddress(body, { florida: kind === 'project', label });
 });
-route('GET', '/api/opportunities', async ({ req, user }) => { estRead(user); return es.list({ tab: q1(req, 'tab'), search: q1(req, 'q'), showAll: q1(req, 'all') === '1', filter: q1(req, 'filter'), scope: q1(req, 'scope'), userId: user.id }); });
+route('GET', '/api/opportunities', async ({ req, user }) => { estRead(user); return es.list({ tab: q1(req, 'tab'), search: q1(req, 'q'), showAll: q1(req, 'all') === '1', filter: q1(req, 'filter'), scope: q1(req, 'scope'), userId: user.id, period: q1(req, 'period'), from: q1(req, 'from'), to: q1(req, 'to') }); });   // period, from, to: which dates the figures strip counts (see estfigures.js)
 route('POST', '/api/opportunities', async ({ user, body }) => es.create(estWrite(user), body));
 route('POST', '/api/opportunities/import', async ({ user, body }) => es.importLeads(estWrite(user), body));
 route('GET', '/api/opportunities/missing-due', async ({ user }) => { estRead(user); const dd = await import('./duedates.js'); return { leads: await dd.missingDueDates() }; });

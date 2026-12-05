@@ -14,6 +14,7 @@ import { callClaude, aiConnected } from './ai.js';
 import * as folders from './folders.js';
 import * as bundles from './bundles.js';
 import { asUser } from './statusTimes.js';
+import * as F from './estfigures.js';
 import path from 'node:path';
 
 registerLinkable('opportunity', { sql: 'SELECT name AS label FROM opportunities WHERE id=$1', route: (id) => `#/estimating/${id}` });
@@ -67,8 +68,7 @@ export async function loadAll(where = '', params = []) {
       countdown: E.countdown(r.due_date, !!last, today), week: E.groupFor(r.due_date, today), expiry: W.workExpiry(r.status, r.due_date, !!last, today, r.keep_past_due, rl), tone: W.rowTone(r.status, r.due_date, !!last, today), followup, calendarDate: last ? last.date : r.due_date };
   });
 }
-const isWorking = (o) => ['Accepted', 'Started'].includes(o.status);
-export async function list({ tab, search, showAll, filter, scope, userId } = {}) {
+export async function list({ tab, search, showAll, filter, scope, userId, period, from, to } = {}) {
   const rl = await rules(); await sweepDeclines(rl);
   const today = E.todayEastern(); let all = await loadAll();
   const term = String(search || '').toLowerCase();
@@ -77,13 +77,9 @@ export async function list({ tab, search, showAll, filter, scope, userId } = {})
   if (term) all = all.filter((o) => term.split(/\s+/).filter(Boolean).every((w) => hay(o).includes(w)));
   // the search box on any tab: every lead that matches, whatever its status, the open ones first
   if (tab === 'search') { const rank = (o) => (['New', 'Reviewing', 'Accepted', 'Started', 'Submitted'].includes(o.status) ? 0 : 1); const rows = term ? [...all].sort((a, b) => rank(a) - rank(b) || String(b.due || '').localeCompare(String(a.due || ''))).slice(0, 200) : []; return { stats: {}, rows, count: rows.length }; }
-  // The working figures are for one person ("mine") or the whole company ("all"); New and Reviewing counts are always company-wide.
+  // The working figures are for one person ("mine") or the whole company ("all"), counted for the chosen period (This Month unless asked); see estfigures.js.
   const mine = scope === 'mine' && userId ? all.filter((o) => o.estimatorId === userId) : all;
-  const month = today.slice(0, 7), fu = mine.filter((o) => o.followup);
-  const stats = { scope: scope === 'mine' && userId ? 'mine' : 'all', accepted: mine.filter((o) => (o.acceptedDate || '').startsWith(month)).length, working: mine.filter(isWorking).length, submitted: mine.filter((o) => o.submissions.some((s) => s.date.startsWith(month))).length, awarded: mine.filter((o) => o.status === 'Awarded' && String(o.awardedDate || '').startsWith(month)).length, awardedAll: mine.filter((o) => o.status === 'Awarded').length,
-    openLeads: all.filter((o) => W.inBids(o.status)).length, reviewing: all.filter((o) => o.status === 'Reviewing').length,
-    awaitingFollowUp: fu.filter((o) => o.followup.status === 'Active' && o.followup.due && o.followup.due <= today).length + fu.filter((o) => o.followup.status === 'Replied / Action Needed').length,
-    interested: fu.filter((o) => ['Awaiting GC Award', 'Selected / Awaiting Contract'].includes(o.followup.status)).length };
+  const stats = F.figures({ all, mine, scope: scope === 'mine' && userId ? 'mine' : 'all', range: F.periodRange(period, from, to, today), lost: await F.lostDates(mine.filter((o) => o.status === 'Not Awarded').map((o) => o.id)), today });
   let rows = all;
   // the search box finds a declined lead however long ago it was declined; the Include Declined box lists the last 30 days
   if (tab === 'bids') rows = all.filter((o) => W.inBids(o.status) || (o.status === 'Declined' && (term || (showAll && R.withinSearchWindow(o.declinedAt ?? o.lastSeenAt)))));

@@ -3,6 +3,7 @@
 import { h, usd, notice, guard, oneAtATime, folderError, modal, formModal, field, todayStr, num } from '/ui.js';
 import { addressBlock as makeAddressBlock, suggestionList, nameLikeness } from '/address.js';
 import * as estchat from '/estchat.js';
+import { figuresStrip, periodQuery } from '/estfigures.js';
 let C;
 export const init = (c) => { C = c; estchat.init(c); };
 const api = (...a) => C.api(...a);
@@ -334,7 +335,7 @@ export async function estimatingView(arg, arg2) {
   // results show while you type; the page is drawn again a moment after you stop, and the cursor stays in the box
   const sbox = h('input', { id: 'est-search', type: 'search', placeholder: 'Find a project, GC, client, contact or proposal #', value: search, autocomplete: 'off',
     oninput: (e) => { clearTimeout(searchTimer); const v = e.target.value; searchTimer = setTimeout(() => { state.estSearch = v; state.estSearchFocus = true; render(); }, 300); } });
-  const scope = state.estScope || (['Super Admin', 'Sub Admin'].includes(state.user.role) ? 'all' : 'mine'), q = `q=${encodeURIComponent(search)}&scope=${scope}`;
+  const scope = state.estScope || (['Super Admin', 'Sub Admin'].includes(state.user.role) ? 'all' : 'mine'), q = `q=${encodeURIComponent(search)}&scope=${scope}&${periodQuery(state)}`;   // the figures strip counts the chosen period (This Month unless changed)
   // a lead opened on its own: nothing else on the page; Close goes back to the list you came from, at the same place on it
   if (detailId) {
     const detail = await opportunityDetail(detailId, err, w, arg2 === 'edit');
@@ -349,10 +350,9 @@ export async function estimatingView(arg, arg2) {
   const data = tab === 'bids' ? await api('GET', `/opportunities?tab=bids&${q}${state.estAll ? '&all=1' : ''}`)
     : tab === 'proposals' ? await api('GET', `/opportunities?tab=proposals&${q}&filter=${encodeURIComponent(state.propFilter || 'Active')}`)
     : tab === 'submittals' ? await api('GET', `/opportunities?tab=submittals&${q}`) : null;
-  const st = data?.stats || (await api('GET', `/opportunities?tab=proposals&scope=${scope}`)).stats;
-  const kpi = (l, v, tone = '') => h('div', { class: 'kpi ' + tone }, h('div', { class: 'l' }, l), h('div', { class: 'v' }, v));
-  const scopeBar = h('div', { class: 'row spread', style: 'margin:.2rem 0' }, h('span', { class: 'muted', style: 'font-size:13px' }, scope === 'mine' ? 'Accepted, working, submitted, awarded and follow-up figures are yours. New and Reviewing are for the whole company.' : 'Showing the whole company.'), h('div', { class: 'seg' }, [['mine', 'Mine'], ['all', 'All']].map(([v, l]) => h('button', { type: 'button', class: v === scope ? 'on' : '', onclick: () => { state.estScope = v; render(); } }, l))));
-  const head = h('div', { class: 'grid kpis', style: 'grid-template-columns:repeat(auto-fit,minmax(140px,1fr))' }, kpi('New opportunities', st.openLeads), kpi('Reviewing', st.reviewing), kpi('Accepted this month', st.accepted), kpi('Working now', st.working), kpi('Submitted this month', st.submitted), kpi('Awarded this month', st.awarded ?? 0, st.awarded ? 'good' : ''), kpi('Awarded in all', st.awardedAll ?? 0), kpi('Follow-ups due', st.awaitingFollowUp, st.awaitingFollowUp ? 'warn' : ''), kpi('Awaiting award', st.interested, st.interested ? 'good' : ''));
+  const st = data?.stats || (await api('GET', `/opportunities?tab=proposals&scope=${scope}&${periodQuery(state)}`)).stats;
+  // the figures strip: small, folds to one line, figures chosen by each person (public/estfigures.js)
+  const head = figuresStrip(st, { scope, userId: state.user.id, state, onScope: (v) => { state.estScope = v; render(); }, onPeriod: () => render() });
   const tabs = h('div', { class: 'tabs', style: 'margin-top:1rem' }, TABS.map(([t, l]) => h('a', { class: t === tab ? 'on' : '', href: '#/estimating/' + t, onclick: () => { state.estSearch = ''; clearTimeout(searchTimer); } }, l)));   // another tab: the search is cleared
   let body;
   if (tab === 'bids') body = bidsPanel(data, err, w, await api('GET', '/bids/status'), w ? (await api('GET', '/opportunities/bundles')).groups : []);
@@ -362,7 +362,7 @@ export async function estimatingView(arg, arg2) {
   else body = await insightsTab(err);
   restoreScroll(); afterDraw();
   return C.shell('estimating', [h('div', { class: 'row spread' }, h('h1', {}, 'Estimating'), h('div', { class: 'row' }, sbox, h('button', { onclick: () => calendarModal().catch((e) => alert(e.message)), title: 'Put the bid due dates on your Outlook or Google calendar' }, 'Calendar'), w && h('button', { onclick: () => acceptSeveralModal().catch((e) => alert(e.message)), title: 'Paste a list of job names, find them (declined ones too), and accept them all for one estimator.' }, 'Accept Several'), w && h('button', { onclick: importForm }, 'Import leads'), w && h('button', { class: 'primary', onclick: () => opportunityForm(null).catch((e) => alert(e.message)) }, '+ Opportunity'))),
-    h('p', { class: 'sub' }, 'Florida bid invitations to proposals to awarded projects. Reviewing and Accepted work moves to the Proposal Tracker; an award builds the project in Job Costing.'), scopeBar, head, tabs, err, body]);
+    h('p', { class: 'sub' }, 'Florida bid invitations to proposals to awarded projects. Reviewing and Accepted work moves to the Proposal Tracker; an award builds the project in Job Costing.'), head, tabs, err, body]);
 }
 async function importForm() {
   const conn = (await api('GET', '/estimating/connection')).buildingConnected; const csv = h('textarea', { rows: 8, placeholder: 'Paste the CSV here, or choose a file below. First row = headings (Project, GC / Company, City, State, Bid Due, …).' }), file = h('input', { type: 'file', accept: '.csv,text/csv' });

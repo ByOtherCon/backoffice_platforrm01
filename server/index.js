@@ -48,6 +48,7 @@ import * as avs from './aiVsSubmitted.js';
 import * as qbi from './qbImport.js';
 import * as acc from './access.js';
 import * as gl from './googleLogin.js';
+import * as lt from './loginTime.js';
 import { bootstrapOwner } from './bootstrap.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -94,6 +95,8 @@ for (const kind of Object.keys(admin.KINDS)) {
 route('GET', '/api/admin/users', async ({ user }) => { adminOnly(user); return admin.listUsers(); });
 route('POST', '/api/admin/users', async ({ user, body }) => { adminOnly(user); return admin.createUser(body); });
 route('PUT', '/api/admin/users/:id', async ({ user, body, params }) => { adminOnly(user); return admin.updateUser(uuid(params.id), body, user.id); });
+// Login time (Admin, Company): who is signed in and active now, and today's active hours per person. Super Admin and Sub Admin.
+route('GET', '/api/admin/login-time', async ({ user }) => { auth.requireRole(user, auth.APPROVERS); return lt.today(); });
 
 // People who can be assigned estimating work: the owner, Sub Admins, and Estimators
 route('GET', '/api/team/estimators', async ({ user }) => { auth.requireRole(user, [...auth.MANAGE, 'Estimator', 'Project Manager']); return q(`SELECT id, name, email, title FROM app_users WHERE active AND role IN ('Super Admin','Sub Admin','Estimator') ORDER BY name`); });

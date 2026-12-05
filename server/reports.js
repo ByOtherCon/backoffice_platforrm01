@@ -11,6 +11,7 @@ import * as aiu from './aiUsage.js';
 import * as st from './statusTimes.js';
 import { statusName } from '../src/lib/workflow.ts';
 import * as avs from './aiVsSubmitted.js';
+import * as lt from './loginTime.js';
 import { aging as agingLabel } from '../src/lib/costing.ts';
 
 const r2 = (n) => (n == null ? null : Math.round(n * 100) / 100);
@@ -86,6 +87,8 @@ source('status_times', 'Time in each status (accepted leads)', 'Estimating', EST
 // AI price vs submitted price: the latest bid version of each lead the AI wrote a proposal for, one row per trade
 source('ai_vs_submitted', 'AI price vs submitted price by lead and trade', 'Estimating', EST, [col('proposalId', 'Proposal #'), col('name', 'Project'), col('gc', 'GC'), col('type', 'Type'), col('estimator', 'Estimator'), col('submittedDate', 'Submitted', 'date'), col('version', 'Bid version', 'number'), col('preview', 'AI preview #', 'number'), col('trade', 'Trade'), col('change', 'Change'), col('aiPrice', 'AI price', 'money'), col('submittedPrice', 'Submitted price', 'money'), col('difference', 'Difference', 'money'), col('differencePct', 'Difference %', 'number'), col('linesAdded', 'Scope lines added', 'number'), col('linesRemoved', 'Scope lines removed', 'number'), col('addedLines', 'Lines added'), col('removedLines', 'Lines removed')],
   () => avs.reportRows());
+// ---- login time (Super Admin and Sub Admin): one row per person and day, times in America/New_York
+source('login_time', 'Login time by user and day', 'People & time', APPROVERS, [col('date', 'Date', 'date'), col('week', 'Week of (Monday)', 'date'), col('month', 'Month'), col('user', 'User'), col('email', 'Email'), col('role', 'Access level'), col('firstSignIn', 'First sign-in'), col('firstActivity', 'First activity'), col('lastActivity', 'Last activity'), col('activeHours', 'Active hours', 'number'), col('signIns', 'Sign-ins', 'number'), col('thisWeek', 'This week', 'bool'), col('thisMonth', 'This month', 'bool')], () => lt.dayRows());
 
 // Average days per status, for the quick reports by estimator and by project type (Rows is how many accepted leads; an average counts only the leads that reached that status).
 const STATUS_AVGS = [{ col: 'daysAccepted', fn: 'avg' }, { col: 'daysStarted', fn: 'avg' }, { col: 'daysWorking', fn: 'avg' }, { col: 'daysToSubmit', fn: 'avg' }, { col: 'daysSubmitted', fn: 'avg' }];
@@ -111,6 +114,8 @@ export const PRESETS = [
   { name: 'Accepted leads, longest in their status first', source: 'status_times', columns: ['proposalId', 'name', 'gc', 'estimator', 'type', 'status', 'daysInStatus', 'daysWorking', 'daysToSubmit'], sort: { col: 'daysInStatus', dir: 'desc' } },
   { name: 'AI vs submitted price by trade', source: 'ai_vs_submitted', groupBy: 'trade', measures: ['aiPrice', 'submittedPrice', 'difference', { col: 'differencePct', fn: 'avg' }], sort: { col: 'difference', dir: 'desc' } },
   { name: 'AI vs submitted price by estimator', source: 'ai_vs_submitted', groupBy: 'estimator', measures: ['aiPrice', 'submittedPrice', 'difference', { col: 'differencePct', fn: 'avg' }], sort: { col: 'difference', dir: 'desc' } },
+  { name: 'Active hours by user this week', source: 'login_time', groupBy: 'user', measures: ['activeHours', 'signIns'], filters: [{ col: 'thisWeek', op: 'eq', value: 'true' }], sort: { col: 'activeHours', dir: 'desc' } },
+  { name: 'Active hours by user this month', source: 'login_time', groupBy: 'user', measures: ['activeHours', 'signIns'], filters: [{ col: 'thisMonth', op: 'eq', value: 'true' }], sort: { col: 'activeHours', dir: 'desc' } },
 ];
 
 // ---- engine

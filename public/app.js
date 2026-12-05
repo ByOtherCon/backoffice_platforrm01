@@ -1372,6 +1372,20 @@ async function aiReportCard() {
 }
 
 
+// Login time (Admin, Company; Super Admin and Sub Admin): who is signed in and active in the last 15 minutes, and today's active hours per person.
+async function loginTimeCard() {
+  const r = await api('GET', '/admin/login-time'); const th = (t, n) => h('th', { class: n ? 'n' : '' }, t);
+  const openReport = () => { state.report = { source: 'login_time', columns: null, filters: [], groupBy: '', measures: [], sort: { col: '', dir: 'desc' }, dateRange: { col: '', from: '', to: '' } }; state.reportResult = null; location.hash = '#/reports'; };
+  const table = (head, rows, empty) => (rows.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, head.map(([t, n]) => th(t, n)))), h('tbody', {}, rows))) : h('p', { class: 'muted' }, empty));
+  return h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Login Time'), h('button', { class: 'small', onclick: openReport }, 'Open Login Time Report')),
+    h('h3', { style: 'margin:.6rem 0 .3rem' }, `Signed In Now (${r.now.length})`),
+    table([['User'], ['Access level'], ['Last active'], ['Signed in'], ['How']], r.now.map((u) => h('tr', {}, h('td', {}, u.user), h('td', {}, u.role), h('td', {}, u.lastActive), h('td', {}, u.signedIn || ''), h('td', {}, u.method || ''))), 'Nobody has been active in the last 15 minutes.'),
+    h('h3', { style: 'margin:1rem 0 .3rem' }, `Today (${r.date})`),
+    table([['User'], ['Active hours', 1], ['First activity'], ['Last activity'], ['Sign-ins', 1]], r.today.map((u) => h('tr', {}, h('td', {}, u.user), h('td', { class: 'n' }, u.activeHours.toFixed(1)), h('td', {}, u.firstActivity), h('td', {}, u.lastActivity), h('td', { class: 'n' }, String(u.signIns)))), 'No activity yet today.'),
+    h('p', { class: 'muted', style: 'font-size:12px;margin-top:.5rem' }, 'Active time adds up the gaps between a person\'s clicks and page loads that are 15 minutes or less; a longer gap is counted as away. Times are Eastern. The time clock is not included.'));
+}
+
+
 // ------------------------------------------------------------------ messages and to-dos
 const LINK_KINDS = [['project', 'Project'], ['document', 'Document'], ['vendor', 'Subcontractor'], ['supplier', 'Vendor'], ['receipt', 'Receipt'], ['opportunity', 'Opportunity']];
 // A small "attach a record" control: choose a kind, search, click a result. Used by messages and to-dos alike.
@@ -1632,14 +1646,14 @@ function collapsible(card, open) {
 // Admin is split into four tabs so each one is short, and only the open tab is loaded. The URL is #/admin/<tab>.
 const ADMIN_GROUPS = [
   ['lists', 'Lists', 'Create vendors, subcontractors, employees, trades and GCs here. Projects pick from these lists. Archive instead of delete once a record has history.'],
-  ['company', 'Company', 'People and access, time clock rules, and company overhead.'],
+  ['company', 'Company', 'People and access, time clock rules, company overhead, and login time.'],
   ['connections', 'Connections', 'Gmail bid invitations, SharePoint folders, QuickBooks, DocuSign and text messages.'],
   ['ai', 'AI', 'The AI reading limits, and who has used how much.'],
 ];
 async function adminCards(group) {
   const top = ['Super Admin', 'Sub Admin'].includes(state.user.role), parts = [];
   if (group === 'lists') for (const s of SECTIONS) parts.push(await adminSection(s));
-  else if (group === 'company') { if (isSuper()) parts.push(await usersSection()); parts.push(await clockSettingsCard()); if (top) { parts.push(await estimating.rulesCard()); parts.push(await overheadCard()); } }
+  else if (group === 'company') { if (isSuper()) parts.push(await usersSection()); parts.push(await clockSettingsCard()); if (top) { parts.push(await estimating.rulesCard()); parts.push(await overheadCard()); } if (top) parts.push(await loginTimeCard()); }
   else if (group === 'connections') { if (isSuper()) parts.push(await googleSigninCard()); if (top) parts.push(await bidFeedCard()); if (isSuper()) { parts.push(await sharepointCard()); parts.push(await quickbooksCard()); parts.push(await docusignCard()); parts.push(await smsCard()); } }
   else if (group === 'ai') { parts.push(await aiCard()); if (isSuper()) parts.push(await aiReportCard()); }
   return parts;

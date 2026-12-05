@@ -40,6 +40,6 @@ export async function finish(req, code, state) {
   if (!email.endsWith('@' + domain()) || String(info.hd || '').toLowerCase() !== domain()) return fail(`Use your @${domain()} Google account.`);
   const [u] = await q('SELECT id FROM app_users WHERE lower(email)=$1 AND active', [email]);
   if (!u) return fail(`${email} does not have a by Other Desk Platform login yet. Ask the owner to add you.`);
-  return { token: await createSession(u.id), email };
+  return { token: await createSession(u.id, 'Google'), email };
 }
 export const clearNonce = (secure) => cookie('', secure, 0);

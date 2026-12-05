@@ -58,7 +58,7 @@ async function doSync() {
   const st = await getState(), cfg = await getSettings(), started = new Date().toISOString(), since = st.since ? new Date(Date.parse(st.since) - 5 * 60000).toISOString() : null;   // a small overlap so nothing slips between runs
   const [invoices, payments] = await Promise.all([pages('Invoice', since, cfg.startDate), pages('Payment', since, cfg.startDate)]);
   const projects = await projectsForMatching(); let added = 0, changed = 0, paymentsNew = 0, autoPaid = 0;
-  const maps = new Map((await q('SELECT qb_customer_id, project_id FROM qb_customer_map')).map((m) => [m.qb_customer_id, m.project_id]));
+  const maps = new Map((await q('SELECT m.qb_customer_id, m.project_id FROM qb_customer_map m JOIN projects p ON p.id=m.project_id')).map((m) => [m.qb_customer_id, m.project_id]));
   for (const inv of invoices) {
     const lines = readLines(inv.Line), total = Math.round(Number(inv.TotalAmt) * 100) / 100; if (!Number.isFinite(total)) continue;
     const memo = [inv.PrivateNote, inv.CustomerMemo?.value].filter(Boolean).join(' ').slice(0, 500) || null;

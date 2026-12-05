@@ -49,9 +49,9 @@ function readLines(b) {
   if (b.total !== undefined && b.total !== null && b.total !== '' && Math.abs(money(b.total, 'Total') - total) > 0.01) throw bad(`The lines plus tax come to ${total.toFixed(2)}, not ${Number(b.total).toFixed(2)}.`);
   return { alloc, total, tax };
 }
-async function checkTargets(t, alloc) {
+async function checkTargets(t, alloc, keep = []) {   // keep: projects the receipt already had (one may since have been deleted; its share stays as it is)
   for (const a of alloc) if (a.projectId) {
-    if (!(await t('SELECT 1 FROM projects WHERE id=$1', [a.projectId])).length) throw bad('A project was not found.');
+    if (!(await t(`SELECT 1 FROM ${keep.includes(a.projectId) ? 'projects_all' : 'projects'} WHERE id=$1`, [a.projectId])).length) throw bad('A project was not found.');
     if (a.projectTradeId && !(await t('SELECT 1 FROM project_trades WHERE id=$1 AND project_id=$2', [a.projectTradeId, a.projectId])).length) throw bad('A trade is not on that project.');
   }
 }
@@ -75,8 +75,8 @@ export async function createReceipt(user, b, outer = null) {
 export const listReceipts = () => q(`SELECT si.id, si.reference, si.invoice_date, si.total, si.tax, si.source, s.name AS supplier, si.document_id,
     COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE supplier_invoice_id=si.id),0) AS paid,
     (SELECT count(*)::int FROM shipments WHERE supplier_invoice_id=si.id) AS shipments, (SELECT count(*)::int FROM shipments WHERE supplier_invoice_id=si.id AND delivered_at IS NOT NULL) AS shipments_delivered,
-    (SELECT json_agg(json_build_object('description', sa.description, 'amount', sa.amount, 'kind', sa.item_kind, 'project', p.name, 'trade', t.name, 'overhead', sa.overhead_category) ORDER BY sa.seq)
-       FROM supplier_allocations sa LEFT JOIN projects p ON p.id=sa.project_id LEFT JOIN project_trades pt ON pt.id=sa.project_trade_id LEFT JOIN trades t ON t.id=pt.trade_id WHERE sa.supplier_invoice_id=si.id) AS lines
+    (SELECT json_agg(json_build_object('description', sa.description, 'amount', sa.amount, 'kind', sa.item_kind, 'project', CASE WHEN p.deleted_at IS NOT NULL THEN p.name || ' (deleted project)' ELSE p.name END, 'trade', t.name, 'overhead', sa.overhead_category) ORDER BY sa.seq)
+       FROM supplier_allocations sa LEFT JOIN projects_all p ON p.id=sa.project_id LEFT JOIN project_trades pt ON pt.id=sa.project_trade_id LEFT JOIN trades t ON t.id=pt.trade_id WHERE sa.supplier_invoice_id=si.id) AS lines
   FROM supplier_invoices si JOIN suppliers s ON s.id=si.supplier_id ORDER BY si.invoice_date DESC NULLS LAST, si.reference LIMIT 200`);
 
 // ------------------------------------------------------------------ editing a vendor invoice or receipt in place
@@ -84,7 +84,7 @@ export const listReceipts = () => q(`SELECT si.id, si.reference, si.invoice_date
 export async function getSupplierInvoice(id) {
   const [i] = await q(`SELECT si.*, s.name AS supplier, COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE supplier_invoice_id=si.id),0) AS paid FROM supplier_invoices si JOIN suppliers s ON s.id=si.supplier_id WHERE si.id=$1`, [id]);
   if (!i) throw new HttpError(404, 'Vendor invoice not found.');
-  const lines = await q(`SELECT sa.description, sa.amount, sa.item_kind, sa.project_id, p.name AS project, sa.project_trade_id, t.name AS trade, sa.overhead_category FROM supplier_allocations sa LEFT JOIN projects p ON p.id=sa.project_id LEFT JOIN project_trades pt ON pt.id=sa.project_trade_id LEFT JOIN trades t ON t.id=pt.trade_id WHERE sa.supplier_invoice_id=$1 ORDER BY sa.seq`, [id]);
+  const lines = await q(`SELECT sa.description, sa.amount, sa.item_kind, sa.project_id, CASE WHEN p.deleted_at IS NOT NULL THEN p.name || ' (deleted project)' ELSE p.name END AS project, sa.project_trade_id, t.name AS trade, sa.overhead_category FROM supplier_allocations sa LEFT JOIN projects_all p ON p.id=sa.project_id LEFT JOIN project_trades pt ON pt.id=sa.project_trade_id LEFT JOIN trades t ON t.id=pt.trade_id WHERE sa.supplier_invoice_id=$1 ORDER BY sa.seq`, [id]);
   return { id: i.id, supplierId: i.supplier_id, supplier: i.supplier, reference: String(i.reference).startsWith('NO-NUMBER') ? '' : i.reference, date: i.invoice_date instanceof Date ? i.invoice_date.toISOString().slice(0, 10) : i.invoice_date, total: Number(i.total), tax: Number(i.tax || 0), description: i.description || '', paid: Number(i.paid), source: i.source,
     payments: (await q('SELECT id, paid_date, amount FROM supplier_payments WHERE supplier_invoice_id=$1 ORDER BY paid_date', [id])).map((p) => ({ id: p.id, date: p.paid_date instanceof Date ? p.paid_date.toISOString().slice(0, 10) : p.paid_date, amount: Number(p.amount) })),
     lines: lines.map((l) => ({ description: l.description || '', amount: Number(l.amount), kind: l.item_kind || 'Materials', projectId: l.project_id, project: l.project, projectTradeId: l.project_trade_id, trade: l.trade, overhead: l.overhead_category })) };
@@ -97,7 +97,7 @@ export async function updateSupplierInvoice(id, b) {
     const [cur] = await t('SELECT * FROM supplier_invoices WHERE id=$1 FOR UPDATE', [id]); if (!cur) throw new HttpError(404, 'Vendor invoice not found.');
     const before = (await t('SELECT DISTINCT project_id FROM supplier_allocations WHERE supplier_invoice_id=$1 AND project_id IS NOT NULL', [id])).map((r) => r.project_id);
     const all = [...new Set([...before, ...alloc.map((a) => a.projectId).filter(Boolean)])];
-    await lockProjects(t, all); await checkTargets(t, alloc);
+    await lockProjects(t, all); await checkTargets(t, alloc, before);
     const [{ paid }] = await t('SELECT COALESCE(SUM(amount),0) AS paid FROM supplier_payments WHERE supplier_invoice_id=$1', [id]);
     if (!Array.isArray(b.payments) && toCents(total) < toCents(Number(paid))) throw bad(`$${Number(paid).toFixed(2)} has already been paid on this invoice, more than the new total of $${total.toFixed(2)}. Change the payment first.`);
     const supplierId = b.supplierId || b.supplierName ? await resolveSupplier(t, { supplierId: b.supplierId, supplierName: b.supplierName, saveVendor: b.saveVendor }) : cur.supplier_id;

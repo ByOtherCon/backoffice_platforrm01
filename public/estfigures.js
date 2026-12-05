@@ -15,7 +15,7 @@ export const FIGURES = [
   { key: 'openLeads', label: 'New', kind: 'now', on: true, title: 'New leads waiting on the Bid Opportunities tab now (whole company)' },
   { key: 'reviewing', label: 'Reviewing', kind: 'now', on: true, title: 'Leads in Reviewing now (whole company)' },
   { key: 'working', label: 'Working Now', kind: 'now', on: true, title: 'Leads in Accepted or Started now' },
-  { key: 'awaitingFollowUp', label: 'Follow-ups Due', kind: 'now', on: true, tone: 'warn', title: 'Follow-ups due today or earlier, and GC replies waiting on us' },
+  { key: 'awaitingFollowUp', label: 'Follow-Ups Due', kind: 'now', on: true, tone: 'warn', title: 'Follow-ups due today or earlier, and GC replies waiting on us' },
   { key: 'interested', label: 'Awaiting Award', kind: 'now', on: true, tone: 'good', title: 'Submitted leads the GC says are awaiting award or a contract' },
 ];
 export const PERIOD_CHOICES = [['month', 'This Month'], ['lastMonth', 'Last Month'], ['quarter', 'This Quarter'], ['year', 'This Year'], ['all', 'All Time'], ['custom', 'Custom Dates']];

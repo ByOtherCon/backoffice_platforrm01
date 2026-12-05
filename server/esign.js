@@ -132,7 +132,7 @@ export async function cancel(user, id, b) {
 // Every envelope still out, checked at most once every 10 minutes.
 export async function pollOpen() {
   if (!(await connected())) return 0;
-  const rows = await q(`SELECT id FROM esign_envelopes WHERE status = ANY($1::text[]) AND (last_checked_at IS NULL OR last_checked_at < now() - interval '10 minutes') ORDER BY sent_at LIMIT 40`, [OPEN]);
+  const rows = await q(`SELECT id FROM esign_envelopes WHERE (status = ANY($1::text[]) OR (status = 'completed' AND signed_document_id IS NULL)) AND (project_id IS NULL OR project_id IN (SELECT id FROM projects)) AND (last_checked_at IS NULL OR last_checked_at < now() - interval '10 minutes') ORDER BY sent_at LIMIT 40`, [OPEN]);   // also a finished one whose signed copy is not saved yet; nothing on a deleted project
   for (const r of rows) await refresh(r.id).catch(() => null);
   return rows.length;
 }

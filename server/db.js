@@ -18,5 +18,5 @@ export async function tx(fn) {
 // Ids are locked in a fixed order so two projects locked together can never wait on each other.
 export async function lockProjects(t, ids) {
   const u = [...new Set((ids || []).filter(Boolean))].sort(); if (!u.length) return;
-  await t('SELECT id FROM projects WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', [u]);
+  await t('SELECT id FROM projects_all WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', [u]);   // projects_all: a deleted project's rows are locked too (its old receipts and time can still be fixed)
 }

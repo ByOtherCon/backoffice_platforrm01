@@ -25,8 +25,9 @@ export function proposalForm(p, nextNumber, onSaved, existing = null) {
     const scope = h('textarea', { rows: 5, placeholder: 'One scope line per bullet. Start a line with two spaces for a sub-bullet.' }); scope.value = t.scope ?? '';
     const excl = h('textarea', { rows: 2, placeholder: 'Optional. One per line.' }); excl.value = t.exclusions ?? '';
     const price = h('input', { type: 'number', step: '0.01', min: '0', value: t.price ?? '', style: 'max-width:10rem' });
-    const row = h('div', { class: 'card', style: 'background:var(--surface-2,transparent);margin:.5rem 0;padding:.7rem' },
-      h('div', { class: 'form' }, field('Trade', sel), field('Price', price), h('div', { style: 'text-align:right' }, h('button', { type: 'button', class: 'small danger', onclick: () => { row.remove(); changed(); } }, 'Remove'))),
+    const row = h('div', { class: 'card', style: 'background:var(--surface-2,transparent);margin:.5rem 0;padding:.7rem;position:relative' },
+      h('button', { type: 'button', class: 'small danger', style: 'position:absolute;top:.5rem;right:.5rem;z-index:1', onclick: () => { row.remove(); changed(); } }, 'Remove'),
+      h('div', { class: 'form', style: 'padding-right:5.5rem' }, field('Trade', sel), field('Price', price)),
       h('div', { class: 'form', style: 'margin-top:.5rem' }, field('Scope', scope, 'wide'), field('Exclusions / Notes', excl, 'wide')));
     row._get = () => ({ tradeId: sel.value, scope: scope.value, exclusions: excl.value, price: price.value });
     rows.append(row); changed();
@@ -87,13 +88,13 @@ export function proposalsCard(p, canEdit, reload) {
   (async () => {
     let data; try { data = await api('GET', `/projects/${pid}/proposals`); } catch (e) { box.replaceChildren(h('h2', {}, 'Proposals And Change Order Proposals'), h('div', { class: 'err' }, e.message)); return; }
     const status = (x, s) => guard(err, async () => { if (s === 'Rejected' && !confirm(`Mark ${x.number} as rejected? It stays listed.`)) return; await api('POST', `/projects/${pid}/proposals/${x.id}/status`, { status: s }); reload(); });
-    const actions = (x) => (!canEdit ? '' : x.status === 'Approved' ? h('span', { class: 'muted' }, `${x.changeOrders} change order${x.changeOrders === 1 ? '' : 's'} added`) : [
-      h('button', { class: 'small', onclick: () => proposalForm(p, data.nextNumber, reload, x) }, 'Edit'), ' ',
-      x.status === 'Draft' ? [h('button', { class: 'small', onclick: status(x, 'Sent') }, 'Mark Sent'), ' '] : '',
-      h('button', { class: 'small', onclick: () => approveForm(p, x, reload) }, 'Mark Approved'), ' ',
-      x.status !== 'Rejected' ? h('button', { class: 'small', onclick: status(x, 'Rejected') }, 'Mark Rejected') : '']);
-    const files = (x) => h('td', { style: 'white-space:normal' }, x.latest ? [fileLink(x.latest.pdf, 'PDF'), ' · ', fileLink(x.latest.docx, 'Word')] : '—',
-      x.revisions.length > 1 ? h('details', {}, h('summary', {}, `Earlier Revisions (${x.revisions.length - 1})`), x.revisions.slice(1).map((r) => h('div', { style: 'font-size:13px' }, `${r.rev ? 'Rev ' + r.rev : 'Original'} · ${usd(r.total)} · ${when(r.at)} `, fileLink(r.pdf, 'PDF'), ' · ', fileLink(r.docx, 'Word')))) : '');
+    const actions = (x) => (!canEdit ? '' : x.status === 'Approved' ? h('span', { class: 'muted' }, `${x.changeOrders} change order${x.changeOrders === 1 ? '' : 's'} added`) : h('div', { class: 'row', style: 'gap:.35rem;flex-wrap:nowrap' },
+      h('button', { class: 'small', onclick: () => proposalForm(p, data.nextNumber, reload, x) }, 'Edit'),
+      x.status === 'Draft' ? h('button', { class: 'small', onclick: status(x, 'Sent') }, 'Mark Sent') : '',
+      h('button', { class: 'small', onclick: () => approveForm(p, x, reload) }, 'Mark Approved'),
+      x.status !== 'Rejected' ? h('button', { class: 'small', onclick: status(x, 'Rejected') }, 'Mark Rejected') : ''));
+    const files = (x) => h('td', { style: 'white-space:normal' }, x.latest ? h('span', { style: 'white-space:nowrap' }, fileLink(x.latest.pdf, 'PDF'), ' · ', fileLink(x.latest.docx, 'Word')) : '—',
+      x.revisions.length > 1 ? h('details', {}, h('summary', { style: 'white-space:nowrap' }, `Earlier Revisions (${x.revisions.length - 1})`), x.revisions.slice(1).map((r) => h('div', { style: 'font-size:13px' }, `${r.rev ? 'Rev ' + r.rev : 'Original'} · ${usd(r.total)} · ${when(r.at)} `, fileLink(r.pdf, 'PDF'), ' · ', fileLink(r.docx, 'Word')))) : '');
     box.replaceChildren(
       h('div', { class: 'row spread' }, h('h2', {}, 'Proposals And Change Order Proposals'), canEdit ? h('button', { class: 'primary', onclick: () => proposalForm(p, data.nextNumber, reload) }, 'New Proposal / Change Order') : ''), err,
       data.proposals.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Number', 'Title', 'Trades', 'Status', 'Revision', 'Date'].map((t) => h('th', {}, t)), h('th', { class: 'n' }, 'Total'), h('th', {}, 'Files'), h('th'))),

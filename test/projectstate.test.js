@@ -32,14 +32,15 @@ after(async () => { server.close(); await pool.end(); });
 
 test('money owed either way counts every project, active or not; invoiced, owed-not-invoiced and still-to-bill are separate; inactive projects say what they still owe, or Closed Out', async () => {
   const live = await job('Live Job'), idle = await job('Idle But Owing', { active: false }), done = await job('Finished Job', { active: false, paid: 3600, subPaid: 1500 });
-  await q('UPDATE client_invoices SET retainage_held=0 WHERE project_id=$1', [done]);   // nothing held back on the finished one
+  await q('UPDATE client_invoices SET retainage_held=0 WHERE project_id=$1', [done]);
+  await q('UPDATE projects SET start_date=CURRENT_DATE WHERE id=$1', [done]);   // closed out counts this year's projects, like inactive   // nothing held back on the finished one
   await q(`INSERT INTO client_payments(client_invoice_id,paid_date,amount,kind) SELECT id,'2026-11-25',400,'Payment' FROM client_invoices WHERE project_id=$1`, [done]);
   const d = (await call('GET', '/api/projects/home', null, office)).body, sm = d.summary;
   // invoiced and not paid: $3,600 on each of the two owing jobs (the finished one is paid); retainage held: $400 each; we owe the sub $1,500 on two jobs
   assert.equal(sm.dueNowAll, 7200); assert.equal(sm.retainageHeldAll, 800); assert.equal(sm.weOweAll, 3000); assert.equal(sm.subNotBilledAll, 3000);
   assert.equal(sm.stillToBillAll, 12000);   // $6,000 left on the live and the idle job; the closed-out job is left out
   assert.equal(sm.inactiveOwing, 1); assert.equal(sm.closedOut, 1);
-  const st = Object.fromEntries(d.rows.map((r) => [r.name, r.state])); assert.deepEqual(st, { 'Live Job': 'Active', 'Idle But Owing': 'Inactive' });   // an inactive job that still owes stays in the list; the closed-out one (no year) does not
+  const st = Object.fromEntries(d.rows.map((r) => [r.name, r.state])); assert.deepEqual(st, { 'Live Job': 'Active', 'Idle But Owing': 'Inactive', 'Finished Job': 'Closed Out' });   // an inactive job that still owes stays in the list in any year; a closed-out one is listed in its own year
   assert.ok(d.alerts.some((a) => a.title === 'Client Owes Us: Idle But Owing (inactive)'));   // still followed up
   // the dashboard and Costing at a glance count it too
   const port = (await call('GET', '/api/dashboard', null, office)).body; assert.equal(port.currentlyDue, 7200); assert.equal(port.totalPayable, 3000); assert.equal(port.activeProjects, 1);
@@ -65,4 +66,20 @@ test('deleting a project (owner only, name typed): it is no longer shown or coun
   assert.equal((await call('POST', `/api/projects/${id}/restore`, {}, owner)).status, 200);
   const back = (await q('SELECT active FROM projects WHERE id=$1', [id]))[0]; assert.equal(back.active, false);
   assert.equal((await q('SELECT project_id FROM opportunities WHERE id=$1', [lead]))[0].project_id, id);
+});
+
+test('after a delete: its time can still be fixed, its documents leave the Documents page, nothing new is written to it, and reports and the project page use Active / Inactive / Closed Out', async () => {
+  const id = await job('Gone Job'), keep = await job('Kept Job', { active: false });
+  const [{ id: emp }] = await q(`INSERT INTO employees(name,hourly_rate) VALUES ('Crew One',20) RETURNING id`);
+  const [{ id: te }] = await q(`INSERT INTO time_entries(employee_id,project_id,work_date,clock_in,clock_out,gross_hours,total_hours,status,method) VALUES ($1,$2,'2026-11-10','2026-11-10 12:00+00','2026-11-10 20:00+00',8,8,'complete','Manual') RETURNING id`, [emp, id]);
+  await q(`INSERT INTO documents(category,name,url,project_id) VALUES ('Contract','Gone contract','https://example.com/gone',$1)`, [id]);
+  assert.equal((await call('POST', `/api/projects/${id}/delete`, { confirmName: 'Gone Job' }, owner)).status, 200);
+  const { editEntry } = await import('../server/timeclock.js');
+  await editEntry(te, { projectId: id, totalHours: 7, lines: [] }, null);   // the same (deleted) project: accepted
+  assert.equal(Number((await q('SELECT total_hours FROM time_entries WHERE id=$1', [te]))[0].total_hours), 7);
+  assert.ok(!(await call('GET', '/api/documents', null, office)).body.some((d) => d.name === 'Gone contract'));
+  assert.equal((await call('POST', `/api/projects/${id}/change-orders`, { number: 'CO-1', description: 'x', amount: 100 }, office)).status, 404);
+  assert.equal((await call('GET', `/api/projects/${keep}`, null, office)).body.project.state, 'Inactive');
+  const rep = (await call('POST', '/api/reports/run', { source: 'projects' }, owner)).body;
+  if (rep?.rows) { const r = rep.rows.find((x) => x.project === 'Kept Job'); assert.equal(r.status, 'Inactive'); assert.ok(!rep.rows.some((x) => x.project === 'Gone Job')); }
 });

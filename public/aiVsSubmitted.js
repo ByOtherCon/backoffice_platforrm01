@@ -13,7 +13,7 @@ function comparison(c) {
   return h('div', { style: 'margin-top:.6rem' },
     h('div', { class: 'muted', style: 'font-size:13px' }, `Bid version ${c.version}, submitted ${fmtDay(c.submittedDate)} · compared with AI Preview ${c.preview} (${fmtDay(c.previewDate)}) · for ${c.gc}`),
     h('p', { style: 'margin:.3rem 0' }, h('strong', {}, 'AI proposed '), usd(c.aiTotal), h('strong', {}, ' / Submitted '), usd(c.submittedTotal), h('strong', {}, ' / Difference '), signedUsd(c.diff) + signedPct(c.pct)),
-    h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Trade', 'AI Proposed', 'Submitted', 'Difference', 'Change'].map((x) => h('th', {}, x)))),
+    h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Trade', 'AI Proposed', 'Submitted', 'Difference', 'Change'].map((x, i) => h('th', { class: [1, 2, 3].includes(i) ? 'n' : '' }, x)))),
       h('tbody', {}, c.trades.map((t) => h('tr', {}, h('td', {}, t.trade), h('td', { class: 'n' }, usd(t.ai)), h('td', { class: 'n' }, usd(t.submitted)), h('td', { class: 'n' }, signedUsd(t.diff) + signedPct(t.pct)), h('td', {}, t.change)))))),
     !c.scopeKnown ? h('p', { class: 'muted', style: 'font-size:13px;margin:.3rem 0 0' }, 'The scope lines of the submitted PDF were not read, so only the prices are compared.')
       : lines.length ? h('details', { style: 'margin-top:.3rem' }, h('summary', { style: 'cursor:pointer' }, `Scope lines that changed (${lines.reduce((n, t) => n + t.added.length + t.removed.length, 0)})`),
@@ -40,7 +40,7 @@ export async function learningModal(api) {
   const bg = modal('What The AI Learned From Submissions', h('div', {},
     h('p', { class: 'muted' }, 'Each time a proposal is submitted, the last proposal the AI wrote for that lead is compared with what was sent. This summary of the last 12 months is added to the AI\'s instructions so its next proposals start closer to what gets submitted. It is worked out from the numbers, not written by the AI.'),
     d.leads ? h('div', {}, h('p', {}, `From ${d.leads} lead${d.leads === 1 ? '' : 's'}.`),
-      h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Trade', 'Leads', 'Price Changed', 'Average Change', 'Removed By Estimator', 'Added By Estimator'].map((x) => h('th', {}, x)))),
+      h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Trade', 'Leads', 'Price Changed', 'Average Change', 'Removed By Estimator', 'Added By Estimator'].map((x, i) => h('th', { class: i ? 'n' : '' }, x)))),
         h('tbody', {}, d.trades.map((t) => h('tr', {}, h('td', {}, t.trade), h('td', { class: 'n' }, String(t.leads)), h('td', { class: 'n' }, `${t.priceChanged} of ${t.kept}`), h('td', { class: 'n' }, pctText(t.avgPct)), h('td', { class: 'n' }, String(t.removed)), h('td', { class: 'n' }, String(t.added))))))),
       h('details', { style: 'margin-top:.6rem' }, h('summary', { style: 'cursor:pointer' }, 'The text added to the AI\'s instructions'), h('pre', { style: 'white-space:pre-wrap;font-size:13px' }, d.text)))
       : h('p', {}, 'Nothing yet. The AI learns once a lead it wrote a proposal for is submitted.'),

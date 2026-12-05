@@ -139,6 +139,7 @@ export async function reviseProposal(user, projectId, id, b) {
 // Sent or Rejected (by hand). Approved goes through approveProposal, which adds the change orders.
 export async function setStatus(projectId, id, status) {
   if (!['Sent', 'Rejected'].includes(status)) throw bad('Choose Sent or Rejected. Use Mark Approved to approve a proposal.');
+  await projectOf(projectId);   // 404 for a project deleted from the platform
   const [cur] = await q('SELECT status, number FROM project_proposals WHERE id=$1 AND project_id=$2', [id, projectId]); if (!cur) throw new HttpError(404, 'Proposal not found.');
   const r = await q(`UPDATE project_proposals SET status=$3, sent_at=CASE WHEN $3='Sent' THEN now() ELSE sent_at END, rejected_at=CASE WHEN $3='Rejected' THEN now() ELSE NULL END, updated_at=now() WHERE id=$1 AND project_id=$2 AND status<>'Approved' RETURNING id`, [id, projectId, status]);
   if (!r.length) throw new HttpError(409, `${cur.number} is approved and stays approved. Change its change orders in the list instead.`);
@@ -152,7 +153,7 @@ export async function approveProposal(user, projectId, id, b) {
   const approvedDate = dateStr(b?.approvedDate || null, 'Approved date', true);
   try {
     return await tx(async (t) => {
-      await lockProjects(t, [projectId]);
+      await lockProjects(t, [projectId]); await projectOf(projectId, t);   // 404 for a project deleted from the platform
       const [cur] = await t('SELECT * FROM project_proposals WHERE id=$1 AND project_id=$2 FOR UPDATE', [id, projectId]); if (!cur) throw new HttpError(404, 'Proposal not found.');
       if (cur.status === 'Approved' || (await t('SELECT 1 FROM change_orders WHERE proposal_id=$1 LIMIT 1', [id])).length) throw new HttpError(409, `${cur.number} is already approved. Its change orders are in the list.`);
       await numberFree(t, projectId, cur.number, id);

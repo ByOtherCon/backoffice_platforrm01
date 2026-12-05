@@ -1,7 +1,7 @@
 import { q, tx, lockProjects } from './db.js';
 import { bad, money, text, dateStr, httpsUrl, HttpError } from './http.js';
 import { loadInputs, summarize } from './projects.js';
-import { validateTrade } from '../src/lib/costing.ts';
+import { validateTrade, projectState } from '../src/lib/costing.ts';
 import { addrLine } from '../src/lib/workflow.ts';
 import { addressColumns, legacyAddressColumns, geocode } from './address.js';
 import { deleteDocument } from './documents.js';
@@ -35,7 +35,7 @@ export async function getProject(id) {
   const approved = cos.filter((c) => c.status === 'Approved').reduce((n, c) => n + Math.round(c.amount * 100), 0) / 100;
   const pending = cos.filter((c) => c.status === 'Pending').reduce((n, c) => n + Math.round(c.amount * 100), 0) / 100;
   return {
-    project: { id: p.id, name: p.name, gc: p.gc, gcId: p.gc_id, client: p.client, ...addrOf(p), retainagePct: p.retainage_pct, active: p.active, proposalId: p.proposal_id, refCode: p.ref_code ?? null, folderUrl: p.folder_url ?? null, spPath: p.sp_path ?? null, contractUrl: p.contract_url ?? null, lat: p.lat === null ? null : Number(p.lat), lng: p.lng === null ? null : Number(p.lng), geofenceRequired: p.geofence_required, geofenceMiles: Number(p.geofence_miles) },
+    project: { id: p.id, name: p.name, gc: p.gc, gcId: p.gc_id, client: p.client, ...addrOf(p), retainagePct: p.retainage_pct, active: p.active, state: projectState({ active: p.active, ...s.project }), proposalId: p.proposal_id, refCode: p.ref_code ?? null, folderUrl: p.folder_url ?? null, spPath: p.sp_path ?? null, contractUrl: p.contract_url ?? null, lat: p.lat === null ? null : Number(p.lat), lng: p.lng === null ? null : Number(p.lng), geofenceRequired: p.geofence_required, geofenceMiles: Number(p.geofence_miles) },
     trades: s.trades, totals: s.project,
     changeOrders: cos.map((c) => ({ id: c.id, number: c.number, description: c.description, projectTradeId: c.project_trade_id, trade: c.trade, status: c.status, approvedDate: c.approved_date, amount: c.amount, documentId: c.doc_name ? c.document_id : null, documentName: c.doc_name ?? null })),
     coTotals: { approved, pending },

@@ -77,10 +77,10 @@ export const field = (label, input, cls2 = '') => h('div', { class: cls2 }, h('l
 // New records (a title starting with Add, New, Enter, Vendor invoice, Review or Import) can be dismissed by clicking outside, after a check when something was typed.
 // Everything else, every form for data that already exists, has to be saved, cancelled or closed on purpose.
 function isNewForm(title) { return /^(add|new|enter|vendor invoice|review receipt|import|change order from a document)\b/i.test(String(title).trim()); }
-export function formModal(title, fields, onSave, saveLabel = 'Save') {
+export function formModal(title, fields, onSave, saveLabel = 'Save', { danger = false } = {}) {
   const err = h('div'); let saving = false;   // a second press of Save while the first is still working does nothing, so nothing is entered twice
   const bg = modal(title, h('form', { onsubmit: guard(err, async (e) => { e.preventDefault(); if (saving) return; saving = true; const b = e.target.querySelector('button[type=submit]'); if (b) b.disabled = true; try { await onSave(); bg.remove(); } finally { saving = false; if (b) b.disabled = false; } }) },
-    h('div', { class: 'form' }, fields), err, h('div', { class: 'row', style: 'margin-top:1rem;justify-content:flex-end;gap:.5rem' }, h('button', { type: 'button', onclick: () => bg.remove() }, 'Cancel'), h('button', { class: 'primary', type: 'submit' }, saveLabel))), { mode: isNewForm(title) ? 'new' : 'edit' });
+    h('div', { class: 'form' }, fields), err, h('div', { class: 'row', style: 'margin-top:1rem;justify-content:flex-end;gap:.5rem' }, h('button', { type: 'button', onclick: () => bg.remove() }, 'Cancel'), h('button', { class: danger ? 'primary danger' : 'primary', type: 'submit' }, saveLabel))), { mode: isNewForm(title) ? 'new' : 'edit' });
   return bg;
 }
 

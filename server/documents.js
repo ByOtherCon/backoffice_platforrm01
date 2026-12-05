@@ -126,6 +126,7 @@ export const listDocuments = ({ projectId, category } = {}) => {
       OR d.id IN (SELECT tr.document_id FROM takeoff_runs tr JOIN opportunities o ON o.id=tr.opportunity_id WHERE o.project_id=${P} AND tr.document_id IS NOT NULL))`);
     w.push(`d.category NOT IN ('W-9','COI','Exemption')`);   // a subcontractor's compliance paperwork is kept with the subcontractor, never on a project
   }
+  else w.push('(d.project_id IS NULL OR d.project_id IN (SELECT id FROM projects))');   // the Documents page leaves out a deleted project's files
   if (category) { v.push(category); w.push(`d.category=$${v.length}`); }
   return q(`SELECT d.id, d.category, d.name, d.url, d.expires_on, d.size, d.mime, d.created_at, d.project_id, (d.storage_key IS NOT NULL) AS has_file, u.name AS uploaded_by FROM documents d LEFT JOIN app_users u ON u.id=d.created_by WHERE ${w.join(' AND ')} ORDER BY d.created_at DESC LIMIT 500`, v);
 };
@@ -151,7 +152,7 @@ export async function deleteDocument(id) {
   const [d] = await q('SELECT storage_key FROM documents WHERE id=$1', [id]); if (!d) throw new HttpError(404, 'Document not found.');
   await tx(async (t) => {
     for (const c of Object.values(VENDOR_DOC)) await t(`UPDATE subcontractors SET ${c}=NULL WHERE ${c}=$1`, [id]);
-    await t('UPDATE projects SET contract_document_id=NULL WHERE contract_document_id=$1', [id]);
+    await t('UPDATE projects_all SET contract_document_id=NULL WHERE contract_document_id=$1', [id]);
     await t('UPDATE employees SET w9_document_id=NULL WHERE w9_document_id=$1', [id]);
     await t('UPDATE supplier_invoices SET document_id=NULL WHERE document_id=$1', [id]);
     await t('DELETE FROM documents WHERE id=$1', [id]);

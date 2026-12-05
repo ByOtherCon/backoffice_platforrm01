@@ -1,5 +1,5 @@
 // by Other Desk Platform front end. All data is inserted with textContent (never innerHTML).
-import { h, usd, pct, cls, notice, guard, oneAtATime, folderError, modal, formModal, field, todayStr, num, themeButton } from '/ui.js';
+import { h, usd, pct, cls, notice, guard, oneAtATime, folderError, modal, formModal, field, todayStr, num, themeButton, when, day } from '/ui.js';
 import * as estimating from '/estimating.js';
 import * as proposals from '/proposals.js';
 import { addressBlock } from '/address.js';
@@ -54,17 +54,17 @@ function shell(active, content) {
 // Deleting a project from the platform: it is no longer shown or counted anywhere (lists, totals, reports, dashboards). Its files stay in
 // SharePoint and its records are kept, so the owner can restore it from Admin, Company. The name is typed to confirm.
 function deleteProjectForm(p) {
-  const name = h('input', { placeholder: p.name, autocomplete: 'off' });
+  const name = h('input', { autocomplete: 'off' });
   formModal(`Delete ${p.name}`, [h('p', { class: 'wide', style: 'margin:0' }, 'The project is removed from the platform: it is no longer shown or counted anywhere (project lists, money owed, reports, dashboards, alerts). Its files stay in SharePoint, and you can restore it from Admin, Company, Deleted Projects.'),
-    h('p', { class: 'wide muted', style: 'margin:0' }, 'If the job is finished but money is still owed either way, mark it inactive instead: it then leaves the list but is still counted.'), field(`Type the project name to confirm`, name, 'wide')],
-  async () => { await api('POST', `/projects/${p.id}/delete`, { confirmName: name.value }); location.hash = '#/projects'; render(); }, 'Delete Project');
+    h('p', { class: 'wide muted', style: 'margin:0' }, 'If the job is finished but money is still owed either way, mark it inactive instead: it then leaves the list but is still counted.'), field(`Type "${p.name}" To Confirm`, name, 'wide')],
+  async () => { await api('POST', `/projects/${p.id}/delete`, { confirmName: name.value }); location.hash = '#/projects'; render(); }, 'Delete Project', { danger: true });
 }
 // Admin, Company: projects deleted from the platform, with Restore (they come back inactive, so they are counted but not listed as active).
 async function deletedProjectsCard() {
   const list = await api('GET', '/projects/deleted').catch(() => []), err = h('div');
   return h('div', { class: 'card' }, h('h2', {}, 'Deleted Projects'), h('p', { class: 'muted', style: 'margin-top:0' }, 'Projects deleted from the platform. Their files are still in SharePoint. Restore brings one back as inactive.'), err,
-    list.length ? h('table', {}, h('tbody', {}, list.map((x) => h('tr', {}, h('td', {}, x.name, x.code ? h('span', { class: 'muted' }, ' · ' + x.code) : ''), h('td', { class: 'muted' }, x.gc || ''), h('td', { class: 'muted' }, `Deleted ${new Date(x.deletedAt).toLocaleDateString()}${x.deletedBy ? ' by ' + x.deletedBy : ''}`),
-      h('td', {}, h('button', { class: 'small', onclick: guard(err, async () => { if (!confirm(`Restore ${x.name}? It comes back as inactive.`)) return; await api('POST', `/projects/${x.id}/restore`, {}); render(); }) }, 'Restore')))))) : h('p', { class: 'muted' }, 'No deleted projects.'));
+    list.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Project', 'GC', 'Deleted', ''].map((t) => h('th', {}, t)))), h('tbody', {}, list.map((x) => h('tr', {}, h('td', { style: 'white-space:normal' }, x.name, x.code ? h('span', { class: 'muted' }, ' · ' + x.code) : ''), h('td', { class: 'muted', style: 'white-space:normal' }, x.gc || ''), h('td', { class: 'muted' }, `${when(x.deletedAt)}${x.deletedBy ? ' by ' + x.deletedBy : ''}`),
+      h('td', {}, h('button', { class: 'small', onclick: guard(err, async () => { if (!confirm(`Restore ${x.name}? It comes back as inactive.`)) return; await api('POST', `/projects/${x.id}/restore`, {}); render(); }) }, 'Restore'))))))) : h('p', { class: 'muted' }, 'No deleted projects.'));
 }
 function changePasswordForm() {
   const cur = h('input', { type: 'password', autocomplete: 'current-password' }), n1 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'At least 10 characters' }), n2 = h('input', { type: 'password', autocomplete: 'new-password' });
@@ -130,8 +130,8 @@ async function projectsView() {
   const canAdd = isManager(), err = h('div'), sm = d.summary, money0 = (n) => usd(n).replace(/\.00$/, '');
   const tile = (label, value, note, tone = '') => h('div', { class: 'kpi ' + tone }, h('div', { class: 'l' }, label), h('div', { class: 'v' }, value), note ? h('div', { class: 'muted', style: 'font-size:12px' }, note) : '');
   const yearSel = h('select', { onchange: () => { projectsYear = Number(yearSel.value); render(); } }, d.years.map((y) => h('option', { value: y }, y))); yearSel.value = d.year;
-  const summary = h('div', { class: 'grid kpis', style: 'margin-bottom:1rem' },
-    tile(`Active In ${d.year}`, sm.active, `${sm.inactive} inactive · ${sm.inactiveOwing} still owing · ${sm.closedOut} closed out`), tile('Active Contract Value', money0(sm.contractActive), `${money0(sm.billedActive)} billed`),
+  const summary = h('div', { class: 'grid kpis kpis-8', style: 'margin-bottom:1rem' },
+    tile(`Active In ${d.year}`, sm.active, `${sm.inactive} inactive · ${sm.closedOut} closed out · ${sm.inactiveOwing} inactive still owing (any year)`), tile('Active Contract Value', money0(sm.contractActive), `${money0(sm.billedActive)} billed`),
     tile('Invoiced, Not Paid', money0(sm.dueNowAll), 'invoiced to GCs and not yet paid · every project, active or not', sm.dueNowAll > 0 ? 'warn' : ''),
     tile('Owed, Not Yet Invoiced', money0(sm.retainageHeldAll), 'retainage the GCs hold, to invoice at the end', sm.retainageHeldAll > 0 ? 'warn' : ''),
     tile('Still To Bill', money0(sm.stillToBillAll), 'contract not invoiced yet (closed-out jobs left out)'),
@@ -238,7 +238,8 @@ async function projectView(id, tab = 'trades') {
   else content = h('div', { class: 'card soon' }, h('h2', {}, TABS.find((t) => t[0] === tab)[1]), h('p', {}, 'Coming in the next build step.'));
   return shell('projects', [
     h('p', {}, h('a', { href: '#/projects' }, '← All projects'), canEdit ? [' ', h('button', { class: 'small', onclick: () => editProjectForm(p.project) }, 'Edit Project')] : '', isSuper() ? [' ', h('button', { class: 'small danger', onclick: () => deleteProjectForm(p.project) }, 'Delete Project')] : ''),
-    h('h1', {}, p.project.name, p.project.refCode ? h('span', { class: 'pill Approved', style: 'margin-left:.7rem;font-size:14px', title: 'Contract reference code: use it on every document' }, p.project.refCode) : ''), p.project.folderUrl || canEdit ? h('div', { style: 'margin:.2rem 0 .5rem' }, estimating.folderButtons({ id: p.project.id, name: p.project.name, folderUrl: p.project.folderUrl, spPath: p.project.spPath }, canEdit, 'project', true)) : '', h('p', { class: 'muted' }, `${p.project.gc} · ${p.project.client} · ${p.project.address}`, p.project.contractUrl ? [' · ', h('a', { href: p.project.contractUrl, target: '_blank', rel: 'noopener' }, 'Contract')] : ''),
+    h('h1', {}, p.project.name, p.project.refCode ? h('span', { class: 'pill Approved', style: 'margin-left:.7rem;font-size:14px', title: 'Contract reference code: use it on every document' }, p.project.refCode) : '',
+      p.project.state === 'Inactive' ? h('span', { class: 'pill Pending', style: 'margin-left:.5rem;font-size:14px', title: 'Inactive: not in the active list, but money is still owed on it and it is still counted' }, 'Inactive') : p.project.state === 'Closed Out' ? h('span', { class: 'pill Approved', style: 'margin-left:.5rem;font-size:14px', title: 'Inactive, nothing owed either way' }, 'Closed Out') : ''), p.project.folderUrl || canEdit ? h('div', { style: 'margin:.2rem 0 .5rem' }, estimating.folderButtons({ id: p.project.id, name: p.project.name, folderUrl: p.project.folderUrl, spPath: p.project.spPath }, canEdit, 'project', true)) : '', h('p', { class: 'muted' }, `${p.project.gc} · ${p.project.client} · ${p.project.address}`, p.project.contractUrl ? [' · ', h('a', { href: p.project.contractUrl, target: '_blank', rel: 'noopener' }, 'Contract')] : ''),
     projectSummary(p),
     h('div', { class: 'tabs' }, TABS.map(([t, label]) => h('a', { class: t === tab ? 'on' : '', href: `#/projects/${id}/${t}` }, label))),
     content]);
@@ -415,7 +416,7 @@ function changeOrders(p, reload) {
   const fileCell = (c) => { const pick = h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg', style: 'display:none', onchange: guard(err, async () => { const f = pick.files[0]; pick.value = ''; if (!f) return; await uploadFile(`/projects/${p.project.id}/change-orders/${c.id}/file`, f); reload(); }) });
     return h('td', { style: 'white-space:normal' }, c.documentId ? h('a', { href: `/api/documents/${c.documentId}/file`, target: '_blank', rel: 'noopener' }, c.documentName) : h('span', { class: 'muted' }, '—'), ' ', pick, h('button', { class: 'small', onclick: () => pick.click() }, c.documentId ? 'Replace' : 'Add File'),
       c.documentId ? [' ', h('button', { class: 'small danger', onclick: guard(err, async () => { if (confirm(`Remove ${c.documentName} from ${c.number}?`)) { await api('DELETE', `/projects/${p.project.id}/change-orders/${c.id}/file`); reload(); } }) }, 'Remove')] : ''); };
-  return h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Change orders'), h('div', { class: 'row', style: 'gap:.5rem' }, isManager() ? h('button', { onclick: guard(err, async () => proposals.proposalForm(p, (await api('GET', `/projects/${p.project.id}/proposals`)).nextNumber, reload)) }, 'New Proposal / Change Order') : '', h('button', { onclick: fromDoc }, 'From A Document'), h('button', { class: 'primary', onclick: () => edit(null) }, '+ Add change order'))), err,
+  return h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Change orders'), h('div', { class: 'row', style: 'gap:.5rem' }, h('button', { onclick: fromDoc }, 'From A Document'), h('button', { class: 'primary', onclick: () => edit(null) }, '+ Add change order'))), err,
     p.changeOrders.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['CO #', 'Description', 'Trade', 'Approved date', 'Status'].map((t) => h('th', {}, t)), h('th', { class: 'n' }, 'Revenue change'), h('th', {}, 'File'), h('th'))),
       h('tbody', {}, p.changeOrders.map((c) => h('tr', {}, h('td', {}, c.number), h('td', { style: 'white-space:normal' }, c.description), h('td', {}, c.trade), h('td', {}, c.approvedDate || '—'), h('td', {}, h('span', { class: 'pill ' + c.status }, c.status)), h('td', { class: 'n ' + cls(c.amount) }, usd(c.amount)), fileCell(c),
         h('td', {}, h('button', { class: 'small', onclick: () => edit(c) }, 'Edit'), ' ', h('button', { class: 'small danger', onclick: guard(err, async () => { if (confirm(`Delete ${c.number}?`)) { await api('DELETE', `/projects/${p.project.id}/change-orders/${c.id}`); reload(); } }) }, 'Delete'))))),
@@ -1191,6 +1192,8 @@ const dayLabel = (d) => new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleD
 // Add a day for someone, or change one: who, where (project or Other), the date, the total, and trades with hours.
 async function timeEntryForm(e, onDone) {
   const emps = (await api('GET', '/admin/employees')).filter((x) => x.active || (e && x.id === e.employeeId)), projects = (await api('GET', '/projects')).filter((p) => p.active || (e && p.id === e.projectId));
+  // a day on a project since deleted from the platform: it stays on that project (its hours are still paid), with that day's trades
+  const gone = e && e.projectId && !projects.some((p) => p.id === e.projectId); if (gone) projects.push({ id: e.projectId, name: `${e.project} (deleted project)` });
   const err = h('div'), clocked = e && e.method === 'Clock';
   const who = h('select', { disabled: e ? true : null }, emps.map((x) => h('option', { value: x.id }, x.name))); if (e) who.value = e.employeeId;
   const site = h('select', {}, projects.map((p) => h('option', { value: p.id }, p.name)), h('option', { value: '__other' }, 'Other jobsite…')); if (e) site.value = e.projectId || '__other'; if (e && e.other) site.disabled = true;
@@ -1198,7 +1201,7 @@ async function timeEntryForm(e, onDone) {
   const date = h('input', { type: 'date', value: e?.date || todayStr(), max: todayStr(), disabled: clocked ? true : null }), hours = h('input', { type: 'number', step: '0.25', min: '0.25', max: '24', value: e?.totalHours ?? '' }), lunch = h('input', { type: 'number', step: '0.25', min: '0', value: e?.lunchHours ?? 0 });
   const cin = h('input', { type: 'datetime-local', value: clocked ? localInput(e.clockIn) : '' }), cout = h('input', { type: 'datetime-local', value: clocked && e.clockOut ? localInput(e.clockOut) : '' }), notes = h('input', { value: e?.notes || '' }), inj = h('input', { type: 'checkbox' }); inj.checked = !!e?.injured;
   const rowsBox = h('div'); let tradeOpts = [];
-  const loadTrades = async () => { tradeOpts = site.value === '__other' ? state.trades.filter((t) => !t.archived).map((t) => ({ id: t.id, name: t.name, k: 'tradeId' })) : ((await api('GET', `/projects/${site.value}`)).trades || []).map((t) => ({ id: t.id, name: t.name, k: 'projectTradeId' })); };
+  const loadTrades = async () => { tradeOpts = gone && site.value === e.projectId ? e.lines.filter((l) => l.projectTradeId).map((l) => ({ id: l.projectTradeId, name: l.trade, k: 'projectTradeId' })) : site.value === '__other' ? state.trades.filter((t) => !t.archived).map((t) => ({ id: t.id, name: t.name, k: 'tradeId' })) : ((await api('GET', `/projects/${site.value}`)).trades || []).map((t) => ({ id: t.id, name: t.name, k: 'projectTradeId' })); };
   const addRow = (l) => { const sel = h('select', {}, h('option', { value: '' }, tradeOpts.length ? 'Choose the trade…' : 'No trades'), tradeOpts.map((t) => h('option', { value: t.id }, t.name))); sel.value = l ? (l.projectTradeId || l.tradeId || '') : ''; const amt = h('input', { type: 'number', step: '0.25', min: '0', value: l?.hours ?? '', placeholder: 'Hours (blank = the rest)', style: 'width:11rem' }); const row = h('div', { class: 'trade-row' }, sel, amt, h('button', { class: 'small', type: 'button', onclick: () => row.remove() }, 'Remove')); row._get = () => ({ [tradeOpts[0]?.k || 'projectTradeId']: sel.value || null, hours: amt.value === '' ? 'rest' : amt.value }); rowsBox.append(row); };
   const draw = async () => { oBox.style.display = site.value === '__other' ? '' : 'none'; await loadTrades(); rowsBox.replaceChildren(); (e && site.value === (e.projectId || '__other') ? e.lines : [null]).forEach((l) => addRow(l)); };
   site.onchange = guard(err, draw); await draw();
@@ -1399,7 +1402,7 @@ async function loginTimeCard() {
   return h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Login Time'), h('button', { class: 'small', onclick: openReport }, 'Open Login Time Report')),
     h('h3', { style: 'margin:.6rem 0 .3rem' }, `Signed In Now (${r.now.length})`),
     table([['User'], ['Access level'], ['Last active'], ['Signed in'], ['How']], r.now.map((u) => h('tr', {}, h('td', {}, u.user), h('td', {}, u.role), h('td', {}, u.lastActive), h('td', {}, u.signedIn || ''), h('td', {}, u.method || ''))), 'Nobody has been active in the last 15 minutes.'),
-    h('h3', { style: 'margin:1rem 0 .3rem' }, `Today (${r.date})`),
+    h('h3', { style: 'margin:1rem 0 .3rem' }, `Today (${day(r.date)})`),
     table([['User'], ['Active hours', 1], ['First activity'], ['Last activity'], ['Sign-ins', 1]], r.today.map((u) => h('tr', {}, h('td', {}, u.user), h('td', { class: 'n' }, u.activeHours.toFixed(1)), h('td', {}, u.firstActivity), h('td', {}, u.lastActivity), h('td', { class: 'n' }, String(u.signIns)))), 'No activity yet today.'),
     h('p', { class: 'muted', style: 'font-size:12px;margin-top:.5rem' }, 'Active time adds up the gaps between a person\'s clicks and page loads that are 15 minutes or less; a longer gap is counted as away. Times are Eastern. The time clock is not included.'));
 }
@@ -1694,7 +1697,7 @@ const OPS_LABEL = [['eq', 'is'], ['neq', 'is not'], ['contains', 'contains'], ['
 // How a grouped report combines a number column: the engine's sum, avg, min and max.
 const MEASURE_FNS = [['sum', 'Total'], ['avg', 'Average'], ['min', 'Smallest'], ['max', 'Largest']];
 const asMeasure = (m) => (typeof m === 'string' ? { col: m, fn: 'sum' } : { col: m.col, fn: m.fn || 'sum' });
-const fmtCell = (v, type) => (v == null || v === '' ? '' : type === 'money' ? usd(v) : type === 'bool' ? (v ? 'Yes' : 'No') : type === 'number' ? (Math.round(v * 100) / 100).toLocaleString() : String(v));
+const fmtCell = (v, type, decimals) => (v == null || v === '' ? '' : type === 'money' ? usd(v) : type === 'bool' ? (v ? 'Yes' : 'No') : type === 'number' ? (decimals != null ? Number(v).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) : (Math.round(v * 100) / 100).toLocaleString()) : String(v));
 async function reportsView() {
   const { sources, presets } = await api('GET', '/reports/sources'); const saved = (await api('GET', '/prefs/reports')).views || []; const err = h('div');
   const cfg = state.report || (state.report = { source: sources[0].id, columns: null, filters: [], groupBy: '', measures: [], sort: { col: '', dir: 'desc' }, dateRange: { col: '', from: '', to: '' } });
@@ -1721,7 +1724,7 @@ async function reportsView() {
   function showResult(r) {
     const th = (c) => h('th', { class: ['money', 'number'].includes(c.type) ? 'n' : '' }, c.label);
     out.replaceChildren(h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, `${r.title}${cfg.groupBy ? ' (grouped)' : ''} · ${r.total} row${r.total === 1 ? '' : 's'}${r.truncated ? ', showing the first ' + r.rows.length : ''}`), h('div', { class: 'row' }, h('button', { onclick: guard(err, async () => { const name = prompt('Name this report'); if (!name) return; const views = [...saved.filter((v) => v.name !== name), { name, config: body() }]; await api('PUT', '/prefs/reports', { views }); render(); }) }, 'Save this report'), h('button', { class: 'primary', onclick: guard(err, async () => { const res = await fetch('/api/reports/export', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) }); if (!res.ok) throw new Error((await res.json()).error || 'Export failed.'); const blob = await res.blob(); const a = h('a', { href: URL.createObjectURL(blob), download: (res.headers.get('content-disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'report.csv' }); document.body.append(a); a.click(); a.remove(); }) }, 'Export CSV'))),
-      r.rows.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, r.columns.map(th))), h('tbody', {}, r.rows.map((row) => h('tr', {}, r.columns.map((c) => h('td', { class: ['money', 'number'].includes(c.type) ? 'n' : '' }, fmtCell(row[c.key], c.type)))))), Object.keys(r.totals).length ? h('tfoot', {}, h('tr', { class: 'total' }, r.columns.map((c, i) => h('td', { class: ['money', 'number'].includes(c.type) ? 'n' : '' }, i === 0 ? 'Totals' : r.totals[c.key] != null ? fmtCell(r.totals[c.key], c.type) : '')))) : '')) : h('p', { class: 'muted' }, 'No rows match.')));
+      r.rows.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, r.columns.map(th))), h('tbody', {}, r.rows.map((row) => h('tr', {}, r.columns.map((c) => h('td', { class: ['money', 'number'].includes(c.type) ? 'n' : '' }, fmtCell(row[c.key], c.type, c.decimals)))))), Object.keys(r.totals).length ? h('tfoot', {}, h('tr', { class: 'total' }, r.columns.map((c, i) => h('td', { class: ['money', 'number'].includes(c.type) ? 'n' : '' }, i === 0 ? 'Totals' : r.totals[c.key] != null ? fmtCell(r.totals[c.key], c.type) : '')))) : '')) : h('p', { class: 'muted' }, 'No rows match.')));
   }
   if (state.reportResult && state.reportResult.source === cfg.source) showResult(state.reportResult);
   return shell('reports', [h('div', { class: 'row spread' }, h('h1', {}, 'Reports'), h('div', { class: 'row' }, quick, mine)), h('p', { class: 'sub' }, 'Every kind of record in the system can be reported on. Pick a source, choose what to show, filter, group and total, then export to Excel (CSV).'), err,

@@ -19,7 +19,8 @@ export async function clearAlerts(user, b) {
 }
 // Active: being worked and shown. Inactive: not shown by default, but money is still owed to us or by us on it (and counted everywhere).
 // Closed Out: inactive with nothing owed either way.
-export const projectState = (p) => (p.active ? 'Active' : (Number(p.totalOwed) || 0) > 0.004 || (Number(p.totalPayable) || 0) > 0.004 ? 'Inactive' : 'Closed Out');
+import { projectState } from '../src/lib/costing.ts';
+export { projectState };
 export async function projectsHome(user, manageAll, yearArg) {
   const today = todayEastern(), thisYear = Number(today.slice(0, 4));
   const all = await listProjects(user, manageAll); const ids = all.map((p) => p.id);
@@ -38,6 +39,7 @@ export async function projectsHome(user, manageAll, yearArg) {
       // owed to us: invoiced and not paid (dueNow) + retainage the GC holds (owed, not invoiced yet); still to bill: the contract not invoiced yet
       owedToUs: p.totalOwed ?? 0, retainageHeld: p.retainageOutstanding ?? 0, stillToBill: p.unbilled ?? 0, weOwe: p.totalPayable ?? 0, subNotBilled: p.subRemaining ?? 0, state: projectState(p),
       nto: n ? { status: n.status, firstFurnished: n.firstFurnished, due: n.due, daysLeft: n.daysLeft, overdue: n.overdue, sentDate: n.sentDate } : null }; });
+  // inactive and closed out count this year's projects; inactive still owing counts every year (those stay listed)
   const inYear = rows.filter((r) => r.year === year), active = inYear.filter((r) => r.active), inactive = inYear.filter((r) => !r.active);
   const sum = (list, k) => Math.round(list.reduce((n, r) => n + Math.round((r[k] ?? 0) * 100), 0)) / 100;
   const openNtos = rows.filter((r) => r.active && r.nto?.status === 'Needed');
@@ -75,7 +77,7 @@ export async function projectsHome(user, manageAll, yearArg) {
   const gone = new Set((await q('SELECT alert_key FROM dismissed_alerts WHERE user_id=$1', [user.id])).map((r) => r.alert_key));
   const shown = alerts.filter((a) => !gone.has(a.key)), clearedCount = alerts.length - shown.length;
   return { year, years,
-    summary: { active: active.length, inactive: inactive.length, owedToUsAll, dueNowAll, retainageHeldAll, stillToBillAll, weOweAll, subNotBilledAll, inactiveOwing: rows.filter((r) => r.state === 'Inactive').length, closedOut: rows.filter((r) => r.state === 'Closed Out').length, contractActive: sum(active, 'contract'), billedActive: sum(active, 'billed'), dueNowActive: sum(active, 'currentlyDue'), profitActive: sum(active, 'projectedProfit'),
+    summary: { active: active.length, inactive: inactive.length, owedToUsAll, dueNowAll, retainageHeldAll, stillToBillAll, weOweAll, subNotBilledAll, inactiveOwing: rows.filter((r) => r.state === 'Inactive').length, closedOut: inYear.filter((r) => r.state === 'Closed Out').length, contractActive: sum(active, 'contract'), billedActive: sum(active, 'billed'), dueNowActive: sum(active, 'currentlyDue'), profitActive: sum(active, 'projectedProfit'),
       ntoNeeded: openNtos.length, ntoOverdue: openNtos.filter((r) => r.nto.overdue).length, ntoSent: rows.filter((r) => r.year === year && r.nto?.status === 'Sent').length },
     alerts: shown.slice(0, 40), alertCount: shown.length, clearedCount, rows: rows.filter((r) => r.active || r.year === year || r.state === 'Inactive') };   // an inactive project that still owes or is owed money stays in the list
 }

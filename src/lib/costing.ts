@@ -96,6 +96,10 @@ export function tradeStats(t: TradeInput) {
 }
 
 // Project roll-up. Costs not tied to a trade ("unallocated") reduce project profit.
+// Active: being worked and shown. Inactive: not shown by default, but money is still owed to us or by us on it (and counted everywhere).
+// Closed Out: inactive with nothing owed either way.
+export const projectState = (p: { active?: boolean; totalOwed?: number | null; totalPayable?: number | null }) =>
+  (p.active ? 'Active' : (Number(p.totalOwed) || 0) > 0.004 || (Number(p.totalPayable) || 0) > 0.004 ? 'Inactive' : 'Closed Out');
 export function projectStats(trades: TradeInput[], unallocated?: Partial<Pick<TradeInput, 'subs' | 'suppliers' | 'labor'>>) {
   const rows = trades.map(tradeStats);
   const u = tradeStats({ original: 0, cos: [], invoices: [], subs: unallocated?.subs ?? [], suppliers: unallocated?.suppliers ?? [], labor: unallocated?.labor ?? [] });

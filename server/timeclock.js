@@ -228,7 +228,8 @@ export async function editEntry(id, b, userId) {
     const [e] = await t('SELECT * FROM time_entries WHERE id=$1 FOR UPDATE', [id]); if (!e) throw new HttpError(404, 'Entry not found.');
     const s = await getSettings();
     const projectId = b.projectId !== undefined ? b.projectId || null : e.project_id;
-    if (b.projectId && !(await t('SELECT 1 FROM projects WHERE id=$1', [b.projectId])).length) throw bad('Project not found.');
+    // the entry's own project may since have been deleted from the platform; its hours are still fixed and paid (payroll keeps deleted projects)
+    if (b.projectId && b.projectId !== e.project_id && !(await t('SELECT 1 FROM projects WHERE id=$1', [b.projectId])).length) throw bad('Project not found.');
     if (!projectId && !e.other_name) throw bad('Choose the project.');
     let cin = b.clockIn ? new Date(b.clockIn) : new Date(e.clock_in), cout = b.clockOut ? new Date(b.clockOut) : e.clock_out ? new Date(e.clock_out) : null;
     if (Number.isNaN(cin.getTime()) || (cout && Number.isNaN(cout.getTime()))) throw bad('Enter valid times.');

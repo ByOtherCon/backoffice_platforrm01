@@ -484,3 +484,8 @@ header.top>:not(nav){align-self:center}
   /* a cell with a button does not force a wide column (time clock My Week) */
   td:has(> button){min-width:0}
 }
+
+/* Projects page: its 8 summary tiles fit on one row on a desktop */
+@media (min-width:1200px){.grid.kpis.kpis-8{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
+/* a red main button (Delete Project) in both themes */
+button.primary.danger,button.primary.danger:hover:not(:disabled){background:linear-gradient(180deg,#d1453b,#b42318);border-color:#9b1c13;color:#fff}

@@ -67,6 +67,8 @@ export const MANAGE = ['Super Admin', 'Sub Admin', 'Exec Assistant'];
 export const requireRole = (user, roles) => { if (!user) throw new HttpError(401, 'Sign in required.'); if (!roles.includes(user.role)) throw new HttpError(403, 'Your role does not permit this.'); };
 export async function requireProject(user, projectId) {
   if (!user) throw new HttpError(401, 'Sign in required.');
+  // a project deleted from the platform (or one that never existed) cannot be opened or changed
+  if (!/^[0-9a-f-]{36}$/i.test(String(projectId)) || !(await q('SELECT 1 FROM projects WHERE id=$1', [projectId])).length) throw new HttpError(404, 'Project not found.');
   if (MANAGE.includes(user.role)) return;
   if (user.role === 'Project Manager') {
     const r = await q('SELECT 1 FROM project_members WHERE project_id=$1 AND user_id=$2', [projectId, user.id]);

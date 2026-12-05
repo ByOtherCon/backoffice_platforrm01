@@ -61,7 +61,7 @@ export async function followupAlerts(today = todayEastern()) {
 // ---- still clocked in: one text per person per day
 export async function clockAlerts(today = todayEastern()) {
   if (!configured() || !(await getSettings()).clock) return { sent: 0 };
-  const rows = await q(`SELECT e.id, e.name, e.phone, p.name AS project, to_char(t.clock_in AT TIME ZONE 'America/New_York', 'FMHH12:MI AM') AS since FROM time_entries t JOIN employees e ON e.id=t.employee_id JOIN projects p ON p.id=t.project_id
+  const rows = await q(`SELECT e.id, e.name, e.phone, COALESCE(p.name, t.other_name, 'a jobsite') AS project, to_char(t.clock_in AT TIME ZONE 'America/New_York', 'FMHH12:MI AM') AS since FROM time_entries t JOIN employees e ON e.id=t.employee_id LEFT JOIN projects_all p ON p.id=t.project_id
     WHERE t.status='open' AND t.clock_out IS NULL AND e.active ORDER BY t.clock_in`);
   let sent = 0; const seen = new Set();
   for (const e of rows) {

@@ -128,10 +128,10 @@ const RENDER = {
   },
   // Leads in Accepted, Started and Submitted right now and how long they have been there. Managers switch between their own leads and the company.
   statusTimes: (d, { size, detail }) => {
-    const p = d.statusTimes; if (!p) return null; const view = p.company && state.stView === 'company' ? 'company' : 'mine', stages = p[view];
+    const p = d.statusTimes; if (!p) return null; const view = p.company && (state.stView ?? 'company') === 'company' ? 'company' : 'mine', stages = p[view];
     const days = (n) => (n == null ? '—' : `${n.toFixed(1)} ${n === 1 ? 'day' : 'days'}`);
     const toReport = () => { state.report = { source: 'status_times', columns: null, filters: [], groupBy: 'estimator', measures: [{ col: 'daysAccepted', fn: 'avg' }, { col: 'daysStarted', fn: 'avg' }, { col: 'daysWorking', fn: 'avg' }, { col: 'daysToSubmit', fn: 'avg' }, { col: 'daysSubmitted', fn: 'avg' }], sort: { col: 'daysWorking', dir: 'desc' }, dateRange: { col: '', from: '', to: '' } }; state.reportResult = null; location.hash = '#/reports'; };
-    const actions = p.company && detail !== 'compact' ? toggle(view, (m) => { state.stView = m; }, [['mine', 'My Leads'], ['company', 'Company']]) : null;
+    const actions = p.company && detail !== 'compact' ? toggle(view, (m) => { state.stView = m; }, [['mine', 'Mine'], ['company', 'Company']]) : null;
     if (detail === 'compact') return { actions, body: kgrid(size, stages.map((x) => kpi(x.label, x.count, '', '#/estimating/' + (x.status === 'Submitted' ? 'submittals' : 'proposals')))) };
     const total = stages.reduce((n, x) => n + x.count, 0);
     const table = h('div', { class: 'tscroll' }, h('table', {}, h('thead', {}, h('tr', {}, th('Status'), th('Leads', true), th('Average time', true), th('Oldest'))),

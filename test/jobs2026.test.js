@@ -7,6 +7,7 @@ const { pool, q } = await import('../server/db.js');
 const { server } = await import('../server/index.js');
 const { hashPassword } = await import('../server/auth.js');
 const { DATA } = await import('../server/jobs2026.js');
+const qbi = await import('../server/qbImport.js');
 
 let base, owner, asst, weekes;
 const call = async (method, path, body, cookie) => { const r = await fetch(base + path, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) }, body: body ? JSON.stringify(body) : undefined }); const t = await r.text(); let b = null; try { b = t ? JSON.parse(t) : null; } catch { b = t; } return { status: r.status, body: b }; };
@@ -64,7 +65,30 @@ test('an Amazon job billed mostly outside QuickBooks: pay-app invoices and payme
   const r = (await call('POST', '/api/admin/jobs-2026/amazon-zmi2/add', {}, owner)).body;
   assert.equal(r.created, true); assert.equal(r.imported, 0); assert.match(r.notes[0], /1453/);
   assert.deepEqual(await byTrade(r.projectId), { 'General Contract': [72597, 23644.2] });
-  assert.equal(await paid(r.projectId), 12160.2);   // the aging sheet's payments plus the Oct 19 payment
+  assert.equal(await paid(r.projectId), 23644.2);   // Westwood paid it out: every invoice on it is paid
+  assert.equal((await call('GET', `/api/projects/${r.projectId}`, null, owner)).body.project.state, 'Closed Out');
+  assert.ok((await call('GET', '/api/admin/jobs-2026', null, owner)).body.jobs.find((j) => j.key === 'amazon-zmi2').paidInFull);
+  // the QuickBooks deposit (1453) syncs later: Add Missing brings it in and it is paid out too
+  await stage('20', '1453', '2026-04-27', 48952.8, [['Deposit ZMI2 2750 SW 26 Ave.', 48952.8]], ['66', 'Westwood Contractors Inc']);
+  const again = (await call('POST', '/api/admin/jobs-2026/amazon-zmi2/add', {}, owner)).body;
+  assert.deepEqual([again.created, again.imported, again.notes], [false, 1, []]);
+  assert.deepEqual(await byTrade(r.projectId), { 'General Contract': [72597, 72597] });
+  assert.equal(await paid(r.projectId), 72597);
+  const dates = (await q(`SELECT DISTINCT cp.paid_date::text d FROM client_payments cp JOIN client_invoices ci ON ci.id=cp.client_invoice_id WHERE ci.project_id=$1 AND cp.paid_date >= '2026-10-19'`, [r.projectId])).map((x) => x.d);
+  assert.deepEqual(dates, ['2026-10-19']);
+  // Westwood's real payment is recorded in QuickBooks later: it takes the payout's place on 1453 (no overpaying), the rest stays paid out
+  await q(`INSERT INTO qb_payments(qb_id,invoice_qb_id,paid_date,amount) VALUES ('p20','20','2026-11-02',30000)`);
+  assert.equal(await qbi.importPayments((await q(`SELECT id FROM qb_invoices WHERE doc_number='1453'`))[0].id), 1);
+  assert.equal(await paid(r.projectId), 72597);
+  const on1453 = await q(`SELECT cp.amount::float8 AS amount, cp.qb_payment_id LIKE 'payout:%' AS payout FROM client_payments cp JOIN client_invoices ci ON ci.id=cp.client_invoice_id WHERE ci.qb_invoice_id='20' ORDER BY cp.amount DESC`);
+  assert.deepEqual(on1453, [{ amount: 30000, payout: false }, { amount: 18952.8, payout: true }]);
+  // an invoice that ends up open some other way shows Pay Out, which records it as paid
+  await q(`DELETE FROM client_payments WHERE qb_payment_id='p20'`);
+  const listed = (await call('GET', '/api/admin/jobs-2026', null, owner)).body.jobs.find((j) => j.key === 'amazon-zmi2');
+  assert.equal(listed.owed, 30000);
+  await call('POST', '/api/admin/jobs-2026/amazon-zmi2/add', {}, owner);
+  assert.equal(await paid(r.projectId), 72597);
+  assert.equal((await call('GET', '/api/admin/jobs-2026', null, owner)).body.jobs.find((j) => j.key === 'amazon-zmi2').owed, 0);
   assert.equal((await q(`SELECT count(*)::int n FROM gcs WHERE name='Westwood Contractors'`))[0].n, 1);
 });
 test('two clicks make one project; a QuickBooks invoice already on another project is left there', async () => {

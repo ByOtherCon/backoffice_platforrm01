@@ -3,7 +3,7 @@
 // QuickBooks import (their payments come with them), and billing that never went through QuickBooks (the Westwood Amazon pay apps, from
 // the aging sheet) is entered as invoices and payments. Costs and subs are not part of it. Adding again only brings in what is still missing.
 import { readFileSync } from 'node:fs';
-import { q, tx } from './db.js';
+import { q, tx, lockProjects } from './db.js';
 import { HttpError } from './http.js';
 import { createProject, assertValid } from './projectApi.js';
 import { importInvoice } from './qbImport.js';
@@ -28,6 +28,8 @@ export async function list() {
   const added = await addedMap(), projects = await q('SELECT id, name FROM projects ORDER BY name');
   const nums = DATA.jobs.flatMap((j) => j.qb.map((x) => x.number));
   const rows = await q(`SELECT i.doc_number, i.status, i.project_id, i.total::float8 AS total, p.name AS project FROM qb_invoices i LEFT JOIN projects_all p ON p.id=i.project_id WHERE i.doc_number = ANY($1::text[])`, [nums]);
+  const ids = Object.values(added), owedBy = new Map(ids.length ? (await q(`SELECT ci.project_id, SUM(GREATEST(0, ci.amount - ci.retainage_held - COALESCE((SELECT SUM(amount) FROM client_payments cp WHERE cp.client_invoice_id=ci.id AND cp.kind='Payment'),0)))::float8 AS owed
+      FROM client_invoices ci WHERE ci.project_id = ANY($1::uuid[]) GROUP BY 1`, [ids])).map((r) => [r.project_id, r2(r.owed)]) : []);
   const jobs = DATA.jobs.map((j) => {
     const pid = added[j.key] ?? null;
     const qb = j.qb.map((x) => {
@@ -39,7 +41,7 @@ export async function list() {
     return { key: j.key, name: j.name, gc: j.gc, client: j.client, note: j.note, contract: j.contract,
       qbCount: qb.length, qbIn: qb.filter((x) => x.state === 'In').length, qbBilled: r2(j.qb.reduce((n, x) => n + x.total, 0)), manualBilled: r2(j.manual.reduce((n, m) => n + m.amount, 0)), manualCount: j.manual.length,
       qbNotSynced: qb.filter((x) => x.state === 'Not Synced').map((x) => x.number), qbElsewhere: qb.filter((x) => x.state === 'Elsewhere').map((x) => ({ number: x.number, project: x.project })),
-      projectId: pid, existing: existing ? { id: existing.id, name: existing.name } : null };
+      paidInFull: !!j.paidInFull, owed: pid ? owedBy.get(pid) ?? 0 : null, projectId: pid, existing: existing ? { id: existing.id, name: existing.name } : null };
   });
   return { note: DATA.note, jobs, totalContract: r2(DATA.jobs.reduce((n, j) => n + j.contract, 0)) };
 }
@@ -102,7 +104,7 @@ async function importQb(j, projectId) {
       if (inv.project_id !== projectId) notes.push(`Invoice ${x.number} was already imported to ${(await q('SELECT name FROM projects_all WHERE id=$1', [inv.project_id]))[0]?.name ?? 'another project'}, so it was left there.`);
       continue;
     }
-    if (Math.abs(inv.total - x.total) > 0.005) { notes.push(`Invoice ${x.number} is ${fmt(inv.total)} in QuickBooks, not ${fmt(x.total)}, so it was not brought in. Import it by hand from the QuickBooks Invoices page.`); continue; }
+    if (Math.abs(inv.total - x.total) > 0.005) { notes.push(`Invoice ${x.number} is ${fmt(inv.total)} in QuickBooks, not ${fmt(x.total)}, so it was not brought in. Import it by hand from the QuickBooks Invoices page${j.paidInFull ? ', then press Pay Out here' : ''}.`); continue; }
     try {
       const billable = inv.lines.map((l, i) => ({ l, i })).filter((y) => !y.l.retainage);
       let lines;
@@ -118,14 +120,32 @@ async function importQb(j, projectId) {
       await importInvoice(inv.id, { projectId, lines, retainageHeld: 0, retainageInvoice: false, rememberCustomer: false });
       imported++;
     } catch (e) { if (e.status === 409) continue;   // imported a moment ago (the same job added twice at once)
-      notes.push(`Invoice ${x.number} was not brought in: ${e.message} Import it by hand from the QuickBooks Invoices page.`); }
+      notes.push(`Invoice ${x.number} was not brought in: ${e.message} Import it by hand from the QuickBooks Invoices page${j.paidInFull ? ', then press Pay Out here' : ''}.`); }
   }
   return { imported, notes };
+}
+
+// A job the GC paid out in full (the Westwood Amazons): whatever is still open on each of its invoices, QuickBooks or not, is recorded as
+// paid, so the job is closed out without editing payments by hand.
+async function payOut(j, projectId) {
+  if (!j.paidInFull) return 0;
+  return tx(async (t) => {
+    await lockProjects(t, [projectId]);
+    const open = await t(`SELECT ci.id, GREATEST(ci.invoice_date, $2::date)::text AS paid_date,
+        (ci.amount - ci.retainage_held - COALESCE((SELECT SUM(amount) FROM client_payments cp WHERE cp.client_invoice_id=ci.id AND cp.kind='Payment'),0))::float8 AS owed
+      FROM client_invoices ci WHERE ci.project_id=$1`, [projectId, j.paidInFull]);
+    let n = 0;
+    // marked as a payout, so a real QuickBooks payment that shows up later takes its place (qbImport applyPayments) instead of overpaying
+    for (const o of open) if (o.owed > 0.004) { await t(`INSERT INTO client_payments(client_invoice_id,paid_date,amount,kind,qb_payment_id) VALUES ($1,$2,$3,'Payment','payout:' || gen_random_uuid())`, [o.id, o.paid_date, r2(o.owed)]); n++; }
+    if (n) await assertValid(t, projectId);
+    return n;
+  });
 }
 
 export async function add(key) {
   const j = DATA.jobs.find((x) => x.key === key); if (!j) throw new HttpError(404, 'Job not found.');
   const { id, created } = await create(j);
   const { imported, notes } = await importQb(j, id);
+  await payOut(j, id);
   return { projectId: id, created, imported, notes };
 }

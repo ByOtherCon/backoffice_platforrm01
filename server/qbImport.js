@@ -80,7 +80,7 @@ async function doSync() {
       const r = await q(`INSERT INTO qb_payments(qb_id,invoice_qb_id,paid_date,amount) VALUES ($1,$2,$3,$4) ON CONFLICT (qb_id, invoice_qb_id) DO UPDATE SET paid_date=$3, amount=$4 WHERE qb_payments.imported = false RETURNING id`, [String(p.Id), String(lt.TxnId), d, amt]); paymentsNew += r.length;
     }
   }
-  for (const inv of await q(`SELECT id FROM qb_invoices WHERE status IN ('Imported','Changed')`)) { try { autoPaid += await importPayments(inv.id); } catch { /* shown on the invoice; the rest carry on */ } }
+  for (const inv of await q(`SELECT id FROM qb_invoices WHERE status IN ('Imported','Changed')`)) { try { autoPaid += await importPayments(inv.id); } catch (e) { await q(`UPDATE qb_invoices SET message=$2 WHERE id=$1`, [inv.id, 'A payment from QuickBooks could not be added: ' + String(e.message || e).slice(0, 400)]); } }   // shown on the invoice; the rest carry on
   // confident matches go in without anyone: the project is clear and every line either has a trade or is spread over the whole project
   let auto = 0, needLook = 0;
   if (cfg.autoImport) for (const c of await q(`SELECT id, project_id FROM qb_invoices WHERE status='New' AND confident AND NOT hold AND project_id IS NOT NULL AND project_id = suggested_project_id ORDER BY txn_date`)) {
@@ -249,18 +249,28 @@ export async function importInvoice(invoiceId, b) {
 }
 async function applyPayments(t, qbInvoiceId, rowIds) {
   let n = 0;
-  for (const p of await t(`SELECT * FROM qb_payments WHERE invoice_qb_id=$1 AND NOT imported ORDER BY paid_date FOR UPDATE`, [qbInvoiceId])) {
+  const pays = await t(`SELECT * FROM qb_payments WHERE invoice_qb_id=$1 AND NOT imported ORDER BY paid_date FOR UPDATE`, [qbInvoiceId]);
+  // A finished job recorded as paid in full (Admin, 2026 Jobs From QuickBooks) gives way to the real QuickBooks payment; whatever is still
+  // open after it stays paid out.
+  const payout = pays.length && rowIds.length ? await t(`DELETE FROM client_payments WHERE client_invoice_id = ANY($1::uuid[]) AND qb_payment_id LIKE 'payout:%' RETURNING client_invoice_id, paid_date::text AS paid_date`, [rowIds.map((r) => r.id)]) : [];
+  for (const p of pays) {
     const parts = spreadPayment(Number(p.amount), rowIds.map((r) => Number(r.amount)));
     for (let i = 0; i < rowIds.length; i++) if (parts[i] > 0) await t(`INSERT INTO client_payments(client_invoice_id,paid_date,amount,kind,qb_payment_id) VALUES ($1,$2,$3,'Payment',$4) ON CONFLICT DO NOTHING`, [rowIds[i].id, p.paid_date, parts[i], p.qb_id]);
     await t('UPDATE qb_payments SET imported=true WHERE id=$1', [p.id]); n++;
   }
+  for (const po of payout) {
+    const [o] = await t(`SELECT (ci.amount - ci.retainage_held - COALESCE((SELECT SUM(amount) FROM client_payments cp WHERE cp.client_invoice_id=ci.id AND cp.kind='Payment'),0))::float8 AS owed FROM client_invoices ci WHERE ci.id=$1`, [po.client_invoice_id]);
+    if (o.owed > 0.004) await t(`INSERT INTO client_payments(client_invoice_id,paid_date,amount,kind,qb_payment_id) VALUES ($1,$2,$3,'Payment','payout:' || gen_random_uuid())`, [po.client_invoice_id, po.paid_date, Math.round(o.owed * 100) / 100]);
+  }
   return n;
 }
 // Payments that show up later for an invoice already imported are added automatically (a payment is a fact, not a judgement).
-async function importPayments(invoiceId) {
+export async function importPayments(invoiceId) {
   return tx(async (t) => {
     const [inv] = await t('SELECT qb_id, project_id FROM qb_invoices WHERE id=$1', [invoiceId]);
-    const rows = await t(`SELECT ci.id, (ci.amount - ci.retainage_held)::float8 AS amount FROM client_invoices ci WHERE ci.qb_invoice_id=$1 AND ci.project_id=$2 ORDER BY ci.id`, [inv.qb_id, inv.project_id]);   // shared by what each row of the invoice asks for if (!rows.length) return 0;
+    if (inv.project_id) await lockProjects(t, [inv.project_id]);   // like every other payment writer, so two writers never both pass the billing check
+    const rows = await t(`SELECT ci.id, (ci.amount - ci.retainage_held)::float8 AS amount FROM client_invoices ci WHERE ci.qb_invoice_id=$1 AND ci.project_id=$2 ORDER BY ci.id`, [inv.qb_id, inv.project_id]);   // shared by what each row of the invoice asks for
+    if (!rows.length) return 0;
     const n = await applyPayments(t, inv.qb_id, rows); if (n) await assertValid(t, inv.project_id); return n;
   });
 }

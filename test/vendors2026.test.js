@@ -25,6 +25,9 @@ before(async () => {
   // ZPT1 and HomeGoods are on the platform (from 2026 Jobs); Ocala and the barn are not
   for (const k of ['amazon-zpt1', 'homegoods-orlando']) assert.equal((await call('POST', `/api/admin/jobs-2026/${k}/add`, {}, owner)).status, 200);
   const map = (await q(`SELECT value FROM app_settings WHERE key='jobs2026_added'`))[0].value; zpt1 = map['amazon-zpt1']; homegoods = map['homegoods-orlando'];
+  // a project whose name only contains 'barn' inside another word is not the Barn Conversion
+  const [{ id: g }] = await q(`INSERT INTO gcs(name) VALUES ('Retail GC') RETURNING id`);
+  await q(`INSERT INTO projects(name,gc_id,client,address) VALUES ('Barnes Bookstore Remodel',$1,'C','A')`, [g]);
   // the Sunbelt ZPT1 rentals were already entered on ZPT1, under the vendor's longer name
   const [{ id: sun }] = await q(`INSERT INTO suppliers(name,provider_type) VALUES ('Sunbelt Rentals Inc','Equipment') RETURNING id`);
   for (const i of vendor('sunbelt').invoices.filter((x) => x.skip)) {
@@ -45,7 +48,13 @@ test('the data: each vendor adds up to its statement, nothing negative, and ZPT1
   assert.equal(sun.owed, 10179.77);
   assert.deepEqual(sun.invoices.filter((i) => i.skip).map((i) => i.ref), ['191101773-0001', '191555349-0001', '191441253-0001']);
   assert.ok(sun.invoices.filter((i) => i.skip).every((i) => i.job === 'amazon-zpt1'));
-  assert.equal(vendor('home-depot').owed, 10450.25);   // 10,451.05 on the 11/05 statement, plus charges since, less returns and the 12/01 AutoPay
+  assert.equal(vendor('home-depot').owed, 10486.8);   // 10,451.05 on the 11/05 statement, plus charges since, less the 11/15 return and the 12/01 AutoPay
+  assert.ok(vendor('home-depot').invoices.every((i) => i.payments.every((p) => p.date === '2026-11-05' || (p.date === '2026-12-01'))));   // the return is not a payment
+  assert.equal(r2(vendor('home-depot').invoices.flatMap((i) => i.payments).filter((p) => p.date === '2026-12-01').reduce((n, p) => n + p.amount, 0)), 871);
+  assert.ok(!vendor('home-depot').invoices.some((i) => i.ref === '8905070'));   // in the statement period but not on it: not this account
+  const fbm = vendor('fbm');   // the QuickBooks payments that get set aside cover exactly the FBM bills
+  assert.equal(r2(fbm.qbPayments.reduce((n, p) => n + p.amount, 0)), r2(fbm.invoices.reduce((n, i) => n + i.total, 0)));
+  const lw = vendor('lw-supply'); assert.equal(r2(lw.qbPayments.reduce((n, p) => n + p.amount, 0)), r2(lw.invoices.reduce((n, i) => n + i.total, 0)));
   assert.equal(vendor('home-depot').creditLimit, 7800);
   assert.ok(vendor('home-depot').invoices.some((i) => i.job === 'personal' && i.overhead === 'Personal'));
   assert.equal(vendor('lw-supply').owed, 0); assert.equal(vendor('fbm').owed, 0);
@@ -79,19 +88,27 @@ test('Sunbelt: bills go on the job by address, General when the job is not on th
 test('Home Depot: added to Admin with its limit, personal purchases kept apart, and a receipt already entered is not added again', async () => {
   const hd = vendor('home-depot'), dup = hd.invoices.find((i) => openOf(i) === 0 && i.job !== 'personal');
   const [{ id: sid }] = await q(`INSERT INTO suppliers(name,provider_type) VALUES ('Home Depot','Materials') RETURNING id`);
+  // a receipt saved as a one-time purchase under the exact name: that vendor is used (no clash with its name) and its bills are checked
+  const [{ id: once }] = await q(`INSERT INTO suppliers(name,provider_type,one_time) VALUES ('The Home Depot','Materials',true) RETURNING id`);
+  const dup2 = hd.invoices.filter((i) => openOf(i) === 0 && i.job !== 'personal')[1];
+  const [{ id: rid }] = await q(`INSERT INTO supplier_invoices(supplier_id,reference,invoice_date,total,source) VALUES ($1,$2,$3,$4,'AI') RETURNING id`, [once, dup2.ref, dup2.date, dup2.total]);
+  await q(`INSERT INTO supplier_allocations(supplier_invoice_id,overhead_category,amount) VALUES ($1,'Other',$2)`, [rid, dup2.total]);
+  await q(`INSERT INTO supplier_payments(supplier_invoice_id,paid_date,amount) VALUES ($1,$2,$3)`, [rid, dup2.date, dup2.total]);
   const day2 = new Date(Date.parse(dup.date) + 2 * 864e5).toISOString().slice(0, 10);
   const [{ id }] = await q(`INSERT INTO supplier_invoices(supplier_id,reference,invoice_date,total,source) VALUES ($1,'RECEIPT-1',$2,$3,'AI') RETURNING id`, [sid, day2, dup.total]);
   await q(`INSERT INTO supplier_allocations(supplier_invoice_id,overhead_category,amount) VALUES ($1,'Other',$2)`, [id, dup.total]);
   await q(`INSERT INTO supplier_payments(supplier_invoice_id,paid_date,amount) VALUES ($1,$2,$3)`, [id, day2, dup.total]);
   const r = (await call('POST', '/api/admin/vendor-bills-2026/home-depot/add', {}, owner)).body;
-  assert.equal(r.vendor, 'Home Depot'); assert.equal(r.added, hd.invoices.length - 1); assert.deepEqual(r.alreadyThere, [dup.ref]);
-  assert.equal(Number((await q('SELECT credit_limit FROM suppliers WHERE id=$1', [sid]))[0].credit_limit), 7800);
-  const v = (await call('GET', '/api/compliance/vendor-balances', null, owner)).body.vendors.find((x) => x.name === 'Home Depot');
-  assert.equal(v.owed, 10450.25); assert.equal(v.creditLimit, 7800); assert.ok(v.overLimit); assert.equal(v.available, r2(7800 - 10450.25));
+  assert.equal(r.vendor, 'The Home Depot'); assert.equal(r.added, hd.invoices.length - 2); assert.deepEqual(r.alreadyThere.sort(), [dup.ref, dup2.ref].sort());
+  const [sv] = await q('SELECT credit_limit, one_time FROM suppliers WHERE id=$1', [once]); assert.equal(Number(sv.credit_limit), 7800); assert.equal(sv.one_time, false);
+  // the bills went to The Home Depot; the receipt already under Home Depot stays there
+  const bal = (await call('GET', '/api/compliance/vendor-balances', null, owner)).body.vendors, v = bal.find((x) => x.name === 'The Home Depot');
+  assert.equal(bal.find((x) => x.name === 'Home Depot').owed, 0);
+  assert.equal(v.owed, hd.owed); assert.equal(v.creditLimit, 7800); assert.ok(v.overLimit); assert.equal(v.available, r2(7800 - hd.owed));
   const personal = r2(hd.invoices.filter((i) => i.job === 'personal').reduce((n, i) => n + openOf(i), 0));
   assert.equal(v.byProject.find((w) => w.name === 'Personal').owed, personal);
   assert.ok(v.byProject.some((w) => w.projectId === zpt1) && v.byProject.some((w) => w.projectId === homegoods));
-  assert.equal(r2(v.byProject.reduce((n, w) => n + w.owed, 0)), 10450.25);
+  assert.equal(r2(v.byProject.reduce((n, w) => n + w.owed, 0)), hd.owed);
   // personal purchases are not company overhead
   const oh = (await call('GET', '/api/overhead', null, owner)).body;
   assert.ok(Array.isArray(oh.actualSpendThisYear) && !oh.actualSpendThisYear.some((x) => x.category === 'Personal'));
@@ -118,6 +135,6 @@ test('L&W and FBM: paid in full, shown with what was paid this year and nothing 
   assert.equal(lw.owed, 0); assert.equal(lw.creditLimit, 25000);   // a limit already set in Admin is kept
   assert.equal(lw.paidThisYear, r2(vendor('lw-supply').invoices.reduce((n, i) => n + i.total, 0)));
   assert.equal(fbm.owed, 0); assert.equal(fbm.available, null); assert.deepEqual(fbm.byProject, []);
-  assert.equal(vb.totalOwed, r2(10179.77 + 10450.25));
-  assert.deepEqual(vb.vendors.slice(0, 2).map((v) => v.name), ['Home Depot', 'Sunbelt Rentals Inc']);
+  assert.equal(vb.totalOwed, r2(10179.77 + vendor('home-depot').owed));
+  assert.deepEqual(vb.vendors.slice(0, 2).map((v) => v.name), ['The Home Depot', 'Sunbelt Rentals Inc']);
 });

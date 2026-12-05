@@ -192,7 +192,7 @@
    "type": "Materials",
    "creditLimit": 7800,
    "account": "xxxx2905",
-   "owed": 10450.25,
+   "owed": 10486.8,
    "owedAsOf": "2026-12-05",
    "source": "Home Depot Commercial Account statement closing 11/05/26 ($10,451.05), plus charges since, less the $871 AutoPay on 12/01/26. Purchases marked HM are personal.",
    "invoices": [
@@ -202,7 +202,7 @@
      "total": 1.07,
      "tax": 0.07,
      "job": "old-navy-alafaya",
-     "description": "Home Depot store 287: . Sales tax estimated at 7%.",
+     "description": "Home Depot store 287: . Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": [
@@ -215,144 +215,144 @@
     {
      "ref": "5902062",
      "date": "2026-01-21",
-     "total": 211.65,
-     "tax": 13.85,
+     "total": 210.66,
+     "tax": 12.86,
      "job": "old-navy-alafaya",
-     "description": "Home Depot store 287: Tool Rental. Sales tax estimated at 7%.",
+     "description": "Home Depot store 287: Tool Rental. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": [
       {
        "date": "2026-11-05",
-       "amount": 211.65
+       "amount": 210.66
       }
      ]
     },
     {
      "ref": "6611580",
      "date": "2026-03-11",
-     "total": 346.27,
-     "tax": 22.65,
+     "total": 344.66,
+     "tax": 21.04,
      "job": "old-navy-alafaya",
-     "description": "Home Depot store 6331: Electrical, Bldg. Materials, Garden/Seasonal. Sales tax estimated at 7%.",
+     "description": "Home Depot store 6331: Electrical, Bldg. Materials, Garden/Seasonal. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": [
       {
        "date": "2026-11-05",
-       "amount": 346.27
+       "amount": 344.66
       }
      ]
     },
     {
      "ref": "1510510",
      "date": "2026-03-26",
-     "total": 251.18,
-     "tax": 16.43,
+     "total": 229.54,
+     "tax": 14.01,
      "job": "old-navy-alafaya",
-     "description": "Home Depot store 6331: Electrical, Garden/Seasonal, Hardware. Sales tax estimated at 7%. Less credit 1141928 of $22.79.",
+     "description": "Home Depot store 6331: Electrical, Garden/Seasonal, Hardware. Sales tax estimated at the county rate. Less credit 1141928 of $43.15.",
      "kind": "Materials",
      "overhead": null,
      "payments": [
       {
        "date": "2026-11-05",
-       "amount": 251.18
+       "amount": 229.54
       }
      ]
     },
     {
      "ref": "1556409",
      "date": "2026-03-26",
-     "total": 1847.89,
-     "tax": 120.89,
+     "total": 1663.1,
+     "tax": 108.8,
      "job": "personal",
-     "description": "Home Depot store 8119: Wall&Floor Cover. Sales tax estimated at 7%.",
+     "description": "Home Depot store 8119: Wall&Floor Cover. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Personal",
      "payments": [
       {
        "date": "2026-11-05",
-       "amount": 1847.89
+       "amount": 1663.1
       }
      ]
     },
     {
      "ref": "6902435",
      "date": "2026-03-31",
-     "total": 329.5,
-     "tax": 21.56,
+     "total": 270.88,
+     "tax": 17.72,
      "job": "amazon-zma5",
-     "description": "Home Depot store 6322: Paint, Wall&Floor Cover, Bldg. Materials. Sales tax estimated at 7%.",
+     "description": "Home Depot store 6322: Paint, Bldg. Materials, Wall&Floor Cover. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": [
       {
        "date": "2026-11-05",
-       "amount": 329.5
+       "amount": 270.88
       }
      ]
     },
     {
      "ref": "4552288",
      "date": "2026-04-02",
-     "total": 320.89,
-     "tax": 20.99,
+     "total": 319.39,
+     "tax": 19.49,
      "job": "personal",
-     "description": "Home Depot store 261: Lumber, Hardware. Sales tax estimated at 7%.",
+     "description": "Home Depot store 261: Lumber, Hardware. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Personal",
      "payments": [
       {
        "date": "2026-11-05",
-       "amount": 320.89
+       "amount": 319.39
       }
      ]
     },
     {
      "ref": "1540841",
      "date": "2026-04-05",
-     "total": 363.7,
-     "tax": 23.79,
+     "total": 362.0,
+     "tax": 22.09,
      "job": "dms-fdva-nursing-home",
-     "description": "Home Depot store 261: Lumber, Hardware, Garden/Seasonal. Sales tax estimated at 7%.",
+     "description": "Home Depot store 261: Lumber, Hardware, Garden/Seasonal. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": [
       {
        "date": "2026-11-05",
-       "amount": 363.7
+       "amount": 362.0
       }
      ]
     },
     {
      "ref": "0513925",
      "date": "2026-04-06",
-     "total": 139.89,
-     "tax": 9.15,
+     "total": 139.24,
+     "tax": 8.5,
      "job": "dms-fdva-nursing-home",
-     "description": "Home Depot store 266: Hardware, Garden/Seasonal, Wall&Floor Cover. Sales tax estimated at 7%. Less credit 8180839 of $189.95.",
+     "description": "Home Depot store 266: Hardware, Garden/Seasonal, Wall&Floor Cover. Sales tax estimated at the county rate. Less credit 8180839 of $189.06.",
      "kind": "Materials",
      "overhead": null,
      "payments": [
       {
        "date": "2026-11-05",
-       "amount": 139.89
+       "amount": 139.24
       }
      ]
     },
     {
      "ref": "0513942",
      "date": "2026-04-06",
-     "total": 194.62,
-     "tax": 12.73,
+     "total": 193.71,
+     "tax": 11.82,
      "job": "dms-fdva-nursing-home",
-     "description": "Home Depot store 266: Hardware, Plumbing. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Hardware, Plumbing. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": [
       {
        "date": "2026-11-05",
-       "amount": 194.62
+       "amount": 193.71
       }
      ]
     },
@@ -362,7 +362,7 @@
      "total": 96.21,
      "tax": 6.29,
      "job": "burlington-856-ocala",
-     "description": "Home Depot store 253: Paint. Sales tax estimated at 7%.",
+     "description": "Home Depot store 253: Paint. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": [
@@ -375,194 +375,170 @@
     {
      "ref": "4901054",
      "date": "2026-06-01",
-     "total": 28.8,
-     "tax": 1.88,
+     "total": 25.9,
+     "tax": 1.58,
      "job": "general",
-     "description": "Home Depot store 261: Wall&Floor Cover, Fees. Sales tax estimated at 7%.",
+     "description": "Home Depot store 261: Wall&Floor Cover, Fees. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": [
       {
        "date": "2026-11-05",
-       "amount": 28.8
+       "amount": 25.9
       }
      ]
     },
     {
      "ref": "3904829",
      "date": "2026-06-02",
-     "total": 97.84,
-     "tax": 6.4,
+     "total": 88.05,
+     "tax": 5.76,
      "job": "general",
-     "description": "Home Depot store 253: Hardware. Sales tax estimated at 7%.",
+     "description": "Home Depot store 253: Hardware. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": [
       {
        "date": "2026-11-05",
-       "amount": 97.84
+       "amount": 88.05
       }
      ]
     },
     {
      "ref": "2905082",
      "date": "2026-06-03",
-     "total": 233.73,
-     "tax": 15.29,
+     "total": 233.44,
+     "tax": 15.27,
      "job": "general",
-     "description": "Home Depot store 253: Bldg. Materials, Garden/Seasonal. Sales tax estimated at 7%.",
+     "description": "Home Depot store 253: Bldg. Materials, Garden/Seasonal. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": [
       {
        "date": "2026-11-05",
-       "amount": 233.73
+       "amount": 233.44
       }
      ]
     },
     {
      "ref": "9401112",
      "date": "2026-06-06",
-     "total": 25.65,
-     "tax": 1.68,
+     "total": 24.36,
+     "tax": 1.59,
      "job": "general",
-     "description": "Home Depot store 8119: Plumbing. Sales tax estimated at 7%.",
+     "description": "Home Depot store 8119: Plumbing. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": [
       {
        "date": "2026-11-05",
-       "amount": 25.65
+       "amount": 24.36
       }
      ]
     },
     {
      "ref": "7905400",
      "date": "2026-06-08",
-     "total": 2127.8,
-     "tax": 139.2,
+     "total": 1609.43,
+     "tax": 98.23,
      "job": "burlington-1116-winter-garden",
-     "description": "Home Depot store 6375: Bldg. Materials, Fees. Sales tax estimated at 7%.",
+     "description": "Home Depot store 6375: Bldg. Materials, Fees. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": [
       {
        "date": "2026-11-05",
-       "amount": 1851.45
+       "amount": 1062.76
       },
       {
-       "date": "2026-11-15",
-       "amount": 276.35
+       "date": "2026-12-01",
+       "amount": 546.67
       }
      ]
     },
     {
      "ref": "0542671",
      "date": "2026-06-15",
-     "total": 260.55,
-     "tax": 17.05,
+     "total": 259.33,
+     "tax": 15.83,
      "job": "athleta-7640",
-     "description": "Home Depot store 261: Garden/Seasonal, Paint, Electrical. Sales tax estimated at 7%.",
+     "description": "Home Depot store 261: Garden/Seasonal, Paint, Electrical. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": [
       {
-       "date": "2026-11-15",
-       "amount": 45.52
-      },
-      {
        "date": "2026-12-01",
-       "amount": 215.03
+       "amount": 259.33
       }
      ]
     },
     {
      "ref": "0903173",
      "date": "2026-06-15",
-     "total": 362.73,
-     "tax": 23.73,
+     "total": 327.98,
+     "tax": 22.88,
      "job": "athleta-7640",
-     "description": "Home Depot store 256: Bldg. Materials. Sales tax estimated at 7%.",
+     "description": "Home Depot store 256: Bldg. Materials. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": [
       {
        "date": "2026-12-01",
-       "amount": 362.73
+       "amount": 65.0
       }
      ]
     },
     {
      "ref": "4522590",
      "date": "2026-06-21",
-     "total": 41.49,
-     "tax": 2.71,
+     "total": 41.69,
+     "tax": 2.91,
      "job": "athleta-7640",
-     "description": "Home Depot store 256: Paint, Bldg. Materials, Garden/Seasonal. Sales tax estimated at 7%.",
+     "description": "Home Depot store 256: Paint, Bldg. Materials, Garden/Seasonal. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
-     "payments": [
-      {
-       "date": "2026-12-01",
-       "amount": 41.49
-      }
-     ]
+     "payments": []
     },
     {
      "ref": "4541426",
      "date": "2026-06-21",
-     "total": 81.06,
-     "tax": 5.3,
+     "total": 81.44,
+     "tax": 5.68,
      "job": "athleta-7640",
-     "description": "Home Depot store 256: Paint. Sales tax estimated at 7%.",
+     "description": "Home Depot store 256: Paint. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
-     "payments": [
-      {
-       "date": "2026-12-01",
-       "amount": 81.06
-      }
-     ]
+     "payments": []
     },
     {
      "ref": "4543263",
      "date": "2026-06-21",
-     "total": 96.6,
-     "tax": 6.32,
+     "total": 96.15,
+     "tax": 5.87,
      "job": "athleta-7640",
-     "description": "Home Depot store 261: Hardware, Paint, Lumber. Sales tax estimated at 7%.",
+     "description": "Home Depot store 261: Hardware, Paint, Lumber. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
-     "payments": [
-      {
-       "date": "2026-12-01",
-       "amount": 96.6
-      }
-     ]
+     "payments": []
     },
     {
      "ref": "2101169",
      "date": "2026-06-23",
-     "total": 355.58,
-     "tax": 23.26,
+     "total": 353.92,
+     "tax": 21.6,
      "job": "homegoods-orlando",
-     "description": "Home Depot store 266: Garden/Seasonal, Hardware, Lumber. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Garden/Seasonal, Hardware, Lumber. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
-     "payments": [
-      {
-       "date": "2026-12-01",
-       "amount": 74.09
-      }
-     ]
+     "payments": []
     },
     {
      "ref": "1523259",
      "date": "2026-06-24",
-     "total": 377.15,
-     "tax": 24.67,
+     "total": 378.92,
+     "tax": 26.44,
      "job": "athleta-7640",
-     "description": "Home Depot store 256: Hardware, Garden/Seasonal. Sales tax estimated at 7%.",
+     "description": "Home Depot store 256: Hardware, Garden/Seasonal. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -570,10 +546,10 @@
     {
      "ref": "4902238",
      "date": "2026-07-01",
-     "total": 251.71,
-     "tax": 16.47,
+     "total": 226.53,
+     "tax": 14.82,
      "job": "general",
-     "description": "Home Depot store 253: Hardware, Bldg. Materials, Paint. Sales tax estimated at 7%.",
+     "description": "Home Depot store 253: Hardware, Bldg. Materials, Paint. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": []
@@ -581,10 +557,10 @@
     {
      "ref": "4902302",
      "date": "2026-07-01",
-     "total": 336.41,
-     "tax": 22.01,
+     "total": 319.07,
+     "tax": 20.87,
      "job": "general",
-     "description": "Home Depot store 253: Bldg. Materials. Sales tax estimated at 7%.",
+     "description": "Home Depot store 253: Bldg. Materials. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": []
@@ -592,10 +568,10 @@
     {
      "ref": "2544467",
      "date": "2026-07-03",
-     "total": 218.28,
-     "tax": 14.28,
+     "total": 217.26,
+     "tax": 13.26,
      "job": "personal",
-     "description": "Home Depot store 261: Kit/Bath. Sales tax estimated at 7%.",
+     "description": "Home Depot store 261: Kit/Bath. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Personal",
      "payments": []
@@ -603,10 +579,10 @@
     {
      "ref": "2512796",
      "date": "2026-07-13",
-     "total": 142.86,
-     "tax": 9.35,
+     "total": 142.19,
+     "tax": 8.68,
      "job": "homegoods-orlando",
-     "description": "Home Depot store 266: Garden/Seasonal, Bldg. Materials, Plumbing. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Garden/Seasonal, Bldg. Materials, Plumbing. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -614,10 +590,10 @@
     {
      "ref": "0513179",
      "date": "2026-07-15",
-     "total": 242.86,
-     "tax": 15.89,
+     "total": 241.72,
+     "tax": 14.75,
      "job": "homegoods-orlando",
-     "description": "Home Depot store 266: Paint, Bldg. Materials. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Paint, Bldg. Materials. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -625,10 +601,10 @@
     {
      "ref": "4532529",
      "date": "2026-07-21",
-     "total": 53.48,
-     "tax": 3.5,
+     "total": 53.23,
+     "tax": 3.25,
      "job": "homegoods-orlando",
-     "description": "Home Depot store 261: Hardware. Sales tax estimated at 7%.",
+     "description": "Home Depot store 261: Hardware. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -636,10 +612,10 @@
     {
      "ref": "3902863",
      "date": "2026-07-22",
-     "total": 112.31,
-     "tax": 7.35,
+     "total": 100.6,
+     "tax": 6.14,
      "job": "general",
-     "description": "Home Depot store 266: Hardware. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Hardware. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": []
@@ -647,10 +623,10 @@
     {
      "ref": "5533421",
      "date": "2026-07-30",
-     "total": 106.96,
-     "tax": 7.0,
+     "total": 106.46,
+     "tax": 6.5,
      "job": "homegoods-orlando",
-     "description": "Home Depot store 261: Hardware. Sales tax estimated at 7%.",
+     "description": "Home Depot store 261: Hardware. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -658,10 +634,10 @@
     {
      "ref": "8034135",
      "date": "2026-08-06",
-     "total": 400.61,
-     "tax": 26.21,
+     "total": 450.68,
+     "tax": 29.48,
      "job": "burlington-856-ocala",
-     "description": "Home Depot store 253: Bldg. Materials. Sales tax estimated at 7%.",
+     "description": "Home Depot store 253: Bldg. Materials. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -669,10 +645,10 @@
     {
      "ref": "5904239",
      "date": "2026-08-19",
-     "total": 197.79,
-     "tax": 12.94,
+     "total": 176.94,
+     "tax": 10.8,
      "job": "homegoods-orlando",
-     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -680,10 +656,10 @@
     {
      "ref": "4904598",
      "date": "2026-08-20",
-     "total": 351.23,
-     "tax": 22.98,
+     "total": 294.95,
+     "tax": 18.0,
      "job": "general",
-     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": []
@@ -691,10 +667,10 @@
     {
      "ref": "9900500",
      "date": "2026-08-25",
-     "total": 113.63,
-     "tax": 7.43,
+     "total": 101.6,
+     "tax": 6.2,
      "job": "general",
-     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": []
@@ -702,10 +678,10 @@
     {
      "ref": "1902139",
      "date": "2026-09-02",
-     "total": 151.34,
-     "tax": 9.9,
+     "total": 127.8,
+     "tax": 8.36,
      "job": "general",
-     "description": "Home Depot store 253: Bldg. Materials, Hardware. Sales tax estimated at 7%.",
+     "description": "Home Depot store 253: Bldg. Materials, Hardware. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": []
@@ -713,10 +689,10 @@
     {
      "ref": "0903058",
      "date": "2026-09-03",
-     "total": 273.51,
-     "tax": 17.89,
+     "total": 259.56,
+     "tax": 15.84,
      "job": "homegoods-orlando",
-     "description": "Home Depot store 266: Fees, Hardware, Lumber. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Fees, Hardware, Lumber. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -724,10 +700,10 @@
     {
      "ref": "9903131",
      "date": "2026-09-04",
-     "total": 79.96,
-     "tax": 5.23,
+     "total": 71.56,
+     "tax": 4.37,
      "job": "general",
-     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": []
@@ -735,10 +711,10 @@
     {
      "ref": "3510730",
      "date": "2026-09-10",
-     "total": 180.15,
-     "tax": 11.79,
+     "total": 219.38,
+     "tax": 14.35,
      "job": "burlington-856-ocala",
-     "description": "Home Depot store 253: Hardware. Sales tax estimated at 7%.",
+     "description": "Home Depot store 253: Hardware. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -746,10 +722,10 @@
     {
      "ref": "2510797",
      "date": "2026-09-11",
-     "total": 45.41,
-     "tax": 2.97,
+     "total": 51.09,
+     "tax": 3.34,
      "job": "burlington-856-ocala",
-     "description": "Home Depot store 253: Hardware. Sales tax estimated at 7%.",
+     "description": "Home Depot store 253: Hardware. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -757,10 +733,10 @@
     {
      "ref": "2613328",
      "date": "2026-09-11",
-     "total": 214.58,
-     "tax": 14.04,
+     "total": 250.05,
+     "tax": 16.36,
      "job": "burlington-856-ocala",
-     "description": "Home Depot store 253: Garden/Seasonal, Bldg. Materials, Hardware. Sales tax estimated at 7%.",
+     "description": "Home Depot store 253: Garden/Seasonal, Bldg. Materials, Hardware. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -768,10 +744,10 @@
     {
      "ref": "8093245",
      "date": "2026-09-15",
-     "total": 62.83,
-     "tax": 4.11,
+     "total": 70.68,
+     "tax": 4.62,
      "job": "burlington-856-ocala",
-     "description": "Home Depot store 253: Paint, Garden/Seasonal, Plumbing. Sales tax estimated at 7%.",
+     "description": "Home Depot store 253: Paint, Garden/Seasonal, Plumbing. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -779,10 +755,10 @@
     {
      "ref": "8905809",
      "date": "2026-09-15",
-     "total": 134.07,
-     "tax": 8.77,
+     "total": 120.05,
+     "tax": 7.33,
      "job": "burlington-856-ocala",
-     "description": "Home Depot store 266: Bldg. Materials, Paint. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Bldg. Materials, Paint. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -790,10 +766,10 @@
     {
      "ref": "5614126",
      "date": "2026-09-18",
-     "total": 70.22,
-     "tax": 4.59,
+     "total": 79.01,
+     "tax": 5.17,
      "job": "burlington-856-ocala",
-     "description": "Home Depot store 253: Hardware. Sales tax estimated at 7%.",
+     "description": "Home Depot store 253: Hardware. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -801,10 +777,10 @@
     {
      "ref": "5620528",
      "date": "2026-09-18",
-     "total": 153.41,
-     "tax": 10.04,
+     "total": 167.87,
+     "tax": 10.98,
      "job": "burlington-856-ocala",
-     "description": "Home Depot store 253: Hardware, Wall&Floor Cover, Paint. Sales tax estimated at 7%.",
+     "description": "Home Depot store 253: Hardware, Wall&Floor Cover, Paint. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -812,10 +788,10 @@
     {
      "ref": "5906624",
      "date": "2026-09-18",
-     "total": 120.14,
-     "tax": 7.86,
+     "total": 114.3,
+     "tax": 6.98,
      "job": "general",
-     "description": "Home Depot store 266: Bldg. Materials, Hardware, Plumbing. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Bldg. Materials, Hardware, Plumbing. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": []
@@ -823,10 +799,10 @@
     {
      "ref": "0033710",
      "date": "2026-09-23",
-     "total": 392.37,
-     "tax": 25.67,
+     "total": 390.98,
+     "tax": 23.86,
      "job": "homegoods-orlando",
-     "description": "Home Depot store 266: Hardware, Bldg. Materials, Lumber. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Hardware, Bldg. Materials, Lumber. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -834,10 +810,10 @@
     {
      "ref": "0033743",
      "date": "2026-09-23",
-     "total": 123.93,
-     "tax": 8.11,
+     "total": 123.35,
+     "tax": 7.53,
      "job": "homegoods-orlando",
-     "description": "Home Depot store 266: Hardware. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Hardware. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -848,7 +824,7 @@
      "total": 113.36,
      "tax": 7.42,
      "job": "barn-conversion-weirsdale",
-     "description": "Home Depot store 8447: Hardware. Sales tax estimated at 7%.",
+     "description": "Home Depot store 8447: Hardware. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -856,10 +832,10 @@
     {
      "ref": "5902179",
      "date": "2026-09-28",
-     "total": 413.23,
-     "tax": 27.03,
+     "total": 411.3,
+     "tax": 25.1,
      "job": "general",
-     "description": "Home Depot store 266: Bldg. Materials, Fees. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Bldg. Materials, Fees. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": []
@@ -867,21 +843,10 @@
     {
      "ref": "3034584",
      "date": "2026-09-30",
-     "total": 127.27,
-     "tax": 8.33,
+     "total": 93.18,
+     "tax": 5.69,
      "job": "homegoods-orlando",
-     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at 7%.",
-     "kind": "Materials",
-     "overhead": null,
-     "payments": []
-    },
-    {
-     "ref": "2902872",
-     "date": "2026-10-01",
-     "total": 199.64,
-     "tax": 13.06,
-     "job": "homegoods-orlando",
-     "description": "Home Depot store 266: Bldg. Materials, Paint, Lumber. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at the county rate. Less $33.49 of return 7191040 on 2026-11-15.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -889,10 +854,10 @@
     {
      "ref": "2902886",
      "date": "2026-10-01",
-     "total": 8.53,
-     "tax": 0.56,
+     "total": 8.49,
+     "tax": 0.52,
      "job": "general",
-     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": []
@@ -900,10 +865,10 @@
     {
      "ref": "2902889",
      "date": "2026-10-01",
-     "total": 69.28,
-     "tax": 4.53,
+     "total": 68.96,
+     "tax": 4.21,
      "job": "general",
-     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Bldg. Materials. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": []
@@ -911,10 +876,10 @@
     {
      "ref": "2902989",
      "date": "2026-10-01",
-     "total": 48.66,
-     "tax": 3.18,
+     "total": 48.44,
+     "tax": 2.96,
      "job": "general",
-     "description": "Home Depot store 266: Bldg. Materials, Paint. Sales tax estimated at 7%.",
+     "description": "Home Depot store 266: Bldg. Materials, Paint. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": []
@@ -923,7 +888,7 @@
      "ref": "0553175",
      "date": "2026-10-13",
      "total": 926.99,
-     "tax": 55.26,
+     "tax": 54.26,
      "job": "personal",
      "description": "Home Depot store 261: Garden/Seasonal, Electrical, Hardware.",
      "kind": "Materials",
@@ -934,7 +899,7 @@
      "ref": "9024444",
      "date": "2026-10-14",
      "total": 708.44,
-     "tax": 57.6,
+     "tax": 40.8,
      "job": "dms-fdva-nursing-home",
      "description": "Home Depot store 266: Lumber, Garden/Seasonal, Paint.",
      "kind": "Materials",
@@ -953,17 +918,6 @@
      "payments": []
     },
     {
-     "ref": "8905070",
-     "date": "2026-10-15",
-     "total": 169.74,
-     "tax": 11.1,
-     "job": "general",
-     "description": "Home Depot store 253: Wall&Floor Cover, Paint, Hardware. Sales tax estimated at 7%.",
-     "kind": "Materials",
-     "overhead": "Other",
-     "payments": []
-    },
-    {
      "ref": "7522371",
      "date": "2026-10-26",
      "total": 141.47,
@@ -978,7 +932,7 @@
      "ref": "5512192",
      "date": "2026-10-28",
      "total": 281.22,
-     "tax": 20.62,
+     "tax": 19.62,
      "job": "amazon-zpt1",
      "description": "Home Depot store 256: Garden/Seasonal, Plumbing, Hardware.",
      "kind": "Materials",
@@ -1010,21 +964,10 @@
     {
      "ref": "0341960",
      "date": "2026-11-02",
-     "total": 241.73,
-     "tax": 33.14,
+     "total": 188.88,
+     "tax": 11.52,
      "job": "general",
-     "description": "Home Depot store 6367: Millwork, Wall&Floor Cover.",
-     "kind": "Materials",
-     "overhead": "Other",
-     "payments": []
-    },
-    {
-     "ref": "0510362",
-     "date": "2026-11-02",
-     "total": 42.98,
-     "tax": 2.62,
-     "job": "general",
-     "description": "Home Depot store 6367: Wall&Floor Cover, Hardware.",
+     "description": "Home Depot store 6367: Millwork, Wall&Floor Cover. Less $52.85 of return 7191040 on 2026-11-15.",
      "kind": "Materials",
      "overhead": "Other",
      "payments": []
@@ -1043,10 +986,10 @@
     {
      "ref": "1532649",
      "date": "2026-11-11",
-     "total": 53.41,
-     "tax": 3.49,
+     "total": 53.66,
+     "tax": 3.74,
      "job": "amazon-zpt1",
-     "description": "Home Depot store 256: Paint. Sales tax estimated at 7%.",
+     "description": "Home Depot store 256: Paint. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -1054,10 +997,10 @@
     {
      "ref": "1901728",
      "date": "2026-11-11",
-     "total": 8.92,
-     "tax": 0.58,
+     "total": 8.97,
+     "tax": 0.63,
      "job": "amazon-zpt1",
-     "description": "Home Depot store 256: Paint. Sales tax estimated at 7%.",
+     "description": "Home Depot store 256: Paint. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -1065,10 +1008,10 @@
     {
      "ref": "7510779",
      "date": "2026-11-15",
-     "total": 265.94,
-     "tax": 17.4,
+     "total": 264.7,
+     "tax": 16.16,
      "job": "personal",
-     "description": "Home Depot store 6375: Garden/Seasonal. Sales tax estimated at 7%.",
+     "description": "Home Depot store 6375: Garden/Seasonal. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Personal",
      "payments": []
@@ -1076,10 +1019,10 @@
     {
      "ref": "4497987",
      "date": "2026-11-17",
-     "total": 634.47,
-     "tax": 41.51,
+     "total": 633.18,
+     "tax": 41.42,
      "job": "amazon-zfl9",
-     "description": "Home Depot store 6851, 8119: Plumbing, Fees. Sales tax estimated at 7%.",
+     "description": "Home Depot store 6851, 8119: Plumbing, Fees. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": null,
      "payments": []
@@ -1087,10 +1030,10 @@
     {
      "ref": "4550966",
      "date": "2026-11-28",
-     "total": 229.33,
-     "tax": 15.0,
+     "total": 266.6,
+     "tax": 16.27,
      "job": "personal",
-     "description": "Home Depot store 261: Garden/Seasonal. Sales tax estimated at 7%.",
+     "description": "Home Depot store 261: Garden/Seasonal. Sales tax estimated at the county rate.",
      "kind": "Materials",
      "overhead": "Personal",
      "payments": []
@@ -1126,7 +1069,7 @@
     "l&w",
     "l & w",
     "lw supply",
-    "abc supply"
+    "abc supply interiors"
    ],
    "type": "Materials",
    "creditLimit": 30000,
@@ -1146,7 +1089,7 @@
      "overhead": null,
      "payments": [
       {
-       "date": "2026-05-12",
+       "date": "2026-07-15",
        "amount": 479.66
       }
      ]
@@ -1162,7 +1105,7 @@
      "overhead": null,
      "payments": [
       {
-       "date": "2026-05-13",
+       "date": "2026-07-15",
        "amount": 458.95
       }
      ]
@@ -1178,7 +1121,7 @@
      "overhead": null,
      "payments": [
       {
-       "date": "2026-05-14",
+       "date": "2026-07-15",
        "amount": 65.55
       }
      ]
@@ -1194,12 +1137,8 @@
      "overhead": null,
      "payments": [
       {
-       "date": "2026-05-15",
-       "amount": 691.76
-      },
-      {
        "date": "2026-07-15",
-       "amount": 8395.23
+       "amount": 9086.99
       }
      ]
     },
@@ -1263,7 +1202,11 @@
      "payments": [
       {
        "date": "2026-07-15",
-       "amount": 448.74
+       "amount": 12.87
+      },
+      {
+       "date": "2026-07-27",
+       "amount": 435.87
       }
      ]
     },
@@ -1278,7 +1221,7 @@
      "overhead": null,
      "payments": [
       {
-       "date": "2026-07-15",
+       "date": "2026-07-27",
        "amount": 184.09
       }
      ]
@@ -1294,16 +1237,12 @@
      "overhead": null,
      "payments": [
       {
-       "date": "2026-07-15",
-       "amount": 1075.96
-      },
-      {
        "date": "2026-07-27",
-       "amount": 1537.37
+       "amount": 917.41
       },
       {
        "date": "2026-08-17",
-       "amount": 5368.7
+       "amount": 7064.62
       }
      ]
     },
@@ -1383,11 +1322,11 @@
      "payments": [
       {
        "date": "2026-08-17",
-       "amount": 2374.4
+       "amount": 678.48
       },
       {
        "date": "2026-10-19",
-       "amount": 1568.06
+       "amount": 3263.98
       }
      ]
     },
@@ -1451,11 +1390,11 @@
      "payments": [
       {
        "date": "2026-10-19",
-       "amount": 4458.31
+       "amount": 2762.39
       },
       {
        "date": "2026-11-04",
-       "amount": 2834.66
+       "amount": 4530.58
       }
      ]
     },
@@ -1775,7 +1714,7 @@
      "total": 5722.97,
      "tax": 588.45,
      "job": "general",
-     "description": "PO BENNY. Freight $85.00. Less return 329017921-00 of $3,311.16.",
+     "description": "PO BENNY. Freight $85.00. Less return 329017921-00 of $3,311.16 (9/10/26).",
      "kind": "Materials",
      "overhead": "Other",
      "payments": [
@@ -1807,7 +1746,7 @@
      "total": 8681.55,
      "tax": 557.35,
      "job": "burlington-856-ocala",
-     "description": "PO bur856. Freight $85.00.",
+     "description": "PO bur856. Freight $85.00. Paid $5,370.39 on 10/04/26 plus the $3,311.16 return credit.",
      "kind": "Materials",
      "overhead": null,
      "payments": [
@@ -1926,6 +1865,54 @@
       {
        "date": "2026-10-04",
        "amount": 159.96
+      }
+     ]
+    },
+    {
+     "ref": "99061360-99",
+     "date": "2026-07-31",
+     "total": 255.13,
+     "tax": 0.0,
+     "job": "general",
+     "description": "FBM service charge. Amount from the payment that covered it; date estimated.",
+     "kind": "Other",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-08-06",
+       "amount": 255.13
+      }
+     ]
+    },
+    {
+     "ref": "99062305-99",
+     "date": "2026-08-31",
+     "total": 88.26,
+     "tax": 0.0,
+     "job": "general",
+     "description": "FBM service charge. Amount from the payment that covered it; date estimated.",
+     "kind": "Other",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-09-04",
+       "amount": 88.26
+      }
+     ]
+    },
+    {
+     "ref": "99063224-99",
+     "date": "2026-09-30",
+     "total": 80.56,
+     "tax": 0.0,
+     "job": "general",
+     "description": "FBM service charge. Amount from the payment that covered it; date estimated.",
+     "kind": "Other",
+     "overhead": "Other",
+     "payments": [
+      {
+       "date": "2026-10-04",
+       "amount": 80.56
       }
      ]
     }

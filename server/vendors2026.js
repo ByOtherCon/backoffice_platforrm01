@@ -18,11 +18,16 @@ const days = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
 const open = (i) => r2(i.total - i.payments.reduce((n, p) => n + p.amount, 0));
 const jobInfo = (key) => JOBS.jobs.find((j) => j.key === key) ?? DATA.jobs[key] ?? null;
 
-// The vendor in the Admin list: the same name, or one that contains a word from the data (Sunbelt Rentals, Sunbelt Rentals Inc).
-async function findSupplier(t, v) {
-  const all = await t(`SELECT s.id, s.name, s.archived, s.credit_limit::float8 AS credit_limit, (SELECT count(*)::int FROM supplier_invoices WHERE supplier_id=s.id) AS n FROM suppliers s WHERE NOT s.one_time`);
-  const hits = all.filter((s) => norm(s.name) === norm(v.name) || v.match.some((m) => (' ' + norm(s.name) + ' ').includes(' ' + norm(m) + ' ')));
-  return hits.sort((a, b) => Number(a.archived) - Number(b.archived) || b.n - a.n || a.name.localeCompare(b.name))[0] ?? null;
+// The vendor in the Admin list: the same name first, else one with a word from the data (Sunbelt Rentals Inc). Vendors saved as
+// one-time purchases count too. All of them are returned, so bills already under any of them are never added twice.
+const words = (s) => ' ' + norm(s) + ' ';
+// A project name has a match word: as a whole word ('barn' is not Barnes), or for a long word also with the spaces taken out (Home Goods).
+const hasWord = (name, m) => words(name).includes(words(m)) || (norm(m).replace(/ /g, '').length >= 6 && norm(name).replace(/ /g, '').includes(norm(m).replace(/ /g, '')));
+async function findSuppliers(t, v) {
+  const all = await t(`SELECT s.id, s.name, s.archived, s.one_time, s.credit_limit::float8 AS credit_limit, (SELECT count(*)::int FROM supplier_invoices WHERE supplier_id=s.id) AS n FROM suppliers s`);
+  const exact = (s) => norm(s.name) === norm(v.name);
+  return all.filter((s) => exact(s) || v.match.some((m) => words(s.name).includes(words(m))))
+    .sort((a, b) => Number(exact(b)) - Number(exact(a)) || Number(a.archived) - Number(b.archived) || Number(a.one_time) - Number(b.one_time) || b.n - a.n || a.name.localeCompare(b.name));
 }
 
 // Where each job's bills go: the project added from 2026 Jobs, else the one project whose name has every match word, else General.
@@ -30,7 +35,7 @@ async function jobTargets(t) {
   const added = await addedMap(), projects = await t('SELECT id, name FROM projects ORDER BY name'), out = {};
   const keys = new Set(DATA.vendors.flatMap((v) => v.invoices.map((i) => i.job)).filter((k) => k !== 'general' && k !== 'personal'));
   for (const k of keys) {
-    const j = jobInfo(k), hits = j ? projects.filter((p) => j.match.every((m) => norm(p.name).includes(norm(m)))) : [];
+    const j = jobInfo(k), hits = j ? projects.filter((p) => j.match.every((m) => hasWord(p.name, m))) : [];
     const p = added[k] ? projects.find((x) => x.id === added[k]) : hits.length === 1 ? hits[0] : null;
     out[k] = { name: j?.name ?? k, projectId: p?.id ?? null, project: p?.name ?? null };
   }
@@ -51,23 +56,24 @@ function duplicateOf(i, existing, used) {
 async function qbPaymentCosts(t, v) {
   if (!v.qbPayments?.length) return [];
   const rows = await t(`SELECT id, status, vendor_name, txn_date, total::float8 AS total FROM qb_costs WHERE vendor_name IS NOT NULL`);
-  const named = rows.filter((r) => norm(r.vendor_name) === norm(v.name) || v.match.some((m) => (' ' + norm(r.vendor_name) + ' ').includes(' ' + norm(m) + ' ')));
+  const named = rows.filter((r) => norm(r.vendor_name) === norm(v.name) || v.match.some((m) => words(r.vendor_name).includes(words(m))));
   return named.filter((r) => r.txn_date && v.qbPayments.some((p) => Math.abs(p.amount - r.total) < 0.005 && days(day(r.txn_date), p.date) <= 5));
 }
-const existingBills = (t, supplierId) => (supplierId ? t('SELECT id, reference, invoice_date, total::float8 AS total, source FROM supplier_invoices WHERE supplier_id=$1', [supplierId]) : []);
+const existingBills = (t, ids) => (ids.length ? t('SELECT id, reference, invoice_date, total::float8 AS total, source FROM supplier_invoices WHERE supplier_id = ANY($1::uuid[])', [ids]) : []);
 
 export async function list() {
   const targets = await jobTargets(q);
   const vendors = [];
   for (const v of DATA.vendors) {
-    const s = await findSupplier(q, v), existing = await existingBills(q, s?.id);
+    const all = await findSuppliers(q, v), s = all[0] ?? null, existing = await existingBills(q, all.map((x) => x.id));
     const bills = v.invoices.filter((i) => !i.skip), used = new Set(), dup = bills.filter((i) => duplicateOf(i, existing, used));
     const missing = [...new Set(bills.filter((i) => targets[i.job] && !targets[i.job].projectId).map((i) => targets[i.job].name))];
-    const owedNow = s ? r2((await q(`SELECT COALESCE(SUM(si.total - COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE supplier_invoice_id=si.id),0)),0)::float8 AS o FROM supplier_invoices si WHERE si.supplier_id=$1`, [s.id]))[0].o) : 0;
+    const owedNow = s ? r2((await q(`SELECT COALESCE(SUM(si.total - COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE supplier_invoice_id=si.id),0)),0)::float8 AS o FROM supplier_invoices si WHERE si.supplier_id = ANY($1::uuid[])`, [all.map((x) => x.id)]))[0].o) : 0;
+    const jobs = [...new Set(bills.map((i) => i.job))].filter((k) => targets[k]?.projectId).map((k) => ({ job: targets[k].name, project: targets[k].project }));
     vendors.push({ key: v.key, name: v.name, type: v.type, account: v.account, creditLimit: v.creditLimit, source: v.source, owed: v.owed, owedAsOf: v.owedAsOf,
       count: bills.length, total: r2(bills.reduce((n, i) => n + i.total, 0)), onPlatform: dup.length, toAdd: bills.length - dup.length,
       skipped: v.invoices.filter((i) => i.skip).map((i) => ({ ref: i.ref, total: i.total, why: i.skip })),
-      supplier: s ? { id: s.id, name: s.name, creditLimit: s.credit_limit } : null, owedNow, jobsMissing: missing,
+      supplier: s ? { id: s.id, name: s.name, creditLimit: s.credit_limit } : null, otherNames: all.slice(1).map((x) => x.name), owedNow, jobsMissing: missing, jobs,
       personal: r2(bills.filter((i) => i.job === 'personal').reduce((n, i) => n + i.total, 0)),
       qbPayments: (await qbPaymentCosts(q, v)).reduce((o, r) => { const k = r.status === 'Imported' || r.status === 'Changed' ? 'inJobCosting' : r.status === 'New' ? 'toSetAside' : 'setAside'; o[k].push(r.total); return o; }, { inJobCosting: [], toSetAside: [], setAside: [] }) });
   }
@@ -78,10 +84,13 @@ export async function add(key) {
   const v = DATA.vendors.find((x) => x.key === key); if (!v) throw new HttpError(404, 'That vendor is not in the list.');
   return tx(async (t) => {
     await t(`SELECT pg_advisory_xact_lock(hashtext('vendors2026'))`);   // two clicks never add the bills twice
-    let s = await findSupplier(t, v);
+    const all = await findSuppliers(t, v); let s = all[0];
     if (!s) s = (await t(`INSERT INTO suppliers(name,provider_type,credit_limit) VALUES ($1,$2,$3) RETURNING id, name`, [v.name, v.type, v.creditLimit]))[0];
-    else if (v.creditLimit > 0 && !(s.credit_limit > 0)) await t('UPDATE suppliers SET credit_limit=$2 WHERE id=$1', [s.id, v.creditLimit]);   // a limit already set in Admin is kept
-    const targets = await jobTargets(t), existing = await existingBills(t, s.id), used = new Set();
+    else {
+      if (s.one_time) await t('UPDATE suppliers SET one_time=false WHERE id=$1', [s.id]);   // it is a regular vendor now, listed in Admin
+      if (v.creditLimit > 0 && !(s.credit_limit > 0)) await t('UPDATE suppliers SET credit_limit=$2 WHERE id=$1', [s.id, v.creditLimit]);   // a limit already set in Admin is kept
+    }
+    const targets = await jobTargets(t), existing = await existingBills(t, all.length ? all.map((x) => x.id) : [s.id]), used = new Set();
     const projectIds = [...new Set(v.invoices.map((i) => targets[i.job]?.projectId).filter(Boolean))];
     await lockProjects(t, projectIds);
     const out = { vendor: s.name, added: 0, addedTotal: 0, alreadyThere: [], toGeneral: new Set() };

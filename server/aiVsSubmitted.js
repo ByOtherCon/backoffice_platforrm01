@@ -23,10 +23,21 @@ const specOf = (o, input) => { try { return proposalSpec(input, { createdFor: o.
 const draftGc = (o, spec) => R.gcNames(o.gc_name, o.invitations).slice(1).find((g) => R.gcKey(g) === R.gcKey(spec.createdFor)) ?? o.gc_name;
 const keyOf = (t) => (t.tradeId ? 'id:' + t.tradeId : 'n:' + nameKey(t.trade));
 
-// The AI's trades (from a preview) as { trade, tradeId, amount, items }.
+// Trades that match the same app trade (FRAMING and DRYWALL both match "Framing & Drywall") are one trade: their scope lines are put
+// together, and so are their prices (no price when one of them has none, as for the proposal total).
+function mergeByKey(list) {
+  const by = new Map();
+  for (const t of list) {
+    const k = keyOf(t), e = by.get(k);
+    if (!e) by.set(k, { ...t, items: [...t.items] });
+    else { e.amount = e.amount == null || t.amount == null ? null : r2(e.amount + t.amount); e.items.push(...t.items); }
+  }
+  return [...by.values()];
+}
+// The AI's trades (from a preview) as { trade, tradeId, amount, items }, one per app trade.
 async function aiTradesOf(spec) {
   const m = await matchTrades(spec.trades.map((t) => ({ trade: t.title, amount: t.total ?? 0 })));
-  return spec.trades.map((t, i) => ({ trade: t.title, tradeId: m[i].tradeId, amount: t.total, items: t.items }));
+  return mergeByKey(spec.trades.map((t, i) => ({ trade: t.title, tradeId: m[i].tradeId, amount: t.total, items: t.items })));
 }
 
 // Compares one submission with the AI's last proposal and saves it. Returns the comparison, or null when there is nothing to compare.
@@ -55,7 +66,7 @@ export async function compareSubmission(submissionId, { before = null } = {}) {
     if (sp) sentScope = (await aiTradesOf(sp)).map((t) => ({ trade: t.trade, tradeId: t.tradeId, items: t.items }));
   } else if (!madeHere && Array.isArray(s.file_parsed?.scope)) {
     const sc = s.file_parsed.scope.filter((x) => x && x.trade), m = await matchTrades(sc.map((x) => ({ trade: x.trade, amount: 0 })));
-    sentScope = sc.map((x, i) => ({ trade: x.trade, tradeId: m[i].tradeId, items: Array.isArray(x.items) ? x.items.map(String) : [] }));
+    sentScope = mergeByKey(sc.map((x, i) => ({ trade: x.trade, tradeId: m[i].tradeId, amount: 0, items: Array.isArray(x.items) ? x.items.map(String) : [] })));
   }
   const names = new Map((await q('SELECT id, name FROM trades WHERE id = ANY($1::uuid[])', [[...ai, ...sent].map((t) => t.tradeId).filter(Boolean)])).map((t) => [t.id, t.name]));
   const scopeFor = (k) => sentScope?.find((x) => keyOf(x) === k)?.items ?? null;
@@ -76,7 +87,8 @@ export async function compareSubmission(submissionId, { before = null } = {}) {
     const k = keyOf({ tradeId: x.tradeId, trade: x.name }); if (seen.has(k)) continue; seen.add(k);
     rows.push({ trade: names.get(x.tradeId) || x.name, tradeId: x.tradeId ?? null, ai: null, submitted: r2(Number(x.amount)), diff: r2(Number(x.amount)), pct: null, change: 'Added By Estimator', added: (scopeFor(k) || []).slice(0, 30), removed: [] });
   }
-  const priced = ai.filter((t) => t.amount != null), aiTotal = priced.length ? r2(priced.reduce((n, t) => n + t.amount, 0)) : null;
+  // the AI's total only when it priced every trade (as the proposal's own total): otherwise a price the estimator filled in would count as a difference
+  const aiTotal = ai.length && ai.every((t) => t.amount != null) ? r2(ai.reduce((n, t) => n + t.amount, 0)) : null;
   const subTotal = r2(sent.reduce((n, t) => n + Number(t.amount), 0));
   await q(`INSERT INTO ai_submission_comparisons(opportunity_id,submission_id,draft_id,draft_seq,draft_at,gc,ai_total,submitted_total,scope_known,trades) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
     ON CONFLICT (submission_id) DO UPDATE SET draft_id=EXCLUDED.draft_id, draft_seq=EXCLUDED.draft_seq, draft_at=EXCLUDED.draft_at, gc=EXCLUDED.gc, ai_total=EXCLUDED.ai_total, submitted_total=EXCLUDED.submitted_total, scope_known=EXCLUDED.scope_known, trades=EXCLUDED.trades, created_at=now()`,
@@ -93,9 +105,10 @@ export async function compareMissing() {
   return { compared: n };
 }
 
-const view = (c) => ({ id: c.id, submissionId: c.submission_id, version: c.version, submittedDate: c.submitted_date, preview: c.draft_seq, previewAt: c.draft_at, gc: c.gc,
+const view = (c) => ({ id: c.id, submissionId: c.submission_id, version: c.version, submittedDate: c.submitted_date, preview: c.draft_seq, previewAt: c.draft_at, previewDate: c.draft_date, gc: c.gc,
   aiTotal: c.ai_total, submittedTotal: c.submitted_total, diff: c.ai_total == null ? null : r2(c.submitted_total - c.ai_total), pct: c.ai_total == null ? null : pctOf(c.submitted_total - c.ai_total, c.ai_total), scopeKnown: c.scope_known, trades: c.trades });
-const SELECT = `SELECT c.id, c.opportunity_id, c.submission_id, c.draft_seq, c.draft_at, c.gc, c.ai_total::float AS ai_total, c.submitted_total::float AS submitted_total, c.scope_known, c.trades,
+// draft_date: the day the AI's preview was made, in Eastern time (draft_at is a timestamp)
+const SELECT = `SELECT c.id, c.opportunity_id, c.submission_id, c.draft_seq, c.draft_at, (c.draft_at AT TIME ZONE 'America/New_York')::date::text AS draft_date, c.gc, c.ai_total::float AS ai_total, c.submitted_total::float AS submitted_total, c.scope_known, c.trades,
   s.version, s.submitted_date::text AS submitted_date FROM ai_submission_comparisons c JOIN submissions s ON s.id=c.submission_id AND s.voided_at IS NULL`;
 
 // The lead's comparisons, newest bid version first (a removed submission's comparison is not shown).

@@ -163,3 +163,29 @@ test('report: AI price vs submitted price by lead and trade, with quick reports 
   const e = (await call('POST', '/api/reports/run', src.presets.find((p) => p.name === 'AI vs submitted price by estimator'), owner)).body;
   assert.deepEqual(e.rows.map((r) => [r.estimator, r.count]), [['Juliana', 6]]);
 });
+
+test('two AI trades that match the same app trade are one trade, and so are two scope headings of the uploaded PDF', async () => {
+  const oid = await lead('Two headings');   // FRAMING and DRYWALL both match "Framing & Drywall"
+  await preview(oid, AI({ trades: [{ name: 'Framing', items: ['Metal stud framing.'], total: 10000 }, { name: 'Drywall', items: ['Hang and finish gypsum board.'], total: 30000 }] }));
+  aiReply = { trades: [{ trade: 'Framing', amount: 11000, items: ['Metal stud framing.'] }, { trade: 'Drywall', amount: 30000, items: ['Hang and finish gypsum board.'] }], total: 41000, warnings: [] };
+  assert.equal((await submit(oid, (await upload(oid)).fileId, [{ tradeId: tDry, amount: 41000 }])).status, 200);
+  const [c] = await compared(oid);
+  assert.deepEqual([c.aiTotal, c.submittedTotal, c.diff, c.pct], [40000, 41000, 1000, 2.5]);
+  assert.deepEqual(c.trades.map((t) => [t.trade, t.ai, t.submitted, t.diff, t.pct, t.change, t.added, t.removed]), [['Framing & Drywall', 40000, 41000, 1000, 2.5, 'Price Changed', [], []]]);
+});
+
+test('when the AI left a trade unpriced, the AI total is not shown, so the price the estimator filled in is not a difference', async () => {
+  const oid = await lead('Unpriced trade');
+  await preview(oid, AI({ trades: [{ name: 'Demolition', items: ['Remove existing floor finish.'], total: 10000 }, { name: 'Paint', items: ['Paint all new walls.'], total: null }] }));
+  aiReply = { trades: [{ trade: 'Demolition', amount: 10000, items: ['Remove existing floor finish.'] }, { trade: 'Paint', amount: 5000, items: ['Paint all new walls.'] }], total: 15000, warnings: [] };
+  assert.equal((await submit(oid, (await upload(oid)).fileId, [{ tradeId: tDemo, amount: 10000 }, { tradeId: tPaint, amount: 5000 }])).status, 200);
+  const [c] = await compared(oid);
+  assert.deepEqual([c.aiTotal, c.submittedTotal, c.diff, c.pct], [null, 15000, null, null]);
+  assert.deepEqual(c.trades.map((t) => [t.trade, t.ai, t.submitted, t.diff, t.change]), [['Demolition', 10000, 10000, 0, 'Same Price'], ['Paint', null, 5000, null, 'AI Left Unpriced']]);
+});
+
+test('the day of the AI\'s preview is the Eastern day, not the UTC day', async () => {
+  const oid = (await q(`SELECT id FROM opportunities WHERE name='Unpriced trade'`))[0].id;
+  await q(`UPDATE ai_submission_comparisons SET draft_at='2026-12-05T01:30:00Z' WHERE opportunity_id=$1`, [oid]);   // 8:30 pm on Dec 4 in Orlando
+  const [c] = await compared(oid); assert.equal(c.previewDate, '2026-12-04');
+});

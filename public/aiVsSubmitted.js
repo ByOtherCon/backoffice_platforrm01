@@ -11,7 +11,7 @@ const signedPct = (p) => (p == null ? '' : ` (${p > 0 ? '+' : ''}${p.toFixed(1)}
 function comparison(c) {
   const lines = c.trades.filter((t) => t.added.length || t.removed.length);
   return h('div', { style: 'margin-top:.6rem' },
-    h('div', { class: 'muted', style: 'font-size:13px' }, `Bid version ${c.version}, submitted ${fmtDay(c.submittedDate)} · compared with AI Preview ${c.preview} (${fmtDay(c.previewAt)}) · for ${c.gc}`),
+    h('div', { class: 'muted', style: 'font-size:13px' }, `Bid version ${c.version}, submitted ${fmtDay(c.submittedDate)} · compared with AI Preview ${c.preview} (${fmtDay(c.previewDate)}) · for ${c.gc}`),
     h('p', { style: 'margin:.3rem 0' }, h('strong', {}, 'AI proposed '), usd(c.aiTotal), h('strong', {}, ' / Submitted '), usd(c.submittedTotal), h('strong', {}, ' / Difference '), signedUsd(c.diff) + signedPct(c.pct)),
     h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Trade', 'AI Proposed', 'Submitted', 'Difference', 'Change'].map((x) => h('th', {}, x)))),
       h('tbody', {}, c.trades.map((t) => h('tr', {}, h('td', {}, t.trade), h('td', { class: 'n' }, usd(t.ai)), h('td', { class: 'n' }, usd(t.submitted)), h('td', { class: 'n' }, signedUsd(t.diff) + signedPct(t.pct)), h('td', {}, t.change)))))),

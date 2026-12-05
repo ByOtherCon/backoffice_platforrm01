@@ -21,6 +21,7 @@ import { planSources, preparePlans, forgetPlans, fixFor } from './plans.js';
 import { proposalSpec, proposalDocx, proposalPdf, priceText, defaultTemplate, checkTemplate } from './proposalDoc.js';
 import { saveFile, checkFile, sha256 as shaOf, UPLOAD_DIR } from './documents.js';
 import { matchTrades } from './estimating.js';
+import { learnedNotes } from './aiVsSubmitted.js';
 import * as folders from './folders.js';
 import * as SP from './sharepoint.js';
 import { cleanName, todayEastern } from '../src/lib/estimating.ts';
@@ -120,7 +121,9 @@ const MAX_SHEET = 600000;
 export async function systemPrompt(sheet = null) {
   const sh = sheet ?? await estimatingSheet();
   const fromSp = sh.files.length ? `\n\n---\n\n# The current estimating sheet (from the "${SHEET_FOLDER}" folder in SharePoint)\n\nThese are byOther's current prices and rates. Where they differ from the instructions above, use these. When you price, say which file the rate came from.\n\n${sh.text}` : '';
-  return `${APP_RULES}\n\n# byOther estimating instructions (the estimating sheet)\n\n${(await getInstructions()).text}${fromSp}\n\n---\n\n${STYLE()}`;
+  // what the estimators changed in past AI proposals before submitting them (computed from the comparisons, not by the AI)
+  const learned = (await learnedNotes().catch(() => null))?.text, fromSubmitted = learned ? `\n\n---\n\n${learned}` : '';
+  return `${APP_RULES}\n\n# byOther estimating instructions (the estimating sheet)\n\n${(await getInstructions()).text}${fromSp}${fromSubmitted}\n\n---\n\n${STYLE()}`;
 }
 
 const LINE = { type: 'object', required: ['text'], properties: { text: { type: 'string', description: 'The words of the line, no bullet character.' },

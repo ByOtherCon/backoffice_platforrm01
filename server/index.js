@@ -44,6 +44,7 @@ import * as cal from './calendar.js';
 import * as sms from './sms.js';
 import * as esign from './esign.js';
 import * as ec from './estimateChat.js';
+import * as avs from './aiVsSubmitted.js';
 import * as qbi from './qbImport.js';
 import * as acc from './access.js';
 import * as gl from './googleLogin.js';
@@ -369,9 +370,13 @@ route('GET', '/api/opportunity-files/:fid', async ({ res, user, params }) => {
   fs.createReadStream(d.file).pipe(res); return 'sent';
 });
 route('PUT', '/api/opportunities/:id/trade-prices', async ({ user, params, body }) => { await es.setTradePrices(estWrite(user), uuid(params.id), body.prices); return { ok: true }; });
-route('POST', '/api/opportunities/:id/submissions', async ({ user, params, body }) => es.addSubmission(estWrite(user), uuid(params.id), body));
+// a submission is compared with the AI's last proposal for the lead right away; a problem there never stops the submission
+route('POST', '/api/opportunities/:id/submissions', async ({ user, params, body }) => { const r = await es.addSubmission(estWrite(user), uuid(params.id), body); await avs.compareSubmission(r.id).catch((e) => console.error('AI vs submitted comparison failed', e.message)); return r; });
 route('PUT', '/api/opportunities/:id/submissions/:sid', async ({ user, params, body }) => { await es.editSubmission(estWrite(user), uuid(params.id), uuid(params.sid), body); return { ok: true }; });
 route('POST', '/api/opportunities/:id/submissions/:sid/void', async ({ user, params, body }) => { await es.voidSubmission(estWrite(user), uuid(params.id), uuid(params.sid), body.reason); return { ok: true }; });
+// AI proposal vs submitted proposal: the lead's comparisons, and what the AI learned from all of them (added to its instructions)
+route('GET', '/api/opportunities/:id/ai-vs-submitted', async ({ user, params }) => { estRead(user); return avs.forLead(uuid(params.id)); });
+route('GET', '/api/estimating/ai-learning', async ({ user }) => { estRead(user); return avs.learnedNotes(); });
 route('GET', '/api/followups', async ({ req, user }) => { estRead(user); return fu.list({ filter: q1(req, 'filter') }); });
 route('GET', '/api/opportunities/:id/followup', async ({ user, params }) => { estRead(user); return fu.get(user, uuid(params.id)); });
 route('POST', '/api/opportunities/:id/followup/log', async ({ user, params, body }) => fu.logActivity(estWrite(user), uuid(params.id), body));
@@ -559,6 +564,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   server.listen(port, () => { console.log(`by Other Desk Platform on port ${port}`); bd.startScheduler(); sms.startScheduler(); setTimeout(() => import('./subVerify.js').then((m) => m.fileComplianceDocs()).then((r) => r.filed && console.log(`Filed ${r.filed} compliance document(s) in the Subcontractors folders.`)).catch((e) => console.error('compliance filing', e.message)), 30000); track.startScheduler(); esign.startScheduler(); bd.retierOnce().catch((e) => console.error('retier', e.message)); dc.backfillHashes().then((n) => n && console.log(`Fingerprinted ${n} saved file${n === 1 ? '' : 's'}.`)).catch((e) => console.error('fingerprint', e.message)); tc.ensureDefaultPins().then((n) => n && console.log(`Gave ${n} employee${n === 1 ? '' : 's'} the automatic time clock PIN (last 4 of the phone, else 0000).`)).catch((e) => console.error('default PINs', e.message)); setTimeout(() => folders.syncGcs(), 20000); setInterval(() => folders.syncGcs(), 3600000); setInterval(() => { qbo.status().then((st) => st.connected && st.connectedEnvironment === st.environment ? qbi.sync().then(() => qbc.sync()) : null).catch((e) => console.error('QuickBooks sync', e.message)); }, 3600000); setInterval(() => fu.closeDueCases().catch((e) => console.error('follow-up sweep', e.message)), 3600000); });
   const watch = () => cp.scan().then(() => cp.scanNtos()).then(() => cp.retryAlerts()).then(() => cp.sendQueued()).then(() => cp.purgeOld()).catch((e) => console.error('compliance scan failed', e.message));
   setTimeout(watch, 15_000); setInterval(watch, 6 * 3600_000);
+  setTimeout(() => avs.compareMissing().then((r) => r.compared && console.log(`Compared ${r.compared} earlier submissions with the AI's proposals.`)).catch((e) => console.error('AI vs submitted backfill failed', e.message)), 20_000);
 }
 
 process.on('unhandledRejection', (e) => console.error('unhandled', e));

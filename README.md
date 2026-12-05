@@ -52,6 +52,7 @@ Super Admin (owner only) · Sub Admin (can approve vendor payments, change pay r
 ## Layout
 - `src/lib/` pure rules, each with tests: `costing`, `payroll`, `compliance`, `estimating`, `overhead`, `forecast`, `split`
 - `server/` the API (one file per area) · `public/` the screens · `db/` migrations · `test/` ~135 tests
+- **The look.** Every row of tabs (the main sections along the top, the project spaces, Estimating's Bid Opportunities / Proposal Tracker / Submittal Tracker, Admin, Messages...) is a row of folder tabs: the chosen one is the folder in front and joins the page. Buttons have depth (they lift on hover and press in when clicked); the main action of a page is a bold gradient button; a chosen option (Mine / All, chips, trade bubbles) lights up. **Light or dark**: the Dark / Light button in the header (on a phone, under More) switches the look on that device; until someone chooses, it follows their phone or computer setting. All colours are values at the top of `public/style.css` (one set for light, one for dark); `public/theme.js` applies the choice before the page draws.
 
 ## Estimating workflow (how an opportunity moves)
 - **Bid Opportunities** lists New opportunities only (Gmail BuildingConnected invitations, CSV, or **+ Opportunity**). A New one is declined automatically a set number of days after its bid due date (default 2, changeable on the Insights tab) and the system writes that in its Notes. No due date means it never expires.

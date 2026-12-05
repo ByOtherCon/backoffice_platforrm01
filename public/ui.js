@@ -80,3 +80,18 @@ export function formModal(title, fields, onSave, saveLabel = 'Save') {
 }
 
 export const num = (v = '', extra = {}) => h('input', { type: 'number', step: '0.01', min: '0', value: v, ...extra });
+
+// ---- light / dark. A person's choice is kept on this device; until they choose, their phone or computer setting is used.
+export const themeNow = () => { const t = document.documentElement.getAttribute('data-theme'); if (t === 'light' || t === 'dark') return t; try { return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; } catch { return 'light'; } };
+export function setTheme(t) {
+  document.documentElement.setAttribute('data-theme', t);
+  try { localStorage.setItem('theme', t); } catch { /* private window: it lasts until the page is closed */ }
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', t === 'dark' ? '#101318' : '#1B1462');
+}
+// The button that switches: it shows the theme it switches to.
+export function themeButton(extra = {}) {
+  const b = h('button', { type: 'button', class: 'small theme-toggle', ...extra });
+  const draw = () => { const dark = themeNow() === 'dark'; b.textContent = dark ? '\u2600 Light' : '\u263E Dark'; b.title = dark ? 'Switch to the light look' : 'Switch to the dark look'; };
+  b.onclick = () => { setTheme(themeNow() === 'dark' ? 'light' : 'dark'); draw(); }; draw();
+  return b;
+}

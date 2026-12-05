@@ -1,5 +1,5 @@
 // by Other Desk Platform front end. All data is inserted with textContent (never innerHTML).
-import { h, usd, pct, cls, notice, guard, oneAtATime, folderError, modal, formModal, field, todayStr, num } from '/ui.js';
+import { h, usd, pct, cls, notice, guard, oneAtATime, folderError, modal, formModal, field, todayStr, num, themeButton } from '/ui.js';
 import * as estimating from '/estimating.js';
 import { addressBlock } from '/address.js';
 import { pickFromSharePoint } from '/spPicker.js';
@@ -42,7 +42,7 @@ function shell(active, content) {
     h('header', { class: 'top' },
       h('a', { href: '#/dashboard' }, h('img', { class: 'logo', src: '/logo.png', alt: 'ByOther Construction' })),
       h('nav', {}, nav.map(([id, label]) => h('a', { href: '#/' + id, class: active === id ? 'on' : '' }, label, id === 'messages' ? h('span', { class: 'bubble', id: 'msg-bubble', style: 'display:none' }) : ''))),
-      h('button', { class: 'small', id: 'bell', onclick: openNotifications, title: 'Notifications' }, 'Alerts'),
+      h('button', { class: 'small', id: 'bell', onclick: openNotifications, title: 'Notifications' }, 'Alerts'), themeButton(),
       h('span', { class: 'who' }, `${state.user.name || state.user.email} · ${state.user.role}`),
       state.googleOnly ? '' : h('button', { class: 'small', onclick: changePasswordForm, title: 'Change your password' }, 'Password'),
       h('button', { class: 'small', onclick: async () => { await api('POST', '/logout', {}); state.user = null; render(); } }, 'Sign out')),

@@ -1,6 +1,6 @@
 // Compliance, Vendor Balances: for each vendor in the Admin vendors list, the credit limit, what is owed today, what was paid this year,
-// and where the open balance sits: by project (active or inactive), General (company overhead or not on a project), or Personal.
-// An invoice's open balance is spread over its lines in proportion to their amounts.
+// and by project (active or inactive), General (company overhead or not on a project) and Personal: what was billed, paid and is still
+// owed. An invoice's payments and open balance are spread over its lines in proportion to their amounts.
 import { q } from './db.js';
 
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -23,16 +23,18 @@ export async function vendorBalances() {
   const paidBy = new Map(paidYear.map((r) => [r.supplier_id, r.paid]));
   const bySupplier = new Map(suppliers.map((s) => [s.id, { s, owed: 0, open: [], where: new Map() }]));
   for (const i of invoices) {
-    const v = bySupplier.get(i.supplier_id), left = r2(i.total - i.paid); if (!v || left <= 0.004) continue;
+    const v = bySupplier.get(i.supplier_id); if (!v) continue;
+    const left = Math.max(0, r2(i.total - i.paid)), paid = Math.min(i.paid, i.total);
     const ls = linesBy.get(i.id) ?? [], sum = ls.reduce((n, l) => n + l.amount, 0), names = [];
-    const share = ls.length && sum > 0 ? ls.map((l) => ({ l, amt: (left * l.amount) / sum })) : [{ l: null, amt: left }];
-    for (const { l, amt } of share) {
+    const share = ls.length && sum > 0 ? ls.map((l) => ({ l, f: l.amount / sum })) : [{ l: null, f: 1 }];
+    for (const { l, f } of share) {
       const key = l?.project_id ?? (l?.overhead_category === 'Personal' ? 'personal' : 'general');
       const name = l?.project_id ? l.project + (l.deleted ? ' (deleted project)' : '') : key === 'personal' ? 'Personal' : 'General';
       const state = l?.project_id ? (l.deleted ? 'Deleted' : l.active ? 'Active' : 'Inactive') : null;
-      const w = v.where.get(key) ?? { projectId: l?.project_id ?? null, name, state, owed: 0, count: 0 };
-      w.owed += amt; w.count++; v.where.set(key, w); if (!names.includes(name)) names.push(name);
+      const w = v.where.get(key) ?? { projectId: l?.project_id ?? null, name, state, billed: 0, paid: 0, owed: 0, count: 0 };
+      w.billed += i.total * f; w.paid += paid * f; w.owed += left * f; w.count++; v.where.set(key, w); if (!names.includes(name)) names.push(name);
     }
+    if (left <= 0.004) continue;
     v.owed += left;
     v.open.push({ id: i.id, reference: i.reference, date: day(i.invoice_date), total: r2(i.total), open: left, where: names.join(', ') });
   }
@@ -41,7 +43,7 @@ export async function vendorBalances() {
     owed = r2(owed); const limit = s.credit_limit > 0 ? s.credit_limit : null;
     return { id: s.id, name: s.name, type: s.provider_type, archived: s.archived, creditLimit: limit, owed, available: limit == null ? null : r2(limit - owed), overLimit: limit != null && owed > limit + 0.004,
       paidThisYear: r2(paidBy.get(s.id) ?? 0), openCount: open.length, oldestOpen: open.reduce((m, i) => (i.date && (!m || i.date < m) ? i.date : m), null),
-      byProject: [...where.values()].map((w) => ({ ...w, owed: r2(w.owed) })).filter((w) => w.owed > 0.004).sort((a, b) => rank(a) - rank(b) || b.owed - a.owed || a.name.localeCompare(b.name)),
+      byProject: [...where.values()].map((w) => ({ ...w, billed: r2(w.billed), paid: r2(w.paid), owed: r2(w.owed) })).filter((w) => w.billed > 0.004).sort((a, b) => b.owed - a.owed || rank(a) - rank(b) || b.billed - a.billed || a.name.localeCompare(b.name)),
       open: open.sort((a, b) => String(a.date).localeCompare(String(b.date))) };
   }).filter((v) => v.owed > 0.004 || (!v.archived && (v.creditLimit != null || v.paidThisYear > 0)))
     .sort((a, b) => b.owed - a.owed || a.name.localeCompare(b.name));

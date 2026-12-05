@@ -101,6 +101,8 @@ route('GET', '/api/admin/jobs-2026', async ({ user }) => { adminOnly(user); retu
 route('POST', '/api/admin/jobs-2026/:key/add', async ({ user, params }) => { adminOnly(user); return (await import('./jobs2026.js')).add(String(params.key)); });
 route('GET', '/api/admin/vendor-bills-2026', async ({ user }) => { adminOnly(user); return (await import('./vendors2026.js')).list(); });
 route('POST', '/api/admin/vendor-bills-2026/:key/add', async ({ user, params }) => { adminOnly(user); return (await import('./vendors2026.js')).add(String(params.key)); });
+route('POST', '/api/admin/vendor-bills-2026/:key/place', async ({ user, params }) => { adminOnly(user); return (await import('./vendors2026.js')).place(String(params.key)); });
+route('PUT', '/api/admin/vendor-bills-2026/jobs/:key', async ({ user, params, body }) => { adminOnly(user); return (await import('./vendors2026.js')).pickJob(String(params.key), body?.projectId === 'general' ? 'general' : body?.projectId ? uuid(body.projectId) : null); });
 route('GET', '/api/admin/login-time', async ({ user }) => { auth.requireRole(user, auth.APPROVERS); return lt.today(); });
 
 // People who can be assigned estimating work: the owner, Sub Admins, and Estimators

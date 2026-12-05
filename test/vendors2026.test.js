@@ -8,7 +8,7 @@ const { server } = await import('../server/index.js');
 const { hashPassword } = await import('../server/auth.js');
 const { DATA } = await import('../server/vendors2026.js');
 
-let base, owner, asst, zpt1, homegoods;
+let base, owner, asst, zpt1, homegoods, ocala;
 const call = async (method, path, body, cookie) => { const r = await fetch(base + path, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) }, body: body ? JSON.stringify(body) : undefined }); const t = await r.text(); let b = null; try { b = t ? JSON.parse(t) : null; } catch { b = t; } return { status: r.status, body: b }; };
 const login = async (email) => (await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: 'correct horse battery' }) })).headers.get('set-cookie').split(';')[0];
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -85,6 +85,33 @@ test('Sunbelt: bills go on the job by address, General when the job is not on th
   assert.match(ocala.description, /^For Burlington #856 Ocala, which is not on the platform\./); assert.equal(ocala.overhead_category, 'Other'); assert.equal(ocala.item_kind, 'Equipment');
 });
 
+test('a job with no matching project: pick its project, and Move To Jobs puts the bills already on General onto it', async () => {
+  const [{ id: g }] = await q(`SELECT id FROM gcs WHERE name='Retail GC'`);
+  [{ id: ocala }] = await q(`INSERT INTO projects(name,gc_id,client,address,active) VALUES ('BUR 856 Store Refresh',$1,'Burlington','2403 SW 27th Ave',false) RETURNING id`, [g]);
+  let l = (await call('GET', '/api/admin/vendor-bills-2026', null, owner)).body, job = l.jobs.find((j) => j.key === 'burlington-856-ocala');
+  assert.equal(job.projectId, null); assert.equal(job.how, 'No project matches');
+  assert.ok(job.vendors.some((x) => x.name === 'Foundation Building Materials' && x.count === 9));
+  assert.equal((await call('PUT', '/api/admin/vendor-bills-2026/jobs/burlington-856-ocala', { projectId: ocala }, asst)).status, 403);
+  assert.equal((await call('PUT', '/api/admin/vendor-bills-2026/jobs/nope', { projectId: ocala }, owner)).status, 404);
+  assert.equal((await call('PUT', '/api/admin/vendor-bills-2026/jobs/burlington-856-ocala', { projectId: ocala }, owner)).status, 200);
+  l = (await call('GET', '/api/admin/vendor-bills-2026', null, owner)).body; job = l.jobs.find((j) => j.key === 'burlington-856-ocala');
+  assert.equal(job.projectId, ocala); assert.equal(job.how, 'Picked');
+  const sun = l.vendors.find((v) => v.key === 'sunbelt'); assert.equal(sun.toMove, 1); assert.equal(sun.toMoveTotal, 695.03);
+  const m = (await call('POST', '/api/admin/vendor-bills-2026/sunbelt/place', {}, owner)).body;
+  assert.equal(m.moved, 1); assert.equal(m.movedTotal, 695.03);
+  const [b] = await q(`SELECT si.description, sa.project_id, sa.overhead_category FROM supplier_invoices si JOIN supplier_allocations sa ON sa.supplier_invoice_id=si.id WHERE si.reference='183336156-0005'`);
+  assert.equal(b.project_id, ocala); assert.equal(b.overhead_category, null); assert.equal(b.description, 'Rental at 2403 SW 27th Ave, Ocala.');
+  assert.equal((await call('POST', '/api/admin/vendor-bills-2026/sunbelt/place', {}, owner)).body.moved, 0);
+  const s = (await call('GET', '/api/compliance/vendor-balances', null, owner)).body.vendors.find((v) => v.name === 'Sunbelt Rentals Inc');
+  assert.deepEqual(s.byProject.find((w) => w.projectId === ocala), { projectId: ocala, name: 'BUR 856 Store Refresh', state: 'Inactive', billed: 695.03, paid: 0, owed: 695.03, count: 1 });
+  assert.equal(s.byProject.find((w) => w.name === 'General').owed, r2(103.01 + 2649.59));
+  // picking General keeps a job's bills off any project; clearing the pick goes back to matching
+  await call('PUT', '/api/admin/vendor-bills-2026/jobs/barn-conversion-weirsdale', { projectId: 'general' }, owner);
+  assert.equal((await call('GET', '/api/admin/vendor-bills-2026', null, owner)).body.jobs.find((j) => j.key === 'barn-conversion-weirsdale').how, 'General (picked)');
+  await call('PUT', '/api/admin/vendor-bills-2026/jobs/barn-conversion-weirsdale', { projectId: null }, owner);
+  assert.equal((await call('GET', '/api/admin/vendor-bills-2026', null, owner)).body.jobs.find((j) => j.key === 'barn-conversion-weirsdale').how, 'No project matches');
+});
+
 test('Home Depot: added to Admin with its limit, personal purchases kept apart, and a receipt already entered is not added again', async () => {
   const hd = vendor('home-depot'), dup = hd.invoices.find((i) => openOf(i) === 0 && i.job !== 'personal');
   const [{ id: sid }] = await q(`INSERT INTO suppliers(name,provider_type) VALUES ('Home Depot','Materials') RETURNING id`);
@@ -134,7 +161,12 @@ test('L&W and FBM: paid in full, shown with what was paid this year and nothing 
   const lw = vb.vendors.find((v) => v.name === 'L&W Supply'), fbm = vb.vendors.find((v) => v.name === 'Foundation Building Materials');
   assert.equal(lw.owed, 0); assert.equal(lw.creditLimit, 25000);   // a limit already set in Admin is kept
   assert.equal(lw.paidThisYear, r2(vendor('lw-supply').invoices.reduce((n, i) => n + i.total, 0)));
-  assert.equal(fbm.owed, 0); assert.equal(fbm.available, null); assert.deepEqual(fbm.byProject, []);
+  assert.equal(fbm.owed, 0); assert.equal(fbm.available, null);
+  // paid vendors still show what each project was billed and paid: FBM's Burlington orders on the Ocala project, BENNY orders on General
+  const fd = vendor('fbm'), onOcala = r2(fd.invoices.filter((i) => i.job === 'burlington-856-ocala').reduce((n, i) => n + i.total, 0));
+  assert.deepEqual(fbm.byProject.map((w) => [w.name, w.billed, w.paid, w.owed]), [['BUR 856 Store Refresh', onOcala, onOcala, 0], ['General', r2(41204.42 - onOcala), r2(41204.42 - onOcala), 0]]);
+  const lwb = Object.fromEntries(lw.byProject.map((w) => [w.name, w.billed]));
+  assert.equal(lwb['HomeGoods Orlando'], 40442.59); assert.equal(lwb.General, 2004.32 + 12130.01);   // Winter Garden is not on the platform here
   assert.equal(vb.totalOwed, r2(10179.77 + vendor('home-depot').owed));
   assert.deepEqual(vb.vendors.slice(0, 2).map((v) => v.name), ['The Home Depot', 'Sunbelt Rentals Inc']);
 });

@@ -65,6 +65,11 @@ export function modal(title, content, opts = {}) {
   document.body.append(bg); start = formState(box); return bg;
 }
 
+// A day for a DATE value ('2026-12-04', shown as Dec 4, 2026) and for a timestamp (created_at, UTC in the JSON), shown as the day it was
+// where the viewer is: 8:30 pm Eastern on Dec 4 is '2026-12-05T01:30:00Z' and is shown as Dec 4, not Dec 5.
+const dayFmt = { month: 'short', day: 'numeric', year: 'numeric' };
+export const day = (d) => (d ? new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', dayFmt) : '—');
+export const when = (ts) => (ts ? new Date(ts).toLocaleDateString('en-US', dayFmt) : '—');
 export const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 export const field = (label, input, cls2 = '') => h('div', { class: cls2 }, h('label', {}, label), input);

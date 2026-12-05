@@ -31,6 +31,7 @@ import * as pw from './passwords.js';
 import * as ct from './contracts.js';
 import * as pd from './projectDraft.js';
 import * as cod from './changeOrderDoc.js';
+import * as ppr from './projectProposals.js';
 import { projectsHome } from './projectsHome.js';
 import * as ph from './projectsHome.js';
 import * as qbc from './qbCosts.js';
@@ -117,6 +118,13 @@ route('DELETE', '/api/projects/:id/change-orders/:cid/file', async ({ user, para
 route('POST', '/api/projects/:id/change-orders', async ({ user, params, body }) => { await auth.requireProject(user, uuid(params.id)); return pj.addChangeOrder(params.id, body); });
 route('PUT', '/api/projects/:id/change-orders/:cid', async ({ user, params, body }) => { await auth.requireProject(user, uuid(params.id)); await pj.updateChangeOrder(params.id, uuid(params.cid), body); return { ok: true }; });
 route('DELETE', '/api/projects/:id/change-orders/:cid', async ({ user, params }) => { await auth.requireProject(user, uuid(params.id)); await pj.deleteChangeOrder(params.id, uuid(params.cid)); return { ok: true }; });
+// Proposals and change order proposals written on a live project (the official proposal document; Mark Approved adds the change orders).
+route('GET', '/api/projects/:id/proposals', async ({ user, params }) => { await auth.requireProject(user, uuid(params.id)); return ppr.listProposals(params.id); });
+route('POST', '/api/projects/:id/proposals/preview', async ({ res, user, params, body }) => { manage(user); const f = await ppr.previewPdf(uuid(params.id), body); res.writeHead(200, fileHead({ mime: 'application/pdf', name: f.name })); res.end(f.bytes); return 'sent'; });
+route('POST', '/api/projects/:id/proposals', async ({ user, params, body }) => { manage(user); return ppr.createProposal(user, uuid(params.id), body); });
+route('PUT', '/api/projects/:id/proposals/:pid', async ({ user, params, body }) => { manage(user); return ppr.reviseProposal(user, uuid(params.id), uuid(params.pid), body); });
+route('POST', '/api/projects/:id/proposals/:pid/status', async ({ user, params, body }) => { manage(user); return ppr.setStatus(uuid(params.id), uuid(params.pid), body.status); });
+route('POST', '/api/projects/:id/proposals/:pid/approve', async ({ user, params, body }) => { manage(user); return ppr.approveProposal(user, uuid(params.id), uuid(params.pid), body); });
 
 // Progress billing and costs. Reads: Admin/Sub-Admin/Office or an assigned PM. Writes: Admin/Sub-Admin/Office only.
 const view = async (user, params) => { await auth.requireProject(user, uuid(params.id)); return params.id; };

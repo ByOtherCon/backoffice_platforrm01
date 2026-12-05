@@ -1,6 +1,7 @@
 // by Other Desk Platform front end. All data is inserted with textContent (never innerHTML).
 import { h, usd, pct, cls, notice, guard, oneAtATime, folderError, modal, formModal, field, todayStr, num, themeButton } from '/ui.js';
 import * as estimating from '/estimating.js';
+import * as proposals from '/proposals.js';
 import { addressBlock } from '/address.js';
 import { pickFromSharePoint } from '/spPicker.js';
 import { makeClockUi } from '/clockui.js';
@@ -209,7 +210,7 @@ async function projectView(id, tab = 'trades') {
   let content;
   if (tab === 'trades') content = tradeOverview(p, canEdit, reload);
   else if (tab === 'contract') content = await contractTab(p, canEdit, reload);
-  else if (tab === 'cos') content = changeOrders(p, reload);
+  else if (tab === 'cos') content = [changeOrders(p, reload), proposals.proposalsCard(p, canEdit, reload)];
   else if (tab === 'billing') content = await billingTab(p, canEdit, reload);
   else if (tab === 'costs') content = await costsTab(p, canEdit, reload);
   else if (tab === 'labor') content = await laborTab(p, canEdit, reload);
@@ -395,7 +396,7 @@ function changeOrders(p, reload) {
   const fileCell = (c) => { const pick = h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg', style: 'display:none', onchange: guard(err, async () => { const f = pick.files[0]; pick.value = ''; if (!f) return; await uploadFile(`/projects/${p.project.id}/change-orders/${c.id}/file`, f); reload(); }) });
     return h('td', { style: 'white-space:normal' }, c.documentId ? h('a', { href: `/api/documents/${c.documentId}/file`, target: '_blank', rel: 'noopener' }, c.documentName) : h('span', { class: 'muted' }, '—'), ' ', pick, h('button', { class: 'small', onclick: () => pick.click() }, c.documentId ? 'Replace' : 'Add File'),
       c.documentId ? [' ', h('button', { class: 'small danger', onclick: guard(err, async () => { if (confirm(`Remove ${c.documentName} from ${c.number}?`)) { await api('DELETE', `/projects/${p.project.id}/change-orders/${c.id}/file`); reload(); } }) }, 'Remove')] : ''); };
-  return h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Change orders'), h('div', { class: 'row', style: 'gap:.5rem' }, h('button', { onclick: fromDoc }, 'From A Document'), h('button', { class: 'primary', onclick: () => edit(null) }, '+ Add change order'))), err,
+  return h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Change orders'), h('div', { class: 'row', style: 'gap:.5rem' }, isManager() ? h('button', { onclick: guard(err, async () => proposals.proposalForm(p, (await api('GET', `/projects/${p.project.id}/proposals`)).nextNumber, reload)) }, 'New Proposal / Change Order') : '', h('button', { onclick: fromDoc }, 'From A Document'), h('button', { class: 'primary', onclick: () => edit(null) }, '+ Add change order'))), err,
     p.changeOrders.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['CO #', 'Description', 'Trade', 'Approved date', 'Status'].map((t) => h('th', {}, t)), h('th', { class: 'n' }, 'Revenue change'), h('th', {}, 'File'), h('th'))),
       h('tbody', {}, p.changeOrders.map((c) => h('tr', {}, h('td', {}, c.number), h('td', { style: 'white-space:normal' }, c.description), h('td', {}, c.trade), h('td', {}, c.approvedDate || '—'), h('td', {}, h('span', { class: 'pill ' + c.status }, c.status)), h('td', { class: 'n ' + cls(c.amount) }, usd(c.amount)), fileCell(c),
         h('td', {}, h('button', { class: 'small', onclick: () => edit(c) }, 'Edit'), ' ', h('button', { class: 'small danger', onclick: guard(err, async () => { if (confirm(`Delete ${c.number}?`)) { await api('DELETE', `/projects/${p.project.id}/change-orders/${c.id}`); reload(); } }) }, 'Delete'))))),
@@ -1466,6 +1467,7 @@ const folderNote = () => (hasFolderAccess() ? '' : h('p', { class: 'muted', styl
 
 // ------------------------------------------------------------------ estimating (its own file)
 dashboardUi.init({ api, state, render, shell });
+proposals.init({ api, state });
 estimating.init({ api, state, render, shell, uploadFile, hasFolderAccess, createProposalFolders, folderNote, isSuper, canEstimate: () => ['Super Admin', 'Sub Admin', 'Estimator'].includes(state.user.role) });
 const estimatingView = estimating.estimatingView;
 

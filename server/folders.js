@@ -26,6 +26,56 @@ function matcher({ code, name }) {
   return (found) => { const f = key(found); return (!!code && (found.startsWith(code + '_') || found.startsWith(code + ' '))) || (n.length >= 6 && f.includes(n)); };
 }
 
+// A folder's web address holds its path, so it changes when the folder (or the year or GC folder above it) is renamed or moved, by hand
+// in SharePoint or by the app (a lead renamed, P becoming C). Its item id never changes. Every record kept on that folder (the lead, the
+// project, a bundled GC's folder) takes the new address together, so no link is left pointing at the old one. A null path keeps the saved one.
+export async function followItem(itemId, path, webUrl) {
+  if (!itemId || !webUrl) return;
+  for (const t of ['opportunities', 'projects', 'opportunity_folders']) await q(`UPDATE ${t} SET sp_path=COALESCE($2, sp_path), folder_url=$3 WHERE sp_item_id=$1`, [itemId, path ?? null, webUrl]);
+}
+// A lead's folder made again after the old one left the library: the project that was on the old folder moves to the new one.
+async function remade(oldItemId, d) {
+  if (oldItemId && d?.id) await q('UPDATE projects SET sp_item_id=$2, sp_path=$3, folder_url=$4 WHERE sp_item_id=$1', [oldItemId, d.id, d.path, d.webUrl]);
+  return d;
+}
+const liveFolder = async (itemId) => { if (!itemId) return null; const it = await SP.getItem(itemId); return it?.folder && it.webUrl ? it : null; };
+const followed = async (it, saved) => { if (it.webUrl !== saved.folder_url || (it.path && it.path !== saved.sp_path)) await followItem(it.id, it.path, it.webUrl); return it.webUrl; };
+const GONE = 'The folder is no longer in SharePoint (deleted, or moved where the app cannot see it).';
+
+// Open The Project Folder: the saved address can be out of date (see followItem), and an old one answers 404. So the button asks
+// SharePoint where the folder is now, by its item id, saves that address and opens it. A folder no longer in the library is found or
+// made again, as Create Folder In SharePoint does, when the person may do that (canMake); otherwise they are told who can.
+export async function projectFolderLink(projectId, { canMake = false } = {}) {
+  const [p] = await q('SELECT id, opportunity_id, sp_item_id, sp_path, folder_url FROM projects WHERE id=$1', [projectId]); if (!p) throw new HttpError(404, 'Project not found.');
+  if (!enabled()) { if (p.folder_url) return p.folder_url; throw new HttpError(503, 'SharePoint is not connected yet.'); }
+  let it = await liveFolder(p.sp_item_id); if (it) return followed(it, p);
+  if (p.opportunity_id) {   // the lead's folder, when the project's own record is missing or out of date
+    const [o] = await q('SELECT sp_item_id, sp_path, folder_url FROM opportunities WHERE id=$1', [p.opportunity_id]);
+    if ((it = await liveFolder(o?.sp_item_id))) { await q('UPDATE projects SET sp_item_id=$2, sp_path=$3, folder_url=$4 WHERE id=$1', [p.id, o.sp_item_id, o.sp_path, o.folder_url]); return followed(it, o); }
+  }
+  if (!p.sp_item_id && p.folder_url && (it = await SP.itemFromUrl(p.folder_url)) && it.folder) { await q('UPDATE projects SET sp_item_id=$2 WHERE id=$1', [p.id, it.id]); return it.webUrl; }   // saved before item ids were kept
+  if (!canMake) throw new HttpError(404, `${GONE} The owner, a Sub Admin or the Exec Assistant can click Open The Project Folder to find or make it again.`);
+  await q('UPDATE projects SET sp_item_id=NULL, sp_path=NULL, folder_url=NULL WHERE id=$1', [p.id]);
+  return (await ensureProjectFolder(p.id)).webUrl;
+}
+// The same for a lead's folder, or (gc) the folder of one more GC of a bundled job.
+export async function opportunityFolderLink(id, gc, { canMake = false } = {}) {
+  const [o] = await q('SELECT id, gc_name, invitations, sp_item_id, sp_path, folder_url FROM opportunities WHERE id=$1', [id]); if (!o) throw new HttpError(404, 'Opportunity not found.');
+  const row = gc ? (await q('SELECT * FROM opportunity_folders WHERE opportunity_id=$1', [id])).find((r) => R.gcKey(r.gc_name) === R.gcKey(gc)) : o;
+  if (!row) throw new HttpError(404, `This lead has no folder under ${gc}.`);
+  if (!enabled()) { if (row.folder_url) return row.folder_url; throw new HttpError(503, 'SharePoint is not connected yet.'); }
+  const it = await liveFolder(row.sp_item_id); if (it) return followed(it, row);
+  if (!canMake) throw new HttpError(404, `${GONE} An estimator can click Open The Project Folder to find or make it again.`);
+  if (!gc) return (await ensureOpportunityFolder(id)).webUrl;
+  if (!R.gcNames(o.gc_name, o.invitations).slice(1).some((g) => R.gcKey(g) === R.gcKey(row.gc_name))) throw new HttpError(404, `${GONE} ${row.gc_name} is no longer one of this lead's GCs, so it is not made again.`);
+  // the row may spell the GC differently from the invitation (a GC renamed on the lead): it is removed, made again under the
+  // invitation's spelling, and found again by the GC, not by the exact name
+  await q('DELETE FROM opportunity_folders WHERE opportunity_id=$1 AND gc_name=$2', [id, row.gc_name]);
+  await ensureGcFolders(id);
+  const again = (await q('SELECT gc_name, folder_url FROM opportunity_folders WHERE opportunity_id=$1 AND sp_item_id IS NOT NULL', [id])).find((r) => R.gcKey(r.gc_name) === R.gcKey(row.gc_name));
+  if (!again?.folder_url) throw new HttpError(502, `The folder under ${row.gc_name} could not be made again. Try again shortly.`);
+  return again.folder_url;
+}
 // Makes sure this opportunity has its folder in the current year. Creates the year, GC and project folders when missing, renames a
 // folder that was made before the P number existed, and remembers where it is.
 async function ensureMainFolder(id) {
@@ -35,11 +85,12 @@ async function ensureMainFolder(id) {
   if (o.sp_item_id) {
     // the folder on record may have been deleted or moved out of the library by hand: then it is made again instead of failing quietly forever
     const live = await SP.getItem(o.sp_item_id);
-    if (!live || !live.folder) { await q('UPDATE opportunities SET sp_item_id=NULL, sp_path=NULL, folder_url=NULL WHERE id=$1', [id]); await q('UPDATE opportunity_files SET sp_url=NULL, sp_item_id=NULL WHERE opportunity_id=$1 AND storage_key IS NOT NULL', [id]); await note(id, 'The SharePoint folder for this lead was no longer in the library (deleted or moved). It is being made again and the files kept in the app are copied back into it.'); return ensureMainFolder(id); }
-    const cur = live.name;
-    if (key(cur) !== key(want)) { try { const r = await SP.renameItem(o.sp_item_id, want); const path = [...o.sp_path.split('/').slice(0, -1), r.name].join('/'); await q('UPDATE opportunities SET sp_path=$2, folder_url=$3, sp_error=NULL WHERE id=$1', [id, path, r.webUrl ?? o.folder_url]); await note(id, `SharePoint folder renamed to ${r.name}.`); return { id: o.sp_item_id, path, webUrl: r.webUrl ?? o.folder_url, renamed: true }; }
-      catch (e) { if (e.graph === 404) { await q('UPDATE opportunities SET sp_item_id=NULL WHERE id=$1', [id]); return ensureMainFolder(id); } throw e; } }
-    return { id: o.sp_item_id, path: o.sp_path, webUrl: o.folder_url };
+    if (!live || !live.folder) { await q('UPDATE opportunities SET sp_item_id=NULL, sp_path=NULL, folder_url=NULL WHERE id=$1', [id]); await q('UPDATE opportunity_files SET sp_url=NULL, sp_item_id=NULL WHERE opportunity_id=$1 AND storage_key IS NOT NULL', [id]); await note(id, 'The SharePoint folder for this lead was no longer in the library (deleted or moved). It is being made again and the files kept in the app are copied back into it.'); return remade(o.sp_item_id, await ensureMainFolder(id)); }
+    const cur = live.name, at = live.path ?? o.sp_path ?? '', url = live.webUrl ?? o.folder_url;
+    if (key(cur) !== key(want)) { try { const r = await SP.renameItem(o.sp_item_id, want); const path = [...at.split('/').slice(0, -1), r.name].join('/'); await q('UPDATE opportunities SET sp_error=NULL WHERE id=$1', [id]); await followItem(o.sp_item_id, path, r.webUrl ?? url); await note(id, `SharePoint folder renamed to ${r.name}.`); return { id: o.sp_item_id, path, webUrl: r.webUrl ?? url, renamed: true }; }
+      catch (e) { if (e.graph === 404) { await q('UPDATE opportunities SET sp_item_id=NULL WHERE id=$1', [id]); return remade(o.sp_item_id, await ensureMainFolder(id)); } throw e; } }
+    if (url !== o.folder_url || at !== o.sp_path) await followItem(o.sp_item_id, at, url);   // moved or renamed by hand in SharePoint: its address changed
+    return { id: o.sp_item_id, path: at, webUrl: url };
   }
   const year = (o.accepted_date || todayEastern()).slice(0, 4);
   const f = await SP.ensureProjectFolder({ year, gc: o.gc_name, folderName: want, alsoMatch: matcher({ code: o.proposal_id, name: o.name }) });
@@ -64,7 +115,7 @@ export async function ensureGcFolders(id) {
   for (const gc of R.gcNames(o.gc_name, o.invitations).slice(1)) {
     const row = have.get(R.gcKey(gc));
     if (row?.sp_item_id) {
-      if (key((row.sp_path || '').split('/').pop()) !== key(want)) { try { const r = await SP.renameItem(row.sp_item_id, want); const path = [...row.sp_path.split('/').slice(0, -1), r.name].join('/'); await q('UPDATE opportunity_folders SET sp_path=$3, folder_url=$4 WHERE opportunity_id=$1 AND gc_name=$2', [id, row.gc_name, path, r.webUrl ?? row.folder_url]); out.push({ gc, path }); continue; } catch { /* made again below */ } }
+      if (key((row.sp_path || '').split('/').pop()) !== key(want)) { try { const r = await SP.renameItem(row.sp_item_id, want); const path = [...row.sp_path.split('/').slice(0, -1), r.name].join('/'); await followItem(row.sp_item_id, path, r.webUrl ?? row.folder_url); out.push({ gc, path }); continue; } catch { /* made again below */ } }
       else { out.push({ gc, path: row.sp_path }); continue; }
     }
     const f = await SP.ensureProjectFolder({ year, gc, folderName: want, alsoMatch: matcher({ code: o.proposal_id, name: o.name }) });
@@ -149,8 +200,8 @@ export async function onAwarded(oppId, projectId) {
   try {
     // rename the folder P… -> C…
     const [row] = await q('SELECT * FROM opportunities WHERE id=$1', [oppId]); let dir = null;
-    if (row.sp_item_id) { const cur = (row.sp_path || '').split('/').pop(); const next = cur.replace(/^P(?=\d)/i, 'C'); const r = await SP.renameItem(row.sp_item_id, next); const path = [...row.sp_path.split('/').slice(0, -1), r.name].join('/'); await q('UPDATE opportunities SET sp_path=$2, folder_url=$3 WHERE id=$1', [oppId, path, r.webUrl ?? row.folder_url]); dir = { id: row.sp_item_id, path, webUrl: r.webUrl ?? row.folder_url }; await note(oppId, `SharePoint folder renamed to ${r.name} (P became C: this is now a contract).`); }
-    else dir = await ensureOpportunityFolder(oppId).then(async (d) => { const r = await SP.renameItem(d.id, projectFolderName({ code, name: (await q('SELECT name FROM opportunities WHERE id=$1', [oppId]))[0].name, city: (await q('SELECT city FROM opportunities WHERE id=$1', [oppId]))[0].city })); const path = [...d.path.split('/').slice(0, -1), r.name].join('/'); await q('UPDATE opportunities SET sp_path=$2, folder_url=$3 WHERE id=$1', [oppId, path, r.webUrl ?? d.webUrl]); return { id: d.id, path, webUrl: r.webUrl ?? d.webUrl }; });
+    if (row.sp_item_id) { const cur = (row.sp_path || '').split('/').pop(); const next = cur.replace(/^P(?=\d)/i, 'C'); const r = await SP.renameItem(row.sp_item_id, next); const path = [...row.sp_path.split('/').slice(0, -1), r.name].join('/'); await followItem(row.sp_item_id, path, r.webUrl ?? row.folder_url); dir = { id: row.sp_item_id, path, webUrl: r.webUrl ?? row.folder_url }; await note(oppId, `SharePoint folder renamed to ${r.name} (P became C: this is now a contract).`); }
+    else dir = await ensureOpportunityFolder(oppId).then(async (d) => { const r = await SP.renameItem(d.id, projectFolderName({ code, name: (await q('SELECT name FROM opportunities WHERE id=$1', [oppId]))[0].name, city: (await q('SELECT city FROM opportunities WHERE id=$1', [oppId]))[0].city })); const path = [...d.path.split('/').slice(0, -1), r.name].join('/'); await followItem(d.id, path, r.webUrl ?? d.webUrl); return { id: d.id, path, webUrl: r.webUrl ?? d.webUrl }; });
     await q('UPDATE projects SET sp_item_id=$2, sp_path=$3, folder_url=$4 WHERE id=$1', [projectId, dir.id, dir.path, dir.webUrl]); return dir;
   } catch (e) { await note(oppId, `The project was created, but its SharePoint folder could not be renamed to ${code}: ${oneLine(e)}`).catch(() => {}); return null; }
 }

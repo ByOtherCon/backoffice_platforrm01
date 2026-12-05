@@ -224,8 +224,16 @@ export async function itemFromUrl(url) {
 }
 // One item as it is now, or null when it is no longer in the library (deleted, or moved somewhere this app cannot see).
 export async function getItem(itemId) {
-  const d = await driveId(), r = await graph('GET', `/drives/${d}/items/${encodeURIComponent(itemId)}?$select=id,name,webUrl,folder,file,size`);
-  return r && r.id ? { id: r.id, name: r.name, webUrl: r.webUrl, folder: !!r.folder } : null;
+  const d = await driveId(), r = await graph('GET', `/drives/${d}/items/${encodeURIComponent(itemId)}?$select=id,name,webUrl,folder,file,size,parentReference`);
+  return r && r.id ? { id: r.id, name: r.name, webUrl: r.webUrl, folder: !!r.folder, path: pathFrom(r) } : null;
+}
+// Where an item is now, below the library root ("ByOther/2026/GC/C123_Job"), from its parent's path ("/drives/<id>/root:/ByOther/2026/GC").
+// null when SharePoint does not say (the path then stays as it was saved).
+function pathFrom(r) {
+  const raw = r?.parentReference?.path; if (typeof raw !== 'string') return null;
+  const at = raw.indexOf('root:'); if (at < 0) return null;
+  let parent = raw.slice(at + 5); try { parent = decodeURIComponent(parent); } catch { /* left as SharePoint sent it */ }
+  return [...parent.split('/').filter(Boolean), r.name].join('/');
 }
 // One file's bytes from the library (for reading a proposal, contract or change order that already lives in SharePoint). Capped at 25 MB.
 export async function downloadFile(itemId) {

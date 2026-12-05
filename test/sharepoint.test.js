@@ -17,7 +17,7 @@ const today = todayEastern(), YEAR = today.slice(0, 4);
 let nodes, seq, graphDown, uploads;
 const reset = () => { nodes = new Map([['root', { id: 'root', name: '', parent: null, folder: true }]]); seq = 0; graphDown = false; uploads = {}; };
 const pathOf = (n) => (n.parent ? [...pathOf(nodes.get(n.parent)), n.name] : []);
-const item = (n) => ({ id: n.id, name: n.name, webUrl: 'https://byother.sharepoint.com/sites/ByOther/Shared Documents/' + pathOf(n).map(encodeURIComponent).join('/'), size: n.size ?? 0, lastModifiedDateTime: n.mtime, ...(n.folder ? { folder: {} } : { file: { hashes: { quickXorHash: n.hash ?? 'q' + (n.size ?? 0) } } }) });
+const item = (n) => ({ id: n.id, name: n.name, webUrl: 'https://byother.sharepoint.com/sites/ByOther/Shared Documents/' + pathOf(n).map(encodeURIComponent).join('/'), size: n.size ?? 0, lastModifiedDateTime: n.mtime, ...(n.folder ? { folder: {} } : { file: { hashes: { quickXorHash: n.hash ?? 'q' + (n.size ?? 0) } } }), ...(n.parent ? { parentReference: { path: '/drives/drv1/root:' + pathOf(nodes.get(n.parent)).map((x) => '/' + encodeURIComponent(x)).join('') } } : {}) });
 const kids = (id) => [...nodes.values()].filter((n) => n.parent === id);
 const T0 = Date.now();
 const add = (parent, name, folder = true, extra = {}) => { const n = { id: 'i' + ++seq, name, parent, folder, mtime: new Date(T0 + seq * 1000).toISOString(), ...extra }; nodes.set(n.id, n); return n; };   // each new item is a second newer than the last
@@ -617,4 +617,33 @@ test('the same proposal for another GC of a bundled job is that GC\'s own record
   assert.deepEqual([row.sp_item_id, row.storage_key, row.sp_removed_at], [null, 'unread.pdf', null]); assert.deepEqual(kids(dl.id).map((n) => n.name), ['Plans.pdf']);
   delete hand.unreadable; await syncNow(id, true);   // readable again: it is the same file, so it is used as it is
   assert.equal((await q('SELECT sp_item_id FROM opportunity_files WHERE id=$1', [r.id]))[0].sp_item_id, hand.id); assert.deepEqual(kids(dl.id).map((n) => n.name), ['Plans.pdf']);
+});
+
+// Open The Project Folder goes through the app, which asks SharePoint where the folder is now
+const openFolder = async (path, cookie, extra = {}) => { const r = await fetch(base + path, { redirect: 'manual', headers: { ...(cookie ? { cookie } : {}), ...extra } }); return { status: r.status, to: r.headers.get('location'), text: r.status === 302 ? '' : await r.text() }; };
+test('the project folder button opens the folder where it is now, after it was renamed or moved, and every record follows it', async () => {
+  const [p] = await q('SELECT id, sp_item_id, folder_url FROM projects WHERE opportunity_id=$1', [wing]); const code = 'C' + wingCode.slice(1), path = `/api/projects/${p.id}/folder/open`;
+  let r = await openFolder(path, owner); assert.equal(r.status, 302); assert.equal(r.to, p.folder_url); assert.equal(item(nodes.get(p.sp_item_id)).webUrl, r.to);
+  // the app renames the folder when the lead's name changes: the project's saved address follows at once
+  await q(`UPDATE opportunities SET name='Wingstop Two' WHERE id=$1`, [wing]); await folders.ensureOpportunityFolder(wing);
+  let [now] = await q('SELECT sp_path, folder_url FROM projects WHERE id=$1', [p.id]); assert.equal(now.sp_path, `ByOther/${YEAR}/Hayes GC/${code}_Wingstop Two_Orlando`); assert.match(now.folder_url, /Wingstop%20Two_Orlando$/);
+  // moved by hand into another folder: the old address leads nowhere, the button finds it by its id and saves the new address everywhere
+  const n = nodes.get(p.sp_item_id), old = item(n).webUrl; n.parent = add(find('ByOther', YEAR).id, 'Done Jobs').id;
+  r = await openFolder(path, owner); assert.equal(r.status, 302); assert.notEqual(r.to, old); assert.equal(r.to, item(n).webUrl); assert.match(r.to, /Done%20Jobs/);
+  [now] = await q('SELECT sp_path, folder_url FROM projects WHERE id=$1', [p.id]); assert.deepEqual([now.sp_path, now.folder_url], [`ByOther/${YEAR}/Done Jobs/${code}_Wingstop Two_Orlando`, r.to]);
+  assert.equal((await q('SELECT folder_url FROM opportunities WHERE id=$1', [wing]))[0].folder_url, r.to);
+  assert.equal((await openFolder(`/api/opportunities/${wing}/folder/open`, est)).to, r.to);
+  // signed out, or a Project Manager not on the job: a page saying why, never SharePoint
+  assert.equal((await openFolder(path)).status, 401);
+  const pmId = (await q(`SELECT id FROM app_users WHERE email='pm@x.net'`))[0].id; let x = await openFolder(path, pm); assert.equal(x.status, 403); assert.match(x.text, /The Folder Could Not Be Opened/);
+  await q('INSERT INTO project_members(project_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [p.id, pmId]);
+  assert.equal((await openFolder(path, pm)).to, r.to);
+  // deleted from the library: a Project Manager is told who can make it again; the owner's click makes it again and opens it
+  drop(p.sp_item_id); x = await openFolder(path, pm); assert.equal(x.status, 404); assert.match(x.text, /no longer in SharePoint/);
+  x = await openFolder(path, owner, { 'sec-fetch-site': 'cross-site' }); assert.equal(x.status, 404); assert.equal(find('ByOther', YEAR, 'Hayes GC', `${code}_Wingstop Two_Orlando`), null);   // a link from another website never makes a folder
+  r = await openFolder(path, owner); assert.equal(r.status, 302); assert.ok(find('ByOther', YEAR, 'Hayes GC', `${code}_Wingstop Two_Orlando`)); assert.match(r.to, /Hayes%20GC\/C\d+_Wingstop%20Two_Orlando$/);
+  [now] = await q('SELECT sp_item_id, folder_url FROM projects WHERE id=$1', [p.id]); assert.equal(now.folder_url, r.to); assert.ok(nodes.get(now.sp_item_id));
+  assert.equal((await openFolder(path, pm)).to, r.to);
+  // SharePoint down: a page saying so, and nothing saved is cleared
+  graphDown = true; x = await openFolder(path, owner); graphDown = false; assert.equal(x.status, 502); assert.equal((await q('SELECT folder_url FROM projects WHERE id=$1', [p.id]))[0].folder_url, r.to);
 });

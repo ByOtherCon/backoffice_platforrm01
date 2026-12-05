@@ -86,7 +86,7 @@ Moving a Submitted lead to **Awarded — Create Project in JC** creates the proj
 
 On the lead page you also find:
 
-- **Project Folder** — **Open The Project Folder** opens it in SharePoint.
+- **Project Folder** — **Open The Project Folder** opens it in SharePoint, where it is now, even after it was renamed or moved. If it was deleted, an estimator's click makes it again.
 - **Plans** — **Upload Plans** takes the ZIP from BuildingConnected or a PDF, up to 600 MB. A PDF with BID SET in its name saved in the 01. DL folder also counts as the plans.
 - **Proposals** — **Upload Proposal** takes a PDF or Word file. Only the latest PDF and latest Word show; older ones are under **Earlier Files**. The trash can (**Remove**) takes a file off the lead and sends the SharePoint copy to the recycle bin. **Sync With SharePoint** makes the folder if it is missing and reads what is in it.
 - **Notes And Activity** — Every status change and edit is logged here. Type a note and click **Add Note**.

@@ -350,6 +350,23 @@ route('POST', '/api/opportunities/:id/sync', async ({ user, params, body }) => {
 route('GET', '/api/projects/:id/lead-proposals', async ({ user, params }) => { await auth.requireProject(user, uuid(params.id)); const [o] = await q('SELECT id FROM opportunities WHERE project_id=$1', [params.id]); return o ? folders.proposalView(o.id) : { enabled: false, linked: false, total: 0, latestPdf: null, latestWord: null, earlier: [], plans: [] }; });
 route('POST', '/api/opportunities/:id/folder', async ({ user, params }) => { estWrite(user); return folders.ensureOpportunityFolder(uuid(params.id)); });
 route('POST', '/api/projects/:id/folder', async ({ user, params }) => { manage(user); return folders.ensureProjectFolder(uuid(params.id)); });
+// Open The Project Folder: sends the browser to where the folder is now in SharePoint (folders.projectFolderLink), or shows why it cannot.
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+async function openFolder(res, back, find) {
+  try {
+    const url = await find(); if (!/^https:\/\//i.test(url || '')) throw new HttpError(404, 'This folder has no SharePoint address yet.');
+    res.writeHead(302, { location: url, 'cache-control': 'no-store' }); res.end();
+  } catch (e) {
+    if (!(e instanceof HttpError)) console.error('open folder', e);
+    const msg = e instanceof HttpError ? e.message : 'SharePoint could not be reached. Try again shortly.';
+    res.writeHead(e instanceof HttpError ? e.status : 502, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Project Folder</title></head><body style="font-family:system-ui,sans-serif;max-width:36rem;margin:3rem auto;padding:0 16px;line-height:1.5"><h1 style="font-size:1.3rem">The Folder Could Not Be Opened</h1><p>${esc(msg)}</p><p><a href="${esc(back)}">Back To The Platform</a></p></body></html>`);
+  }
+  return 'sent';
+}
+const mayRole = (u, roles, req) => !!u && roles.includes(u.role) && req.headers['sec-fetch-site'] !== 'cross-site';   // a link followed from another website only opens, never makes a folder
+route('GET', '/api/projects/:id/folder/open', async ({ req, user, params, res }) => openFolder(res, `/#/projects/${encodeURIComponent(params.id)}`, async () => { const id = uuid(params.id); await auth.requireProject(user, id); return folders.projectFolderLink(id, { canMake: mayRole(user, auth.MANAGE, req) }); }));
+route('GET', '/api/opportunities/:id/folder/open', async ({ req, user, params, res }) => openFolder(res, `/#/estimating`, async () => { estRead(user); return folders.opportunityFolderLink(uuid(params.id), q1(req, 'gc') || null, { canMake: mayRole(user, es.EST_ROLES, req) }); }));
 route('GET', '/api/quickbooks/status', async ({ user }) => { auth.requireRole(user, auth.SUPER); return { ...(await qbo.status()), lastSync: await qbi.lastSync(), counts: await qbi.counts(), settings: await qbi.getSettings(), testData: await qbr.summary() }; });
 // What the invoice-matching page needs to know, for anyone with that area (no keys, no connection controls).
 route('GET', '/api/quickbooks/review', async ({ user }) => { manage(user); const st = await qbo.status(); return { configured: st.configured, connected: st.connected, company: st.company, environment: st.environment, connectedEnvironment: st.connectedEnvironment, lastSync: await qbi.lastSync(), counts: await qbi.counts(), settings: await qbi.getSettings() }; });

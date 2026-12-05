@@ -106,8 +106,10 @@ const openPlansButton = (o) => h('button', { type: 'button', class: 'small', onc
 export function folderButtons(o, w, kind = 'opportunity', sharepointOn = true) {
   const err = h('div');
   const extra = (o.gcFolders || []).filter((x) => /^https:\/\//.test(x.url || ''));
-  if (o.folderUrl) return h('div', {}, h('div', { class: 'row', style: 'flex-wrap:wrap;gap:.6rem' }, h('a', { class: 'small', href: o.folderUrl, target: '_blank', rel: 'noopener' }, extra.length ? `Open The Project Folder · ${o.gc}` : 'Open The Project Folder'),
-    extra.map((x) => h('a', { class: 'small', href: x.url, target: '_blank', rel: 'noopener' }, `Open The Project Folder · ${x.gc}`))), err);
+  // The link goes through the app, which asks SharePoint where the folder is now: a folder renamed or moved keeps working.
+  const open = (gc) => `/api/${kind === 'project' ? 'projects' : 'opportunities'}/${encodeURIComponent(o.id)}/folder/open${gc ? '?gc=' + encodeURIComponent(gc) : ''}`;
+  if (o.folderUrl) return h('div', {}, h('div', { class: 'row', style: 'flex-wrap:wrap;gap:.6rem' }, h('a', { class: 'small', href: open(), target: '_blank', rel: 'noopener' }, extra.length ? `Open The Project Folder · ${o.gc}` : 'Open The Project Folder'),
+    extra.map((x) => h('a', { class: 'small', href: open(x.gc), target: '_blank', rel: 'noopener' }, `Open The Project Folder · ${x.gc}`))), err);
   if (kind === 'project' && w && sharepointOn) return h('div', {}, h('button', { type: 'button', class: 'small', onclick: guard(err, async () => { await api('POST', `/projects/${o.id}/folder`, {}); render(); }) }, 'Create folder in SharePoint'), err);
   return h('span', { class: 'muted' }, !sharepointOn ? 'SharePoint is not connected yet' : kind === 'project' ? 'No folder yet' : 'The folder is created automatically when the lead is Reviewed or Accepted.');
 }
@@ -705,7 +707,7 @@ export async function originCard(projectId) {
     row('Project type', o.type === 'Office / Medical / Other' ? 'Medical / Office' : o.type), row('Estimator', o.estimator), row('Proposal #', o.proposalId), row('Bid due', o.due ? fmtDay(o.due) : ''), row('Accepted', o.acceptedDate ? fmtDay(o.acceptedDate) : ''), row('Trades considered', o.consideredTrades.map((t) => t.name).join(', ')))),
     h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Proposal and submittal'), o.id ? h('a', { href: `#/estimating/${o.id}/chat` }, 'Open The Estimating Chat') : ''), o.submissions.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Version', 'Submitted', 'How', 'Price', 'Trades'].map((t) => h('th', {}, t)))), h('tbody', {}, o.submissions.map((s) => h('tr', {}, h('td', {}, 'v' + s.version), h('td', {}, fmtDay(s.date)), h('td', {}, s.method), h('td', {}, usd(s.price)), h('td', {}, (s.trades || []).map((t) => `${t.name} ${usd(t.amount)}`).join(' · ')))))) : '',
       latestBox,
-      h('label', { style: 'margin-top:.6rem' }, 'Files'), o.files.length ? h('div', {}, o.files.map((f) => h('div', {}, h('a', { href: '/api/opportunity-files/' + f.id, target: '_blank', rel: 'noopener' }, f.name), h('span', { class: 'muted' }, ` · ${f.kind}`)))) : h('p', { class: 'muted' }, 'No files.'), o.folderUrl ? h('p', {}, h('a', { href: o.folderUrl, target: '_blank', rel: 'noopener' }, 'OneDrive folder')) : ''),
+      h('label', { style: 'margin-top:.6rem' }, 'Files'), o.files.length ? h('div', {}, o.files.map((f) => h('div', {}, h('a', { href: '/api/opportunity-files/' + f.id, target: '_blank', rel: 'noopener' }, f.name), h('span', { class: 'muted' }, ` · ${f.kind}`)))) : h('p', { class: 'muted' }, 'No files.'), o.folderUrl ? h('p', {}, h('a', { href: `/api/projects/${encodeURIComponent(projectId)}/folder/open`, target: '_blank', rel: 'noopener' }, 'Open The Job Folder')) : ''),
     h('div', { class: 'card' }, h('h2', {}, 'Notes and history'), h('div', { class: 'notes' }, o.notes.map((n) => h('div', { class: 'note ' + n.kind }, h('div', {}, n.body), h('div', { class: 'meta' }, `${n.kind === 'System' ? 'System' : n.who || 'User'} · ${when(n.at)} ET`)))),
       o.communications.length ? h('p', { class: 'muted' }, 'Follow-up: ' + o.communications.map((c) => `${fmtDay(c.date)} ${c.kind}`).join(' · ')) : ''));
 }

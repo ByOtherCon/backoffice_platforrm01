@@ -225,6 +225,9 @@ Add them when you enter a vendor invoice or receipt, or later with its **Trackin
 ### Documents and SharePoint
 
 - If the project has no folder, click **Create Folder In SharePoint**. Then use **Open The Project Folder**.
+- **Open The Project Folder**, and **Open The Job Folder** on the From The Lead card and the Bid History tab, always open the folder where it is now, even after it was renamed or moved in SharePoint. The app looks the folder up each time and saves its new address.
+- If the folder was deleted from SharePoint, the owner, a Sub Admin or the Exec Assistant can click **Open The Project Folder** to find it again or make a new one in the usual place. Anyone else sees a page saying who can do it.
+- If SharePoint cannot be reached, a page says so. Try again shortly.
 - Click **+ Add Document**, pick the **Type**, give an optional **Name**, and choose a **File** or paste a **Link**. Click **Add**.
 - Files go into the project's numbered SharePoint folder (contracts in 04. Documents, approved change orders in 03. Change Orders), named with the contract code.
 - **Send For Signature** emails a PDF through DocuSign to up to three signers in order. The signed PDF comes back into the list.

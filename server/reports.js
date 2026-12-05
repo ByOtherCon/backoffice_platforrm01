@@ -80,7 +80,7 @@ source('overhead', 'Overhead spread by project', 'Company', APPROVERS, [col('pro
 // ---- estimating: time in each status (server/statusTimes.js). Days do not add up across leads, so they get no totals line.
 const dcol = (key, label) => ({ ...col(key, label, 'number'), noTotal: true, decimals: 1 });
 source('status_times', 'Time in each status (accepted leads)', 'Estimating', EST, [col('proposalId', 'Proposal #'), col('name', 'Project'), col('gc', 'GC'), col('estimator', 'Estimator'), col('type', 'Project type'), col('acceptedDate', 'Accepted', 'date'), col('status', 'Current status'), dcol('daysInStatus', 'Days in current status'),
-  ...st.STAGES.map(([s, key]) => dcol(key, `Days ${statusName(s)}`)), dcol('daysWorking', 'Days working (Accepted + Started)'), dcol('daysToSubmit', 'Days from Accepted to Submitted'), col('reopened', 'Times reopened for revision', 'number'), col('estimated', 'Includes estimated times', 'bool')],
+  ...st.STAGES.map(([s, key]) => dcol(key, `Days ${statusName(s)}`)), dcol('daysBackInReview', 'Days back in New or Reviewing'), dcol('daysWorking', 'Days working (Accepted + Started)'), dcol('daysToSubmit', 'Days from Accepted to Submitted'), col('reopened', 'Times reopened for revision', 'number'), col('estimated', 'Includes estimated times', 'bool')],
   () => st.leadRows());
 
 // Average days per status, for the quick reports by estimator and by project type (Rows is how many accepted leads; an average counts only the leads that reached that status).

@@ -71,8 +71,22 @@ test('the backfill rebuilds existing leads from the status notes and, where ther
     await q(`INSERT INTO opportunity_notes(opportunity_id,user_id,kind,body,created_at) VALUES ($1,$2,'System',$3,$4)`, [noted, who, body, ago(d)]);
   await q(`UPDATE opportunities SET created_at=$2, status='Not Awarded', accepted_date=$3, proposal_id='P90002', estimator_id=$4 WHERE id=$1`, [dated, ago(30), shift(today, -25), est2Id]);
   await q(`INSERT INTO submissions(opportunity_id,version,submitted_date,method,price,estimator_id) VALUES ($1,1,$2,'Email',1000,$3)`, [dated, shift(today, -20), est2Id]);
-  await q('DELETE FROM opportunity_status_log WHERE opportunity_id = ANY($1::uuid[])', [[noted, dated, fresh]]);
-  await pool.query(MIGRATION);   // the migration again: backfills these three and puts the trigger back
+  // a lead that a duplicate was bundled into: the duplicate's notes moved to it, one from before the lead existed and one from after it was Started
+  const kept = await lead({ name: 'Kept Job' }), dup = await lead({ name: 'Kept Job dup', gc: 'Other GC' });
+  await q(`UPDATE opportunities SET created_at=$2, status='Submitted', accepted_date=$3, proposal_id='P90003', estimator_id=$4 WHERE id=$1`, [kept, ago(8), shift(today, -5), estId]);
+  await q('UPDATE opportunities SET merged_into=$2 WHERE id=$1', [dup, kept]);
+  for (const [body, d] of [['Status changed New → Reviewing by Sam Second.', 9], ['Status changed New → Accepted by Erin Estimator. Proposal P90003 assigned.', 5], ['Status changed Accepted → Started by Erin Estimator.', 4],
+    ['Status changed New → Reviewing by Sam Second.', 3], ['Status changed Started → Submitted by Erin Estimator. Bid version 1 sent.', 2]])
+    await q(`INSERT INTO opportunity_notes(opportunity_id,user_id,kind,body,created_at) VALUES ($1,$2,'System',$3,$4)`, [kept, estId, body, ago(d)]);
+  // a lead accepted later the same day it went to Reviewing, with no Accepted note (the date taken as noon would come before the Reviewing note)
+  const sameDay = await lead({ name: 'Same Day Job' }), day = shift(today, -5);
+  await q(`UPDATE opportunities SET created_at=$2, status='Accepted', accepted_date=$3, proposal_id='P90004', estimator_id=$4 WHERE id=$1`, [sameDay, ago(10), day, estId]);
+  await q(`INSERT INTO opportunity_notes(opportunity_id,user_id,kind,body,created_at) VALUES ($1,$2,'System','Status changed New → Reviewing by Erin Estimator.',($3::date + time '14:00') AT TIME ZONE 'America/New_York')`, [sameDay, estId, day]);
+  // a lead accepted with tomorrow's date: noon tomorrow is in the future
+  const ahead = await lead({ name: 'Ahead Job' });
+  await q(`UPDATE opportunities SET created_at=$2, status='Accepted', accepted_date=$3, proposal_id='P90005', estimator_id=$4 WHERE id=$1`, [ahead, ago(1), shift(today, 1), estId]);
+  await q('DELETE FROM opportunity_status_log WHERE opportunity_id = ANY($1::uuid[])', [[noted, dated, fresh, kept, dup, sameDay, ahead]]);
+  await pool.query(MIGRATION);   // the migration again: backfills these and puts the trigger back
 
   const a = await log(noted);
   assert.deepEqual(a.map((x) => [x.status, x.estimated, x.open]), [['New', false, false], ['Accepted', false, false], ['Started', false, false], ['Submitted', false, true]]);
@@ -81,6 +95,15 @@ test('the backfill rebuilds existing leads from the status notes and, where ther
   assert.deepEqual(b.map((x) => [x.status, x.estimated]), [['New', true], ['Accepted', true], ['Submitted', true], ['Not Awarded', true]]);
   assert.equal(Math.round(b[1].days), 5); assert.equal(b[1].changed_by, est2Id); assert.equal(b[2].changed_by, est2Id);
   assert.deepEqual((await log(fresh)).map((x) => [x.status, x.estimated, x.open]), [['New', true, true]]);
+  // the duplicate's notes are left out: no Reviewing stay, and Started lasts from its note to the Submitted note
+  const k = await log(kept);
+  assert.deepEqual(k.map((x) => [x.status, x.open]), [['New', false], ['Accepted', false], ['Started', false], ['Submitted', true]]);
+  assert.deepEqual(k.slice(0, 3).map((x) => Math.round(x.days * 10) / 10), [3, 1, 2]); assert.deepEqual(k.slice(1, 3).map((x) => x.estimated), [false, false]);
+  // the dated move comes after the note before it, and never after now
+  const sd = await log(sameDay); assert.deepEqual(sd.map((x) => [x.status, x.estimated, x.open]), [['New', false, false], ['Reviewing', true, false], ['Accepted', true, true]]);
+  assert.ok(sd[1].days < 0.001, 'Reviewing ends when the lead was accepted, right after the note');
+  const ah = await log(ahead); assert.deepEqual(ah.map((x) => [x.status, x.open]), [['New', false], ['Accepted', true]]);
+  assert.ok(ah.every((x) => x.days >= 0)); assert.equal((await q('SELECT COUNT(*)::int AS n FROM opportunity_status_log WHERE opportunity_id=$1 AND (entered_at > now() OR left_at > now())', [ahead]))[0].n, 0);
   assert.equal((await q('SELECT COUNT(*)::int AS n FROM opportunity_status_log WHERE left_at IS NULL'))[0].n, (await q('SELECT COUNT(*)::int AS n FROM opportunities'))[0].n);   // one current status for every lead
   // the trigger is back
   assert.equal((await status(fresh, 'Accepted', est2)).status, 200); assert.deepEqual((await log(fresh)).map((x) => [x.status, x.changed_by]), [['New', null], ['Accepted', est2Id]]);
@@ -106,6 +129,8 @@ test('the report: one row per accepted lead with the days in each status, by est
   assert.deepEqual([o.estimator, o.type, o.status, o.daysAccepted, o.daysStarted, o.daysInStatus, o.daysWorking, o.daysSubmitted, o.daysToSubmit, o.estimated], ['Erin Estimator', 'Retail', 'Started', 2.5, 1.5, 1.5, 4, null, null, false]);
   const c = byProposal(r.body.rows, p2); assert.deepEqual([c.daysAccepted, c.daysStarted, c.daysSubmitted, c.daysWorking, c.daysToSubmit, c.status], [2, 4, 3, 6, 6, 'Submitted']);
   const p = byProposal(r.body.rows, p3); assert.deepEqual([p.estimator, p.type, p.daysAccepted, p.daysStarted, p.daysWorking], ['Sam Second', 'Restaurant', 6, null, 6]);
+  assert.deepEqual([o.daysDeclined, o.daysBackInReview], [null, null]);
+  assert.ok(r.body.columns.some((x) => x.key === 'daysDeclined' && x.label === 'Days Declined') && r.body.columns.some((x) => x.key === 'daysBackInReview'));
   assert.equal(r.body.totals.daysAccepted, undefined);   // days are not added up across leads
   assert.ok(Object.keys(r.body.totals).includes('reopened'));
 
@@ -140,4 +165,44 @@ test('the dashboard card: my leads in each working status and how long they have
   assert.deepEqual(o.byEstimator.map((e) => [e.estimator, e.stages.map((x) => x.count)]), [['Erin Estimator', [0, 1, 1]], ['Sam Second', [1, 0, 0]]]);
   assert.equal((await call('GET', '/api/dashboard/widgets', null, pm)).body.statusTimes, undefined);   // not for project managers
   assert.ok((await call('GET', '/api/dashboard/widgets', null, est)).body.defaults.find((w) => w.id === 'statusTimes').visible);   // estimators start with it on
+});
+
+test('a lead brought back after Decided Not To Submit: its time Declined and back in New or Reviewing has columns of its own', async () => {
+  const id = await lead({ name: 'Brought Back' }); await status(id, 'Accepted');
+  for (const [to, extra] of [['Decided Not To Submit', { reason: 'No capacity' }], ['Reviewing', {}], ['Decided Not To Submit', { reason: 'No capacity' }], ['Declined', { reason: 'No capacity right now' }]]) assert.equal((await status(id, to, est, extra)).status, 200, to);
+  await backdate(id, [[20, 18], [18, 15], [15, 14], [14, 10], [10, 9], [9, null]]);
+  const pid = (await q('SELECT proposal_id FROM opportunities WHERE id=$1', [id]))[0].proposal_id;
+  const row = byProposal((await run({ source: 'status_times' }, est)).body.rows, pid);
+  assert.deepEqual([row.daysAccepted, row.daysNotSubmitted, row.daysBackInReview, row.daysDeclined, row.status], [3, 2, 4, 9, 'Declined']);   // New before it was accepted is not counted
+});
+
+test('a job split by GC: each GC\'s own proposal shares the main lead\'s history up to the split, now and in the backfill', async () => {
+  const id = await lead({ name: 'Split Job', gc: 'Split GC One' });
+  await q(`UPDATE opportunities SET invitations=$2::jsonb WHERE id=$1`, [id, JSON.stringify([{ gc: 'Split GC One' }, { gc: 'Split GC Two', contactName: 'Bo Two', email: 'bo@two.example', phone: '', link: '', threadId: '' }])]);
+  assert.equal((await status(id, 'Accepted')).status, 200); await backdate(id, [[6, 4], [4, null]]);
+  const st = await status(id, 'Started'); assert.equal(st.status, 200, JSON.stringify(st.body)); assert.equal(st.body.split?.length, 1);
+  const b = st.body.split[0];
+  const main = await log(id), mine = await log(b.id);
+  assert.deepEqual(mine.map((x) => [x.status, x.open]), [['New', false], ['Accepted', false], ['Started', true]]);
+  assert.deepEqual(mine.map((x) => Math.round(x.days * 10) / 10), main.map((x) => Math.round(x.days * 10) / 10));
+  const rows = (await run({ source: 'status_times' }, est)).body.rows, pid = (await q('SELECT proposal_id FROM opportunities WHERE id=$1', [id]))[0].proposal_id;
+  const rb = byProposal(rows, b.proposalId), rm = byProposal(rows, pid);
+  assert.equal(rb.daysAccepted, 4); assert.equal(rb.daysAccepted, rm.daysAccepted); assert.equal(rb.daysWorking, rm.daysWorking);
+
+  // the same job before the log existed: rebuilt from the notes, the -B proposal takes the main lead's history up to the split
+  await q('DROP TRIGGER opportunity_status_log ON opportunities');
+  const ago = (d) => new Date(Date.now() - d * 864e5).toISOString();
+  const m = await lead({ name: 'Old Split', gc: 'Old GC One' }), s = await lead({ name: 'Old Split', gc: 'Old GC Two' });
+  await q(`UPDATE opportunities SET created_at=$2, status='Submitted', accepted_date=$3, proposal_id='P90020', estimator_id=$4, split_group=$1 WHERE id=$1`, [m, ago(10), shift(today, -8), estId]);
+  await q(`UPDATE opportunities SET created_at=$2, status='Submitted', accepted_date=$3, proposal_id='P90020-B', estimator_id=$4, split_group=$5 WHERE id=$1`, [s, ago(6), shift(today, -8), estId, m]);
+  for (const [opp, body, d] of [[m, 'Status changed New → Accepted by Erin Estimator. Proposal P90020 assigned.', 8], [m, 'Status changed Accepted → Started by Erin Estimator.', 6], [s, 'Started as its own proposal for Old GC Two, number P90020-B.', 6],
+    [m, 'Status changed Started → Submitted by Erin Estimator. Bid version 1 sent.', 3], [s, 'Status changed Started → Submitted by Erin Estimator. Bid version 1 sent.', 1]])
+    await q(`INSERT INTO opportunity_notes(opportunity_id,user_id,kind,body,created_at) VALUES ($1,$2,'System',$3,$4)`, [opp, estId, body, ago(d)]);
+  await q('DELETE FROM opportunity_status_log WHERE opportunity_id = ANY($1::uuid[])', [[m, s]]);
+  await pool.query(MIGRATION);
+  assert.deepEqual((await log(m)).map((x) => [x.status, Math.round(x.days * 10) / 10]).slice(0, 3), [['New', 2], ['Accepted', 2], ['Started', 3]]);
+  const sl = await log(s);
+  assert.deepEqual(sl.map((x) => [x.status, x.estimated, x.open]), [['New', true, false], ['Accepted', true, false], ['Started', true, false], ['Submitted', false, true]]);
+  assert.deepEqual(sl.slice(0, 3).map((x) => Math.round(x.days * 10) / 10), [2, 2, 5]);
+  assert.equal((await q('SELECT COUNT(*)::int AS n FROM opportunity_status_log WHERE left_at IS NULL'))[0].n, (await q('SELECT COUNT(*)::int AS n FROM opportunities'))[0].n);
 });

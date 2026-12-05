@@ -9,14 +9,14 @@ const render = () => C.render();
 const state = new Proxy({}, { get: (_, k) => C.state[k], set: (_, k, v) => { C.state[k] = v; return true; } });
 const SVGNS = 'http://www.w3.org/2000/svg';
 
-const TITLES = { estimating: 'Estimating', presence: 'Time Clock: Who Is In', costing: 'Costing At A Glance', chart: 'Billed Vs. Cost', receivables: 'Owed To Us (Aging)', payables: 'We Owe', projects: 'Projects', forecast: 'Forecast', compliance: 'Compliance & Approvals', overhead: 'Company Overhead', todos: 'My To-Dos', messages: 'Messages' };
+const TITLES = { estimating: 'Estimating', presence: 'Time Clock: Who Is In', costing: 'Costing At A Glance', chart: 'Billed Vs. Cost', receivables: 'Owed To Us (Aging)', payables: 'We Owe', projects: 'Projects', forecast: 'Forecast', compliance: 'Compliance & Approvals', overhead: 'Company Overhead', todos: 'My To-Dos', messages: 'Messages', statusTimes: 'Estimating Pipeline: Time In Each Status' };
 const SIZES = [['S', 'Small'], ['M', 'Medium'], ['L', 'Large'], ['XL', 'Full Width']];
 const DETAILS = [['compact', 'Compact'], ['standard', 'Standard'], ['full', 'Full']];
 
 // ---------------------------------------------------------------- sizes: a card never gets smaller than its content needs
 // A wide table is awkward in a small card, so the more columns a level of detail shows, the wider the card must be.
 const ORDER = ['S', 'M', 'L', 'XL'];
-const MIN = { projects: { compact: 'M', standard: 'L', full: 'XL' }, chart: { compact: 'M', standard: 'M', full: 'L' }, payables: { full: 'M' }, receivables: { full: 'M' }, todos: { full: 'M' }, messages: { full: 'M' }, costing: { full: 'M' }, estimating: { standard: 'M', full: 'M' }, compliance: { standard: 'M', full: 'M' } };
+const MIN = { projects: { compact: 'M', standard: 'L', full: 'XL' }, chart: { compact: 'M', standard: 'M', full: 'L' }, payables: { full: 'M' }, receivables: { full: 'M' }, todos: { full: 'M' }, messages: { full: 'M' }, costing: { full: 'M' }, estimating: { standard: 'M', full: 'M' }, compliance: { standard: 'M', full: 'M' }, statusTimes: { standard: 'M', full: 'L' } };
 const minSize = (id, detail) => MIN[id]?.[detail] || 'S';
 const effSize = (w) => ORDER[Math.max(ORDER.indexOf(w.size || 'M'), ORDER.indexOf(minSize(w.id, w.detail || 'standard')))];
 
@@ -125,6 +125,23 @@ const RENDER = {
     const m = d.messages; if (!m) return null; const n = detail === 'compact' ? 3 : detail === 'standard' ? 5 : 10, rows = m.items.slice(0, n);
     return { actions: m.unread ? h('span', { class: 'bubble hot', style: 'display:inline-block' }, m.unread) : null,
       body: h('div', {}, rows.length ? rows.map((t) => h('a', { href: '#/messages/' + t.id, style: 'display:block;padding:.4rem 0;border-bottom:1px solid var(--line);text-decoration:none;color:inherit' }, h('div', { style: 'font-weight:' + (t.unread ? '700' : '400') }, t.subject, t.unread ? h('span', { class: 'pill Pending', style: 'margin-left:.4rem' }, t.unread) : ''), detail === 'compact' ? '' : h('div', { class: 'muted', style: 'font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis' }, `${t.from || ''}: ${t.preview || ''}`))) : empty('No conversations yet.'), more('#/messages', 'Open Messages')) };
+  },
+  // Leads in Accepted, Started and Submitted right now and how long they have been there. Managers switch between their own leads and the company.
+  statusTimes: (d, { size, detail }) => {
+    const p = d.statusTimes; if (!p) return null; const view = p.company && state.stView === 'company' ? 'company' : 'mine', stages = p[view];
+    const days = (n) => (n == null ? '—' : `${n.toFixed(1)} ${n === 1 ? 'day' : 'days'}`);
+    const toReport = () => { state.report = { source: 'status_times', columns: null, filters: [], groupBy: 'estimator', measures: [{ col: 'daysAccepted', fn: 'avg' }, { col: 'daysStarted', fn: 'avg' }, { col: 'daysWorking', fn: 'avg' }, { col: 'daysToSubmit', fn: 'avg' }, { col: 'daysSubmitted', fn: 'avg' }], sort: { col: 'daysWorking', dir: 'desc' }, dateRange: { col: '', from: '', to: '' } }; state.reportResult = null; location.hash = '#/reports'; };
+    const actions = p.company && detail !== 'compact' ? toggle(view, (m) => { state.stView = m; }, [['mine', 'My Leads'], ['company', 'Company']]) : null;
+    if (detail === 'compact') return { actions, body: kgrid(size, stages.map((x) => kpi(x.label, x.count, '', '#/estimating/' + (x.status === 'Submitted' ? 'submittals' : 'proposals')))) };
+    const total = stages.reduce((n, x) => n + x.count, 0);
+    const table = h('div', { class: 'tscroll' }, h('table', {}, h('thead', {}, h('tr', {}, th('Status'), th('Leads', true), th('Average time', true), th('Oldest'))),
+      h('tbody', {}, stages.map((x) => h('tr', {}, h('td', {}, x.label), h('td', { class: 'n' }, String(x.count)), h('td', { class: 'n' }, days(x.avgDays)),
+        h('td', {}, x.oldest ? h('a', { href: '#/estimating/' + x.oldest.id }, `${x.oldest.proposalId ? x.oldest.proposalId + ' ' : ''}${x.oldest.name}`, h('span', { class: 'muted' }, ` · ${days(x.oldest.days)}`)) : h('span', { class: 'muted' }, '—')))))));
+    // full detail, company view: one line per estimator, so a pile-up with one person shows
+    const people = detail === 'full' && view === 'company' && p.byEstimator?.length ? h('div', { class: 'tscroll', style: 'margin-top:.8rem' }, h('table', {}, h('thead', {}, h('tr', {}, th('Estimator'), ...p.company.map((x) => th(x.label, true)))),
+      h('tbody', {}, p.byEstimator.map((e) => h('tr', {}, h('td', {}, e.estimator), ...e.stages.map((x) => h('td', { class: 'n' }, x.count ? `${x.count} · ${days(x.avgDays)}` : '—'))))))) : '';
+    return { actions, body: h('div', {}, total ? table : empty(view === 'mine' ? 'None of your leads are Accepted, Started or Submitted right now.' : 'No leads are Accepted, Started or Submitted right now.'), people,
+      h('p', { style: 'margin:.7rem 0 0;font-size:13px' }, h('a', { href: '#/reports', onclick: (e) => { e.preventDefault(); toReport(); } }, 'Open The Time In Each Status Report'))) };
   },
 };
 

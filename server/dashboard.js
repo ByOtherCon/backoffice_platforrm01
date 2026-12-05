@@ -9,16 +9,17 @@ import * as oh from './overheadApi.js';
 import { listTodos, listThreads } from './messaging.js';
 import { monthKey, addMonths, projectPeriod, quarterMonths, yearMonths } from '../src/lib/forecast.ts';
 import { todayEastern } from '../src/lib/estimating.ts';
+import * as st from './statusTimes.js';
 import { areasFor, lentAreas, hasLentManage, WIDGET_AREA } from './access.js';
 
-export const WIDGETS = ['estimating', 'presence', 'costing', 'chart', 'receivables', 'payables', 'projects', 'forecast', 'compliance', 'overhead', 'todos', 'messages'];
+export const WIDGETS = ['estimating', 'presence', 'costing', 'chart', 'receivables', 'payables', 'projects', 'forecast', 'compliance', 'overhead', 'todos', 'messages', 'statusTimes'];
 // The to-do list and messages can be moved and resized but never taken off the dashboard.
 export const LOCKED = ['todos', 'messages'];
 export const SIZES = ['S', 'M', 'L', 'XL'];
 export const DETAILS = ['compact', 'standard', 'full'];
 const r2 = (n) => Math.round(n * 100) / 100;
-const can = { estimating: [...MANAGE, 'Estimator'], presence: [...MANAGE, 'Project Manager'], costing: [...MANAGE, 'Project Manager'], chart: MANAGE, receivables: MANAGE, payables: MANAGE, projects: [...MANAGE, 'Project Manager'], forecast: MANAGE, compliance: MANAGE, overhead: APPROVERS, todos: [...MANAGE, 'Estimator', 'Project Manager'], messages: [...MANAGE, 'Estimator', 'Project Manager'] };
-export const WIDGET_LABELS = { estimating: 'Estimating', presence: 'Time clock: who is in', costing: 'Costing at a glance', chart: 'Billed vs. cost', receivables: 'Owed to us (aging)', payables: 'We owe', projects: 'Projects', forecast: 'Forecast', compliance: 'Compliance & approvals', overhead: 'Company overhead', todos: 'My to-dos', messages: 'Messages' };
+const can = { estimating: [...MANAGE, 'Estimator'], presence: [...MANAGE, 'Project Manager'], costing: [...MANAGE, 'Project Manager'], chart: MANAGE, receivables: MANAGE, payables: MANAGE, projects: [...MANAGE, 'Project Manager'], forecast: MANAGE, compliance: MANAGE, overhead: APPROVERS, todos: [...MANAGE, 'Estimator', 'Project Manager'], messages: [...MANAGE, 'Estimator', 'Project Manager'], statusTimes: [...MANAGE, 'Estimator'] };
+export const WIDGET_LABELS = { estimating: 'Estimating', presence: 'Time clock: who is in', costing: 'Costing at a glance', chart: 'Billed vs. cost', receivables: 'Owed to us (aging)', payables: 'We owe', projects: 'Projects', forecast: 'Forecast', compliance: 'Compliance & approvals', overhead: 'Company overhead', todos: 'My to-dos', messages: 'Messages', statusTimes: 'Estimating pipeline: time in each status' };
 export const widgetList = () => WIDGETS.map((id) => ({ id, label: WIDGET_LABELS[id], area: WIDGET_AREA[id], locked: LOCKED.includes(id) }));
 // Cards a person can have: their role's cards for the areas they have, plus cards for an area lent to them; then only the ones the owner ticked, if they ticked some.
 export function allowedWidgets(user) {
@@ -30,9 +31,9 @@ export function allowedWidgets(user) {
 }
 // Where a person starts, by job: a size and a level of detail for each card. Cards they may have but are not listed here start hidden.
 const START = {
-  'Super Admin': [['costing', 'L'], ['messages', 'M'], ['todos', 'M'], ['projects', 'XL'], ['chart', 'L'], ['receivables', 'S'], ['payables', 'S'], ['forecast', 'M'], ['compliance', 'M'], ['estimating', 'M'], ['presence', 'S', 'compact']],
+  'Super Admin': [['costing', 'L'], ['messages', 'M'], ['todos', 'M'], ['projects', 'XL'], ['chart', 'L'], ['receivables', 'S'], ['payables', 'S'], ['forecast', 'M'], ['compliance', 'M'], ['estimating', 'M'], ['presence', 'S', 'compact'], ['statusTimes', 'M']],
   'Exec Assistant': [['todos', 'M'], ['messages', 'M'], ['projects', 'XL'], ['receivables', 'M'], ['payables', 'M'], ['compliance', 'L'], ['presence', 'S', 'compact'], ['costing', 'M', 'compact']],
-  Estimator: [['estimating', 'L'], ['todos', 'M'], ['messages', 'M']],
+  Estimator: [['estimating', 'L'], ['statusTimes', 'M'], ['todos', 'M'], ['messages', 'M']],
   'Project Manager': [['projects', 'XL'], ['presence', 'M'], ['costing', 'M', 'compact'], ['todos', 'M'], ['messages', 'M']],
 };
 START['Sub Admin'] = START['Super Admin'];
@@ -111,5 +112,7 @@ export async function widgetData(user, { period = 'month' } = {}) {
   if (ok.has('overhead')) jobs.push((async () => { const o = await oh.overview(user); out.overhead = { total: o.allocation.total, basis: o.basis, lines: o.allocation.lines, profitAfterOverhead: r2(o.allocation.byProject.reduce((n, p) => n + p.profitAfterOverhead, 0)), actualSpendThisYear: o.actualSpendThisYear }; })());
   if (ok.has('todos')) jobs.push((async () => { out.todos = (await listTodos(user, { assignedTo: 'me', status: 'Open' })).slice(0, 25); })());
   if (ok.has('messages')) jobs.push((async () => { const th = await listThreads(user.id); out.messages = { unread: th.reduce((n, t) => n + t.unread, 0), items: th.slice(0, 10).map((t) => ({ id: t.id, subject: t.subject, from: t.last_from, preview: String(t.last_body || '').slice(0, 160), unread: t.unread, at: t.updated_at })) }; })());
+  // the signed-in person's leads in each working status and how long they have sat there; managers also get the company and each estimator
+  if (ok.has('statusTimes')) jobs.push((async () => { out.statusTimes = await st.pipeline(user, { company: mgr }); })());
   await Promise.all(jobs); out.period = period; out.defaults = defaultLayout(user); out.locked = LOCKED.filter((id) => ok.has(id)); return out;
 }

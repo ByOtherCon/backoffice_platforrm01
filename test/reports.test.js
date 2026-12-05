@@ -44,7 +44,7 @@ test('setup: two projects on two GCs with costs, billing, labor, a receipt, and 
 
 test('each role is offered only its own sources', async () => {
   const ids = async (c) => (await call('GET', '/api/reports/sources', null, c)).body.sources.map((s) => s.id).sort();
-  assert.deepEqual(await ids(est), ['follow_ups', 'opportunities', 'todos', 'trade_prices']);
+  assert.deepEqual(await ids(est), ['follow_ups', 'opportunities', 'status_times', 'todos', 'trade_prices']);
   assert.deepEqual(await ids(pm), ['change_orders', 'labor', 'project_trades', 'projects', 'time_entries', 'time_lines', 'todos']);
   const mgr = await ids(asst); assert.ok(mgr.includes('client_invoices') && mgr.includes('vendors') && !mgr.includes('employees') && !mgr.includes('overhead') && !mgr.includes('ai_usage'));
   const sa = await ids(owner); for (const x of ['employees', 'overhead', 'ai_usage', 'ntos', 'documents', 'supplier_lines', 'vendor_bills', 'payment_requests']) assert.ok(sa.includes(x), x);
@@ -55,7 +55,7 @@ test('each role is offered only its own sources', async () => {
 test('every source and every preset runs cleanly (smoke test of all the SQL)', async () => {
   for (const s of (await call('GET', '/api/reports/sources', null, owner)).body.sources) { const r = await run({ source: s.id }); assert.equal(r.status, 200, `${s.id}: ${JSON.stringify(r.body)}`); assert.deepEqual(r.body.columns.map((c) => c.key), s.columns.map((c) => c.key)); }
   for (const p of PRESETS) { const r = await run(p); assert.equal(r.status, 200, `${p.name}: ${JSON.stringify(r.body)}`); }
-  assert.equal((await call('GET', '/api/reports/sources', null, est)).body.presets.every((p) => ['opportunities', 'trade_prices', 'follow_ups'].includes(p.source)), true);
+  assert.equal((await call('GET', '/api/reports/sources', null, est)).body.presets.every((p) => ['opportunities', 'trade_prices', 'follow_ups', 'status_times'].includes(p.source)), true);
 });
 
 test('the numbers agree: projects, trades, GCs and the project screen all give the same profit', async () => {

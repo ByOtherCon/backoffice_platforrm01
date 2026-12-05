@@ -5,6 +5,7 @@ import { q, tx } from './db.js';
 import { HttpError, bad } from './http.js';
 import * as R from '../src/lib/bidrules.ts';
 import * as folders from './folders.js';
+import { asUser } from './statusTimes.js';
 
 const OPEN = ['New', 'Reviewing', 'Accepted', 'Started', 'Submitted'];
 const RANK = { Submitted: 5, Started: 4, Accepted: 3, Reviewing: 2, New: 1 };
@@ -185,6 +186,7 @@ async function absorbDuplicates(primaryId, otherIds, user = null) {
 const LETTERS = 'BCDEFGHJKLMNPQRSTUVWXYZ';
 export async function splitByGc(user, id) {
   const made = await tx(async (t) => {
+    await asUser(t, user);   // the status log names the person who started the job (each GC's proposal starts as Started)
     const [main] = await t('SELECT * FROM opportunities WHERE id=$1 FOR UPDATE', [id]);
     if (!main || main.merged_into || main.project_id || main.status !== 'Started' || !main.proposal_id) return [];
     const invs = Array.isArray(main.invitations) ? main.invitations : [], gcs = gcList(main); if (gcs.length < 2) return [];

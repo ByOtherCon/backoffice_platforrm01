@@ -53,7 +53,7 @@ test('dates the database stamps are Eastern, like the rest of the app (not the U
 test('what each role sees', async () => {
   const keys = async (c) => Object.keys((await call('GET', '/api/dashboard/widgets', null, c)).body).filter((k) => !['role', 'widgets', 'period', 'all', 'prefs', 'defaults', 'locked'].includes(k)).sort();
   assert.equal((await call('GET', '/api/dashboard/widgets', null, field)).status, 403); assert.equal((await call('GET', '/api/dashboard/widgets')).status, 401);
-  assert.deepEqual(await keys(est), ['estimating', 'messages', 'todos']);                                                                        // estimators: estimating and their own to-dos, no money
+  assert.deepEqual(await keys(est), ['estimating', 'messages', 'statusTimes', 'todos']);                                                         // estimators: estimating, their pipeline times and their own to-dos, no money
   assert.deepEqual(await keys(pm), ['costing', 'messages', 'presence', 'projects', 'todos']);
   assert.deepEqual((await call('GET', '/api/dashboard/widgets', null, asst)).body.widgets.includes('overhead'), false);              // overhead is for approvers
   const full = await keys(sub); for (const k of ['chart', 'costing', 'compliance', 'estimating', 'forecast', 'overhead', 'payables', 'presence', 'projects', 'receivables', 'todos', 'messages']) assert.ok(full.includes(k) || k === 'chart', k);
@@ -106,7 +106,7 @@ test('widgets have a size and a level of detail; the to-do list and messages can
   assert.equal((await put({ widgets: [{ id: 'estimating', visible: true }] }, est)).status, 200); assert.deepEqual((await call('GET', '/api/prefs/dashboard', null, est)).body.widgets.map((w) => w.id).sort(), ['estimating', 'messages', 'todos']);
   const d = (await call('GET', '/api/dashboard/widgets', null, est)).body; assert.deepEqual(d.locked.sort(), ['messages', 'todos']);
   const start = (c) => call('GET', '/api/dashboard/widgets', null, c).then((r) => r.body.defaults); const e = await start(pm); assert.equal(e[0].id, 'projects'); assert.deepEqual([e[0].size, e[0].visible], ['XL', true]);   // a project manager starts with the projects table, full width
-  assert.deepEqual((await start(est)).map((w) => w.id), ['estimating', 'todos', 'messages']); const o = await start(owner); assert.ok(o.find((w) => w.id === 'overhead' && !w.visible));   // cards a role may have but does not start with are waiting in the tray
+  assert.deepEqual((await start(est)).map((w) => w.id), ['estimating', 'statusTimes', 'todos', 'messages']); const o = await start(owner); assert.ok(o.find((w) => w.id === 'overhead' && !w.visible));   // cards a role may have but does not start with are waiting in the tray
   assert.ok((await start(est)).every((w) => w.visible));
 });
 test('the messages card carries unread conversations', async () => {

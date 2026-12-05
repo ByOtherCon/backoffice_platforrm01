@@ -8,6 +8,8 @@ import { vendorCompliance, listNtos, taxSummary } from './compliance.js';
 import * as es from './estimating.js';
 import * as oh from './overheadApi.js';
 import * as aiu from './aiUsage.js';
+import * as st from './statusTimes.js';
+import { statusName } from '../src/lib/workflow.ts';
 import { aging as agingLabel } from '../src/lib/costing.ts';
 
 const r2 = (n) => (n == null ? null : Math.round(n * 100) / 100);
@@ -75,7 +77,14 @@ source('ntos', 'Notices to Owner', 'Compliance & records', MANAGE, [col('project
 source('documents', 'Documents on file', 'Compliance & records', MANAGE, [col('category', 'Type'), col('name', 'Name'), col('project', 'Project'), col('expires', 'Expires', 'date'), col('kind', 'Stored as'), col('size', 'Size (KB)', 'number'), col('added', 'Added', 'date'), col('by', 'By')], async () => (await q(`SELECT d.category, d.name, p.name AS project, d.expires_on, d.storage_key IS NOT NULL AS file, d.size, d.created_at::date AS added, u.name AS by FROM documents d LEFT JOIN projects p ON p.id=d.project_id LEFT JOIN app_users u ON u.id=d.created_by WHERE d.category <> 'Employee ID' AND NOT d.restricted ORDER BY d.created_at DESC`)).map((r) => ({ category: r.category, name: r.name, project: r.project, expires: r.expires_on, kind: r.file ? 'Uploaded file' : 'Link', size: r.size ? Math.round(r.size / 1024) : null, added: r.added, by: r.by })));
 source('todos', 'To-dos', 'Compliance & records', [...MANAGE, 'Estimator', 'Project Manager'], [col('title', 'To-do'), col('status', 'Status'), col('assignedTo', 'Assigned to'), col('createdBy', 'Added by'), col('startDate', 'Starts', 'date'), col('dueDate', 'Due', 'date'), col('overdue', 'Overdue', 'bool'), col('attached', 'Attached to')], async (user) => { const { listTodos } = await import('./messaging.js'); return (await listTodos(user, { all: true })).map((t) => ({ title: t.title, status: t.status, assignedTo: t.assignedTo, createdBy: t.createdBy, startDate: t.startDate, dueDate: t.dueDate, overdue: t.overdue, attached: t.links.map((l) => l.label).join(', ') })); });
 source('overhead', 'Overhead spread by project', 'Company', APPROVERS, [col('project', 'Project'), col('gc', 'GC'), col('revenue', 'Revenue basis', 'money'), col('overhead', 'Overhead share', 'money'), col('projectedProfit', 'Projected profit', 'money'), col('afterOverhead', 'Profit after overhead', 'money')], async (user) => (await oh.overview(user)).allocation.byProject.map((p) => ({ project: p.name, gc: p.gc, revenue: p.revenue, overhead: p.overhead, projectedProfit: p.projectedProfit, afterOverhead: p.profitAfterOverhead })));
+// ---- estimating: time in each status (server/statusTimes.js). Days do not add up across leads, so they get no totals line.
+const dcol = (key, label) => ({ ...col(key, label, 'number'), noTotal: true, decimals: 1 });
+source('status_times', 'Time in each status (accepted leads)', 'Estimating', EST, [col('proposalId', 'Proposal #'), col('name', 'Project'), col('gc', 'GC'), col('estimator', 'Estimator'), col('type', 'Project type'), col('acceptedDate', 'Accepted', 'date'), col('status', 'Current status'), dcol('daysInStatus', 'Days in current status'),
+  ...st.STAGES.map(([s, key]) => dcol(key, `Days ${statusName(s)}`)), dcol('daysWorking', 'Days working (Accepted + Started)'), dcol('daysToSubmit', 'Days from Accepted to Submitted'), col('reopened', 'Times reopened for revision', 'number'), col('estimated', 'Includes estimated times', 'bool')],
+  () => st.leadRows());
 
+// Average days per status, for the quick reports by estimator and by project type (Rows is how many accepted leads; an average counts only the leads that reached that status).
+const STATUS_AVGS = [{ col: 'daysAccepted', fn: 'avg' }, { col: 'daysStarted', fn: 'avg' }, { col: 'daysWorking', fn: 'avg' }, { col: 'daysToSubmit', fn: 'avg' }, { col: 'daysSubmitted', fn: 'avg' }];
 export const PRESETS = [
   { name: 'Profit by project', source: 'projects', columns: ['project', 'gc', 'contract', 'billed', 'actualCost', 'projectedProfit', 'margin'], sort: { col: 'projectedProfit', dir: 'desc' } },
   { name: 'Profit by trade (all projects)', source: 'project_trades', groupBy: 'trade', measures: ['contract', 'actualCost', 'projectedProfit'], sort: { col: 'projectedProfit', dir: 'desc' } },
@@ -92,10 +101,15 @@ export const PRESETS = [
   { name: 'Daily hours for Excel (every employee, site and trade)', source: 'time_lines' },
   { name: 'Bid results by GC', source: 'opportunities', groupBy: 'gc', measures: ['total'], sort: { col: 'total', dir: 'desc' } },
   { name: 'Vendors that cannot be paid', source: 'vendors', filters: [{ col: 'canPay', op: 'eq', value: 'false' }] },
+  { name: 'Estimating time by estimator (average days in each status)', source: 'status_times', groupBy: 'estimator', measures: STATUS_AVGS, sort: { col: 'daysWorking', dir: 'desc' } },
+  { name: 'Estimating time by project type (average days in each status)', source: 'status_times', groupBy: 'type', measures: STATUS_AVGS, sort: { col: 'daysWorking', dir: 'desc' } },
+  { name: 'Accepted leads by current status (where work is waiting)', source: 'status_times', groupBy: 'status', measures: [{ col: 'daysInStatus', fn: 'avg' }, { col: 'daysWorking', fn: 'avg' }], sort: { col: 'daysInStatus', dir: 'desc' } },
+  { name: 'Accepted leads, longest in their status first', source: 'status_times', columns: ['proposalId', 'name', 'gc', 'estimator', 'type', 'status', 'daysInStatus', 'daysWorking', 'daysToSubmit'], sort: { col: 'daysInStatus', dir: 'desc' } },
 ];
 
 // ---- engine
 const OPS = { eq: (a, b) => String(a ?? '').toLowerCase() === String(b).toLowerCase(), neq: (a, b) => String(a ?? '').toLowerCase() !== String(b).toLowerCase(), contains: (a, b) => String(a ?? '').toLowerCase().includes(String(b).toLowerCase()), gt: (a, b) => a != null && a > b, gte: (a, b) => a != null && a >= b, lt: (a, b) => a != null && a < b, lte: (a, b) => a != null && a <= b, empty: (a) => a == null || a === '', notempty: (a) => !(a == null || a === '') };
+const FN_LABEL = { sum: '', avg: 'Average ', min: 'Smallest ', max: 'Largest ', count: 'Count ' };   // the words before a grouped column's name
 const cast = (type, v) => (type === 'money' || type === 'number' ? Number(v) : type === 'bool' ? String(v) === 'true' : String(v));
 export const listSources = (user) => SOURCES.filter((s) => s.roles.includes(user.role)).map((s) => ({ id: s.id, label: s.label, group: s.group, columns: s.columns }));
 export async function run(user, cfg, { forExport = false } = {}) {
@@ -113,12 +127,12 @@ export async function run(user, cfg, { forExport = false } = {}) {
     const g = need(cfg.groupBy); const measures = (cfg.measures?.length ? cfg.measures : src.columns.filter((c) => c.type === 'money').slice(0, 3).map((c) => c.key)).map((m) => (typeof m === 'string' ? { col: m, fn: 'sum' } : m));
     for (const m of measures) { const c = need(m.col); if (!['money', 'number'].includes(c.type) && m.fn !== 'count') throw bad(`${c.label} cannot be totaled.`); if (!['sum', 'avg', 'min', 'max', 'count'].includes(m.fn)) throw bad('Choose sum, average, min, max or count.'); }
     const groups = new Map(); for (const r of rows) { const k = r[g.key] == null || r[g.key] === '' ? '(none)' : String(r[g.key]); (groups.get(k) ?? groups.set(k, []).get(k)).push(r); }
-    outCols = [g, col('count', 'Rows', 'number'), ...measures.map((m) => ({ key: `${m.fn}_${m.col}`, label: `${m.fn === 'sum' ? '' : m.fn[0].toUpperCase() + m.fn.slice(1) + ' '}${cols.get(m.col).label}`, type: cols.get(m.col).type === 'money' ? 'money' : 'number' }))];
-    out = [...groups].map(([k, rs]) => ({ [g.key]: k, count: rs.length, ...Object.fromEntries(measures.map((m) => { const vals = rs.map((r) => r[m.col]).filter((v) => typeof v === 'number'); const v = m.fn === 'count' ? vals.length : !vals.length ? null : m.fn === 'sum' ? vals.reduce((a, b) => a + b, 0) : m.fn === 'avg' ? vals.reduce((a, b) => a + b, 0) / vals.length : m.fn === 'min' ? Math.min(...vals) : Math.max(...vals); return [`${m.fn}_${m.col}`, r2(v)]; })) }));
+    outCols = [g, col('count', 'Rows', 'number'), ...measures.map((m) => ({ key: `${m.fn}_${m.col}`, label: `${FN_LABEL[m.fn]}${cols.get(m.col).label}`, type: cols.get(m.col).type === 'money' ? 'money' : 'number' }))];
+    out = [...groups].map(([k, rs]) => ({ [g.key]: k, count: rs.length, ...Object.fromEntries(measures.map((m) => { const vals = rs.map((r) => r[m.col]).filter((v) => typeof v === 'number'); const v = m.fn === 'count' ? vals.length : !vals.length ? null : m.fn === 'sum' ? vals.reduce((a, b) => a + b, 0) : m.fn === 'avg' ? vals.reduce((a, b) => a + b, 0) / vals.length : m.fn === 'min' ? Math.min(...vals) : Math.max(...vals); return [`${m.fn}_${m.col}`, v != null && cols.get(m.col).decimals === 1 ? Math.round(v * 10) / 10 : r2(v)]; })) }));
   } else { const pick = Array.isArray(cfg.columns) && cfg.columns.length ? cfg.columns : src.columns.map((c) => c.key); outCols = pick.map(need); out = rows.map((r) => Object.fromEntries(outCols.map((c) => [c.key, r[c.key] ?? null]))); }
-  if (cfg.sort?.col) { const c = outCols.find((x) => x.key === cfg.sort.col) || outCols.find((x) => x.key === 'sum_' + cfg.sort.col); if (!c) throw bad('Sort by a column that is in the report.'); const d = cfg.sort.dir === 'desc' ? -1 : 1; out.sort((a, b) => { const x = a[c.key], y = b[c.key]; if (x == null) return 1; if (y == null) return -1; return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * d; }); }
+  if (cfg.sort?.col) { const c = outCols.find((x) => x.key === cfg.sort.col) || outCols.find((x) => x.key === 'sum_' + cfg.sort.col) || outCols.find((x) => /^(avg|min|max|count)_/.test(x.key) && x.key.replace(/^[a-z]+_/, '') === cfg.sort.col); if (!c) throw bad('Sort by a column that is in the report.'); const d = cfg.sort.dir === 'desc' ? -1 : 1; out.sort((a, b) => { const x = a[c.key], y = b[c.key]; if (x == null) return 1; if (y == null) return -1; return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * d; }); }
   const limit = Math.min(Number(cfg.limit) || 5000, 20000); const total = out.length; if (!forExport) out = out.slice(0, Math.min(limit, 2000));
-  const totals = Object.fromEntries(outCols.filter((c) => c.type === 'money' || (c.type === 'number' && !['tier', 'year', 'retainagePct'].includes(c.key) && !/^(avg|min|max)_/.test(c.key))).map((c) => [c.key, r2(out.reduce((n, r) => n + (typeof r[c.key] === 'number' ? r[c.key] : 0), 0))]));
+  const totals = Object.fromEntries(outCols.filter((c) => c.type === 'money' || (c.type === 'number' && !c.noTotal && !['tier', 'year', 'retainagePct'].includes(c.key) && !/^(avg|min|max)_/.test(c.key))).map((c) => [c.key, r2(out.reduce((n, r) => n + (typeof r[c.key] === 'number' ? r[c.key] : 0), 0))]));
   return { source: src.id, title: src.label, columns: outCols, rows: out, total, truncated: !forExport && total > out.length, totals };
 }
 const cell = (v, type) => { if (v == null) return ''; if (type === 'bool') return v ? 'Yes' : 'No'; let s = String(v); if (type === 'text' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };

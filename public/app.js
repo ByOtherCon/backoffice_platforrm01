@@ -51,6 +51,21 @@ function shell(active, content) {
     phoneTabs(nav, active, { alerts: openNotifications, password: state.googleOnly ? null : changePasswordForm, signOut: async () => { await api('POST', '/logout', {}); state.user = null; render(); } }));   // phones: a bar along the bottom
 }
 
+// Deleting a project from the platform: it is no longer shown or counted anywhere (lists, totals, reports, dashboards). Its files stay in
+// SharePoint and its records are kept, so the owner can restore it from Admin, Company. The name is typed to confirm.
+function deleteProjectForm(p) {
+  const name = h('input', { placeholder: p.name, autocomplete: 'off' });
+  formModal(`Delete ${p.name}`, [h('p', { class: 'wide', style: 'margin:0' }, 'The project is removed from the platform: it is no longer shown or counted anywhere (project lists, money owed, reports, dashboards, alerts). Its files stay in SharePoint, and you can restore it from Admin, Company, Deleted Projects.'),
+    h('p', { class: 'wide muted', style: 'margin:0' }, 'If the job is finished but money is still owed either way, mark it inactive instead: it then leaves the list but is still counted.'), field(`Type the project name to confirm`, name, 'wide')],
+  async () => { await api('POST', `/projects/${p.id}/delete`, { confirmName: name.value }); location.hash = '#/projects'; render(); }, 'Delete Project');
+}
+// Admin, Company: projects deleted from the platform, with Restore (they come back inactive, so they are counted but not listed as active).
+async function deletedProjectsCard() {
+  const list = await api('GET', '/projects/deleted').catch(() => []), err = h('div');
+  return h('div', { class: 'card' }, h('h2', {}, 'Deleted Projects'), h('p', { class: 'muted', style: 'margin-top:0' }, 'Projects deleted from the platform. Their files are still in SharePoint. Restore brings one back as inactive.'), err,
+    list.length ? h('table', {}, h('tbody', {}, list.map((x) => h('tr', {}, h('td', {}, x.name, x.code ? h('span', { class: 'muted' }, ' · ' + x.code) : ''), h('td', { class: 'muted' }, x.gc || ''), h('td', { class: 'muted' }, `Deleted ${new Date(x.deletedAt).toLocaleDateString()}${x.deletedBy ? ' by ' + x.deletedBy : ''}`),
+      h('td', {}, h('button', { class: 'small', onclick: guard(err, async () => { if (!confirm(`Restore ${x.name}? It comes back as inactive.`)) return; await api('POST', `/projects/${x.id}/restore`, {}); render(); }) }, 'Restore')))))) : h('p', { class: 'muted' }, 'No deleted projects.'));
+}
 function changePasswordForm() {
   const cur = h('input', { type: 'password', autocomplete: 'current-password' }), n1 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'At least 10 characters' }), n2 = h('input', { type: 'password', autocomplete: 'new-password' });
   formModal('Change your password', [field('Current password', cur), field('New password', n1), field('Type the new password again', n2)], async () => {
@@ -116,8 +131,12 @@ async function projectsView() {
   const tile = (label, value, note, tone = '') => h('div', { class: 'kpi ' + tone }, h('div', { class: 'l' }, label), h('div', { class: 'v' }, value), note ? h('div', { class: 'muted', style: 'font-size:12px' }, note) : '');
   const yearSel = h('select', { onchange: () => { projectsYear = Number(yearSel.value); render(); } }, d.years.map((y) => h('option', { value: y }, y))); yearSel.value = d.year;
   const summary = h('div', { class: 'grid kpis', style: 'margin-bottom:1rem' },
-    tile(`Active In ${d.year}`, sm.active, `${sm.inactive} inactive`), tile('Active Contract Value', money0(sm.contractActive), `${money0(sm.billedActive)} billed`),
-    tile('Owed To Us Now', money0(sm.dueNowActive), 'billed to GCs, not yet paid', sm.dueNowActive > 0 ? 'warn' : ''), tile('Projected Profit', money0(sm.profitActive), 'active projects', sm.profitActive < 0 ? 'bad' : 'good'),
+    tile(`Active In ${d.year}`, sm.active, `${sm.inactive} inactive · ${sm.inactiveOwing} still owing · ${sm.closedOut} closed out`), tile('Active Contract Value', money0(sm.contractActive), `${money0(sm.billedActive)} billed`),
+    tile('Invoiced, Not Paid', money0(sm.dueNowAll), 'invoiced to GCs and not yet paid · every project, active or not', sm.dueNowAll > 0 ? 'warn' : ''),
+    tile('Owed, Not Yet Invoiced', money0(sm.retainageHeldAll), 'retainage the GCs hold, to invoice at the end', sm.retainageHeldAll > 0 ? 'warn' : ''),
+    tile('Still To Bill', money0(sm.stillToBillAll), 'contract not invoiced yet (closed-out jobs left out)'),
+    tile('We Owe Subs And Vendors', money0(sm.weOweAll), `their bills not yet paid · ${money0(sm.subNotBilledAll)} of subcontracts not billed to us yet`, sm.weOweAll > 0 ? 'warn' : ''),
+    tile('Projected Profit', money0(sm.profitActive), 'active projects', sm.profitActive < 0 ? 'bad' : 'good'),
     tile('Notices To Owner', `${sm.ntoNeeded} needed`, sm.ntoOverdue ? `${sm.ntoOverdue} overdue · ${sm.ntoSent} sent` : `${sm.ntoSent} sent`, sm.ntoOverdue ? 'bad' : ''));
   // alerts and deadlines: the serious ones first; the rest open on request
   let showAll = false; const alertErr = h('div'), alertBox = h('div'), dot = { high: '#c0392b', medium: '#d68910', info: '#8a8fa3' };
@@ -141,7 +160,7 @@ async function projectsView() {
     count.textContent = `${rows.length} shown`;
     table.replaceChildren(rows.length ? h('table', {}, h('thead', {}, h('tr', {}, [['Project', ''], ['Start', 'lo2'], ['Notice To Owner', '']].map(([x, c]) => h('th', { class: c }, x)), [['Contract', ''], ['Billed', 'lo2'], ['Owed To Us', '']].map(([x, c]) => h('th', { class: 'n ' + c }, x)), h('th', {}, 'Active'))),
       h('tbody', {}, rows.map((r) => h('tr', { class: r.active ? '' : 'muted' },
-        h('td', { style: 'white-space:normal;min-width:14rem' }, h('a', { href: '#/projects/' + r.id }, r.name), codeOf(r) ? h('div', { class: 'muted', style: 'font-size:12px' }, codeOf(r)) : '', r.gc ? h('div', { class: 'muted', style: 'font-size:13px' }, r.gc) : '', r.address ? h('div', { class: 'muted', style: 'font-size:13px' }, r.address) : ''),
+        h('td', { style: 'white-space:normal;min-width:14rem' }, h('a', { href: '#/projects/' + r.id }, r.name), r.active ? '' : h('div', { style: 'margin:.15rem 0' }, r.state === 'Closed Out' ? h('span', { class: 'pill Approved', title: 'Inactive, nothing owed either way' }, 'Closed Out') : h('span', { class: 'pill Pending', title: 'Inactive: not shown in the active list, but still counted in what is owed' }, ['Inactive', r.owedToUs > 0.004 ? ` · GC owes ${money0(r.owedToUs)}` : '', r.weOwe > 0.004 ? ` · we owe ${money0(r.weOwe)}` : ''].join(''))), codeOf(r) ? h('div', { class: 'muted', style: 'font-size:12px' }, codeOf(r)) : '', r.gc ? h('div', { class: 'muted', style: 'font-size:13px' }, r.gc) : '', r.address ? h('div', { class: 'muted', style: 'font-size:13px' }, r.address) : ''),
         h('td', { class: 'lo2' }, canAdd ? h('input', { type: 'date', value: r.startDate || '', style: 'width:9.5rem', onchange: (e) => guard(err, async () => { await api('PUT', `/projects/${r.id}`, { startDate: e.target.value || null }); render(); })() }) : (r.startDate || '—')),
         ntoCell(r), h('td', { class: 'n' }, usd(r.contract)), h('td', { class: 'n lo2' }, usd(r.billed)), h('td', { class: 'n' }, usd(r.currentlyDue)),
         h('td', {}, h('input', { type: 'checkbox', checked: r.active, disabled: canAdd ? null : true, title: r.active ? 'Active: untick to close the project' : 'Inactive: tick to reopen', onchange: (e) => { const on = e.target.checked; if (!on && !confirm(`Mark ${r.name} inactive? It leaves the active list; nothing is deleted.`)) { e.target.checked = true; return; } guard(err, async () => { await api('PUT', `/projects/${r.id}`, { active: on }); render(); })(); } }))))))
@@ -218,7 +237,7 @@ async function projectView(id, tab = 'trades') {
   else if (tab === 'origin') content = await estimating.originCard(id);
   else content = h('div', { class: 'card soon' }, h('h2', {}, TABS.find((t) => t[0] === tab)[1]), h('p', {}, 'Coming in the next build step.'));
   return shell('projects', [
-    h('p', {}, h('a', { href: '#/projects' }, '← All projects'), canEdit ? [' ', h('button', { class: 'small', onclick: () => editProjectForm(p.project) }, 'Edit Project')] : ''),
+    h('p', {}, h('a', { href: '#/projects' }, '← All projects'), canEdit ? [' ', h('button', { class: 'small', onclick: () => editProjectForm(p.project) }, 'Edit Project')] : '', isSuper() ? [' ', h('button', { class: 'small danger', onclick: () => deleteProjectForm(p.project) }, 'Delete Project')] : ''),
     h('h1', {}, p.project.name, p.project.refCode ? h('span', { class: 'pill Approved', style: 'margin-left:.7rem;font-size:14px', title: 'Contract reference code: use it on every document' }, p.project.refCode) : ''), p.project.folderUrl || canEdit ? h('div', { style: 'margin:.2rem 0 .5rem' }, estimating.folderButtons({ id: p.project.id, name: p.project.name, folderUrl: p.project.folderUrl, spPath: p.project.spPath }, canEdit, 'project', true)) : '', h('p', { class: 'muted' }, `${p.project.gc} · ${p.project.client} · ${p.project.address}`, p.project.contractUrl ? [' · ', h('a', { href: p.project.contractUrl, target: '_blank', rel: 'noopener' }, 'Contract')] : ''),
     projectSummary(p),
     h('div', { class: 'tabs' }, TABS.map(([t, label]) => h('a', { class: t === tab ? 'on' : '', href: `#/projects/${id}/${t}` }, label))),
@@ -1653,7 +1672,7 @@ const ADMIN_GROUPS = [
 async function adminCards(group) {
   const top = ['Super Admin', 'Sub Admin'].includes(state.user.role), parts = [];
   if (group === 'lists') for (const s of SECTIONS) parts.push(await adminSection(s));
-  else if (group === 'company') { if (isSuper()) parts.push(await usersSection()); parts.push(await clockSettingsCard()); if (top) { parts.push(await estimating.rulesCard()); parts.push(await overheadCard()); } if (top) parts.push(await loginTimeCard()); }
+  else if (group === 'company') { if (isSuper()) { parts.push(await usersSection()); parts.push(await deletedProjectsCard()); } parts.push(await clockSettingsCard()); if (top) { parts.push(await estimating.rulesCard()); parts.push(await overheadCard()); } if (top) parts.push(await loginTimeCard()); }
   else if (group === 'connections') { if (isSuper()) parts.push(await googleSigninCard()); if (top) parts.push(await bidFeedCard()); if (isSuper()) { parts.push(await sharepointCard()); parts.push(await quickbooksCard()); parts.push(await docusignCard()); parts.push(await smsCard()); } }
   else if (group === 'ai') { parts.push(await aiCard()); if (isSuper()) parts.push(await aiReportCard()); }
   return parts;

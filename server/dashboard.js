@@ -71,10 +71,10 @@ const ET_TODAY = "(now() AT TIME ZONE 'America/New_York')::date";
 async function series() {
   const m = (col) => `to_char(${col},'YYYY-MM')`, since = `date_trunc('month', ${ET_TODAY}) - interval '11 months'`;
   const [rev, sub, sup, lab] = await Promise.all([
-    q(`SELECT ${m('invoice_date')} AS m, SUM(amount - retainage_held)::float AS v FROM client_invoices WHERE invoice_date >= ${since} GROUP BY 1`),
-    q(`SELECT ${m(`COALESCE(invoice_date, ${ET_TODAY})`)} AS m, SUM(amount)::float AS v FROM sub_invoices WHERE COALESCE(invoice_date, ${ET_TODAY}) >= ${since} GROUP BY 1`),
-    q(`SELECT ${m(`COALESCE(si.invoice_date, ${ET_TODAY})`)} AS m, SUM(sa.amount)::float AS v FROM supplier_allocations sa JOIN supplier_invoices si ON si.id=sa.supplier_invoice_id WHERE sa.project_id IS NOT NULL AND COALESCE(si.invoice_date, ${ET_TODAY}) >= ${since} GROUP BY 1`),
-    q(`SELECT ${m('work_date')} AS m, SUM(COALESCE(pay, hours*rate))::float AS v FROM labor_entries WHERE work_date >= ${since} GROUP BY 1`)]);
+    q(`SELECT ${m('invoice_date')} AS m, SUM(amount - retainage_held)::float AS v FROM client_invoices WHERE project_id IN (SELECT id FROM projects) AND invoice_date >= ${since} GROUP BY 1`),
+    q(`SELECT ${m(`COALESCE(invoice_date, ${ET_TODAY})`)} AS m, SUM(amount)::float AS v FROM sub_invoices WHERE commitment_id IN (SELECT sc.id FROM sub_commitments sc JOIN projects p ON p.id=sc.project_id) AND COALESCE(invoice_date, ${ET_TODAY}) >= ${since} GROUP BY 1`),
+    q(`SELECT ${m(`COALESCE(si.invoice_date, ${ET_TODAY})`)} AS m, SUM(sa.amount)::float AS v FROM supplier_allocations sa JOIN supplier_invoices si ON si.id=sa.supplier_invoice_id WHERE (sa.project_id IS NULL OR sa.project_id IN (SELECT id FROM projects)) AND sa.project_id IS NOT NULL AND COALESCE(si.invoice_date, ${ET_TODAY}) >= ${since} GROUP BY 1`),
+    q(`SELECT ${m('work_date')} AS m, SUM(COALESCE(pay, hours*rate))::float AS v FROM labor_entries WHERE (project_id IS NULL OR project_id IN (SELECT id FROM projects)) AND work_date >= ${since} GROUP BY 1`)]);
   const today = todayEastern(), cur = monthKey(today), months = Array.from({ length: 12 }, (_, i) => addMonths(cur, i - 11));
   const get = (rows, k) => rows.find((r) => r.m === k)?.v ?? 0;
   return months.map((k) => { const revenue = r2(get(rev, k)), cost = r2(get(sub, k) + get(sup, k) + get(lab, k)); return { month: k, revenue, cost, profit: r2(revenue - cost) }; });
@@ -100,10 +100,10 @@ export async function widgetData(user, { period = 'month' } = {}) {
       out.forecast = { month: projectPeriod(hist, cur, [cur]), quarter: projectPeriod(hist, cur, quarterMonths(year, qn)), year: projectPeriod(hist, cur, yearMonths(year)), backlog: r2(back.v), note: 'Based on what has been billed: the average of the last three completed months, carried forward. It needs two months of billing before it shows a number.' }; }
   })());
   if (ok.has('receivables') || ok.has('payables')) jobs.push((async () => {
-    if (ok.has('receivables')) { const rows = await q(`SELECT ci.amount::float, ci.retainage_held::float, ci.due_date, COALESCE((SELECT SUM(amount) FROM client_payments WHERE client_invoice_id=ci.id AND kind='Payment'),0)::float AS payments FROM client_invoices ci JOIN projects p ON p.id=ci.project_id WHERE p.active`); out.receivables = aging(rows, today); }
+    if (ok.has('receivables')) { const rows = await q(`SELECT ci.amount::float, ci.retainage_held::float, ci.due_date, COALESCE((SELECT SUM(amount) FROM client_payments WHERE client_invoice_id=ci.id AND kind='Payment'),0)::float AS payments FROM client_invoices ci JOIN projects p ON p.id=ci.project_id`); out.receivables = aging(rows, today); }
     if (ok.has('payables')) { const [subs, sups] = await Promise.all([
-      q(`SELECT s.name, SUM(si.amount - COALESCE((SELECT SUM(amount) FROM sub_payments WHERE sub_invoice_id=si.id),0))::float AS owed FROM sub_invoices si JOIN sub_commitments sc ON sc.id=si.commitment_id JOIN subcontractors s ON s.id=sc.subcontractor_id GROUP BY s.name`),
-      q(`SELECT s.name, SUM(si.total - COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE supplier_invoice_id=si.id),0))::float AS owed FROM supplier_invoices si JOIN suppliers s ON s.id=si.supplier_id GROUP BY s.name`)]);
+      q(`SELECT s.name, SUM(si.amount - COALESCE((SELECT SUM(amount) FROM sub_payments WHERE sub_invoice_id=si.id),0))::float AS owed FROM sub_invoices si JOIN sub_commitments sc ON sc.id=si.commitment_id JOIN projects p ON p.id=sc.project_id JOIN subcontractors s ON s.id=sc.subcontractor_id GROUP BY s.name`),
+      q(`SELECT s.name, SUM(si.total - COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE supplier_invoice_id=si.id),0))::float AS owed FROM supplier_invoices si JOIN suppliers s ON s.id=si.supplier_id WHERE NOT EXISTS (SELECT 1 FROM supplier_allocations sa WHERE sa.supplier_invoice_id=si.id) OR EXISTS (SELECT 1 FROM supplier_allocations sa WHERE sa.supplier_invoice_id=si.id AND (sa.project_id IS NULL OR sa.project_id IN (SELECT id FROM projects))) GROUP BY s.name`)]);
       const all = [...subs.map((r) => ({ ...r, kind: 'Vendor' })), ...sups.map((r) => ({ ...r, kind: 'Supplier' }))].filter((r) => r.owed > 0.001).sort((a, b) => b.owed - a.owed);
       out.payables = { total: r2(all.reduce((n, r) => n + r.owed, 0)), top: all.slice(0, 15).map((r) => ({ name: r.name, kind: r.kind, owed: r2(r.owed) })) }; }
   })());

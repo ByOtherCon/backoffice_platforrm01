@@ -91,12 +91,12 @@ const editableFrom = () => shift(todayEastern(), -1);   // an employee can chang
 const tradeNames = async (t, ids) => new Map((ids.length ? await t('SELECT id, name FROM trades WHERE id = ANY($1::uuid[])', [ids]) : []).map((x) => [x.id, x.name]));
 export async function clockHome(employeeId) {
   const [emp] = await q('SELECT id, name, pay_type, hourly_rate FROM employees WHERE id=$1', [employeeId]);
-  const [open] = await q(`SELECT te.*, ${SITE} AS project, t.name AS trade FROM time_entries te LEFT JOIN projects p ON p.id=te.project_id LEFT JOIN project_trades pt ON pt.id=te.primary_trade_id LEFT JOIN trades t ON t.id=pt.trade_id WHERE te.employee_id=$1 AND te.status='open'`, [employeeId]);
+  const [open] = await q(`SELECT te.*, ${SITE} AS project, t.name AS trade FROM time_entries te LEFT JOIN projects_all p ON p.id=te.project_id LEFT JOIN project_trades pt ON pt.id=te.primary_trade_id LEFT JOIN trades t ON t.id=pt.trade_id WHERE te.employee_id=$1 AND te.status='open'`, [employeeId]);
   const projects = await q(`SELECT p.id, p.name, p.address, p.city, p.state, p.zip, p.geofence_required FROM projects p WHERE p.active ORDER BY p.name`);
   const trades = projects.length ? await q(`SELECT pt.id, pt.project_id, t.name FROM project_trades pt JOIN trades t ON t.id=pt.trade_id WHERE pt.project_id = ANY($1::uuid[]) ORDER BY t.sort, t.name`, [projects.map((p) => p.id)]) : [];
   const allTrades = await q('SELECT id, name FROM trades WHERE NOT archived ORDER BY sort, name');
   const today = todayEastern(), ws = weekStart(today), from = shift(ws, -14);
-  const rows = await q(`SELECT te.id, te.work_date, te.total_hours, te.status, te.method, te.injured, te.notes, te.project_id, te.other_name, te.other_address, te.clock_in, te.clock_out, ${SITE} AS project FROM time_entries te LEFT JOIN projects p ON p.id=te.project_id WHERE te.employee_id=$1 AND te.work_date >= $2 ORDER BY te.work_date DESC, te.clock_in DESC`, [employeeId, from]);
+  const rows = await q(`SELECT te.id, te.work_date, te.total_hours, te.status, te.method, te.injured, te.notes, te.project_id, te.other_name, te.other_address, te.clock_in, te.clock_out, ${SITE} AS project FROM time_entries te LEFT JOIN projects_all p ON p.id=te.project_id WHERE te.employee_id=$1 AND te.work_date >= $2 ORDER BY te.work_date DESC, te.clock_in DESC`, [employeeId, from]);
   const lines = rows.length ? await q(`SELECT l.entry_id, l.project_trade_id, l.trade_id, l.hours, COALESCE(t.name, t2.name) AS trade FROM time_entry_lines l LEFT JOIN project_trades pt ON pt.id=l.project_trade_id LEFT JOIN trades t ON t.id=pt.trade_id LEFT JOIN trades t2 ON t2.id=l.trade_id WHERE l.entry_id = ANY($1::uuid[]) ORDER BY l.seq`, [rows.map((r) => r.id)]) : [];
   const asks = rows.length ? await q(`SELECT entry_id, status FROM time_corrections WHERE entry_id = ANY($1::uuid[]) ORDER BY created_at`, [rows.map((r) => r.id)]) : [];
   const s = await getSettings(), cfg = payCfg(s), person = { payType: emp.pay_type, rate: Number(emp.hourly_rate) }, edFrom = editableFrom();
@@ -209,7 +209,7 @@ export async function manualEntry(employeeId, b, { office = false, userId = null
 
 // ------------------------------------------------------------------ office view and corrections
 export const activeNow = () => q(`SELECT te.id, te.clock_in, te.late_in, te.work_date, e.name AS employee, ${SITE} AS project, p.id AS project_id, t.name AS trade
-  FROM time_entries te JOIN employees e ON e.id=te.employee_id LEFT JOIN projects p ON p.id=te.project_id LEFT JOIN project_trades pt ON pt.id=te.primary_trade_id LEFT JOIN trades t ON t.id=pt.trade_id WHERE te.status='open' ORDER BY te.clock_in`);
+  FROM time_entries te JOIN employees e ON e.id=te.employee_id LEFT JOIN projects_all p ON p.id=te.project_id LEFT JOIN project_trades pt ON pt.id=te.primary_trade_id LEFT JOIN trades t ON t.id=pt.trade_id WHERE te.status='open' ORDER BY te.clock_in`);
 export async function listEntries({ from, to, employeeId, projectId, other } = {}) {
   const w = [], v = [];
   if (from) { v.push(dateStr(from, 'From')); w.push(`te.work_date >= $${v.length}`); }
@@ -217,7 +217,7 @@ export async function listEntries({ from, to, employeeId, projectId, other } = {
   if (employeeId) { v.push(employeeId); w.push(`te.employee_id = $${v.length}`); }
   if (projectId) { v.push(projectId); w.push(`te.project_id = $${v.length}`); }
   if (other) w.push('te.project_id IS NULL');
-  const rows = await q(`SELECT te.*, e.name AS employee, ${SITE} AS project FROM time_entries te JOIN employees e ON e.id=te.employee_id LEFT JOIN projects p ON p.id=te.project_id ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY te.work_date DESC, te.clock_in DESC LIMIT 2000`, v);
+  const rows = await q(`SELECT te.*, e.name AS employee, ${SITE} AS project FROM time_entries te JOIN employees e ON e.id=te.employee_id LEFT JOIN projects_all p ON p.id=te.project_id ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY te.work_date DESC, te.clock_in DESC LIMIT 2000`, v);
   const lines = rows.length ? await q(`SELECT l.entry_id, l.project_trade_id, l.trade_id, l.hours, COALESCE(t.name, t2.name) AS trade FROM time_entry_lines l LEFT JOIN project_trades pt ON pt.id=l.project_trade_id LEFT JOIN trades t ON t.id=pt.trade_id LEFT JOIN trades t2 ON t2.id=l.trade_id WHERE l.entry_id = ANY($1::uuid[]) ORDER BY l.seq`, [rows.map((r) => r.id)]) : [];
   return rows.map((r) => ({ id: r.id, employeeId: r.employee_id, employee: r.employee, projectId: r.project_id, project: r.project, other: !r.project_id, otherAddress: r.other_address, date: r.work_date, clockIn: r.clock_in, clockOut: r.clock_out, grossHours: Number(r.gross_hours), lunchHours: Number(r.lunch_hours), totalHours: Number(r.total_hours),
     status: r.status, method: r.method, lateIn: r.late_in, injured: r.injured, injuryNote: r.injury_note, notes: r.notes, modified: !!r.modified_at,
@@ -297,7 +297,7 @@ export async function requestChange(employeeId, id, b) {
 }
 export async function listCorrections(status = 'Pending') {
   if (!['Pending', 'Applied', 'Declined', 'All'].includes(status)) throw bad('Unknown status.');
-  const rows = await q(`SELECT c.*, e.name AS employee, te.work_date, te.total_hours, ${SITE} AS site FROM time_corrections c JOIN employees e ON e.id=c.employee_id JOIN time_entries te ON te.id=c.entry_id LEFT JOIN projects p ON p.id=te.project_id ${status === 'All' ? '' : 'WHERE c.status=$1'} ORDER BY c.created_at DESC LIMIT 200`, status === 'All' ? [] : [status]);
+  const rows = await q(`SELECT c.*, e.name AS employee, te.work_date, te.total_hours, ${SITE} AS site FROM time_corrections c JOIN employees e ON e.id=c.employee_id JOIN time_entries te ON te.id=c.entry_id LEFT JOIN projects_all p ON p.id=te.project_id ${status === 'All' ? '' : 'WHERE c.status=$1'} ORDER BY c.created_at DESC LIMIT 200`, status === 'All' ? [] : [status]);
   return rows.map((r) => ({ id: r.id, entryId: r.entry_id, employee: r.employee, date: r.work_date, site: r.site, hours: Number(r.total_hours), message: r.message, proposal: r.proposal, status: r.status, at: r.created_at, note: r.decision_note }));
 }
 export async function decideCorrection(userId, id, apply, note) {
@@ -318,7 +318,7 @@ export async function summary({ start, scope = 'week', showPay = false } = {}) {
     return { id: e.id, name: e.name, active: e.active, hours: r2(wp.total), regular: r2(wp.reg), overtime: r2(wp.ot), days: new Set(done.map((x) => x.work_date)).size, otherHours: r2(done.filter((x) => !x.project_id).reduce((n, x) => n + Number(x.total_hours), 0)), open: mine.filter((x) => x.status === 'open').length, injuries: mine.filter((x) => x.injured).length,
       payType: showPay ? e.pay_type : null, rate: showPay ? Number(e.hourly_rate) : null, pay: showPay ? r2(wp.pay) : null }; }).filter((x) => x.hours || x.open || x.active);
   const sites = await q(`SELECT COALESCE(p.name, 'Other: ' || l.other_name) AS site, p.id AS project_id, t.name AS trade, SUM(l.hours)::float8 AS hours, SUM(COALESCE(l.pay, ROUND(l.hours*l.rate,2)))::float8 AS cost, count(DISTINCT l.employee_id)::int AS people
-    FROM labor_entries l LEFT JOIN projects p ON p.id=l.project_id LEFT JOIN trades t ON t.id=l.trade_id WHERE l.source='Time clock' AND l.work_date BETWEEN $1 AND $2 GROUP BY 1, 2, 3 ORDER BY 1, 3`, [from, to]);
+    FROM labor_entries l LEFT JOIN projects_all p ON p.id=l.project_id LEFT JOIN trades t ON t.id=l.trade_id WHERE l.source='Time clock' AND l.work_date BETWEEN $1 AND $2 GROUP BY 1, 2, 3 ORDER BY 1, 3`, [from, to]);
   return { scope, start: ws, end: we, today, people, totals: { hours: r2(people.reduce((n, x) => n + x.hours, 0)), pay: showPay ? r2(people.reduce((n, x) => n + (x.pay || 0), 0)) : null },
     sites: sites.map((r) => ({ site: r.site, projectId: r.project_id, trade: r.trade || 'No trade', hours: r2(r.hours), cost: showPay ? r2(r.cost) : null, people: r.people })) };
 }

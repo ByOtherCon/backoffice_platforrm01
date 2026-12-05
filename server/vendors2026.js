@@ -42,7 +42,7 @@ async function jobTargets(t) {
     const picked = picks[k] && picks[k] !== 'general' ? projects.find((x) => x.id === picks[k]) : null;
     const p = picks[k] === 'general' ? null : picked ?? (added[k] ? projects.find((x) => x.id === added[k]) : null) ?? (hits.length === 1 ? hits[0] : null);
     const close = j ? projects.filter((x) => j.match.some((m) => hasWord(x.name, m))).map((x) => ({ id: x.id, name: x.name })) : [];
-    out[k] = { key: k, name: j?.name ?? k, projectId: p?.id ?? null, project: p?.name ?? null,
+    out[k] = { key: k, name: j?.name ?? k, projectId: p?.id ?? null, project: p?.name ?? null, matches: hits.map((x) => x.name),
       how: picks[k] === 'general' ? 'General (picked)' : picked ? 'Picked' : p && added[k] === p.id ? 'From 2026 Jobs' : p ? 'Name match' : hits.length > 1 ? 'More than one project matches' : 'No project matches', close };
   }
   return out;
@@ -60,7 +60,7 @@ async function placeOnJobs(t, v, targets, supplierIds) {
   if (!supplierIds.length) return { moved: 0, movedTotal: 0 };
   const rows = await t(`SELECT si.id, si.reference, si.description, sa.id AS alloc_id, sa.amount::float8 AS amount, sa.description AS line FROM supplier_invoices si JOIN supplier_allocations sa ON sa.supplier_invoice_id=si.id
                          WHERE si.supplier_id = ANY($1::uuid[]) AND si.source='Import' AND sa.project_id IS NULL AND (SELECT count(*) FROM supplier_allocations x WHERE x.supplier_invoice_id=si.id)=1`, [supplierIds]);
-  const strip = (d) => String(d || '').replace(/^For .*?, which is not on the platform\. /, '');
+  const strip = (d) => String(d || '').replace(/^For .*?(, which is not on the platform\.| \(no project picked yet\)\.) /, '');
   const moves = v.invoices.map((i) => ({ i, pid: i.skip ? null : targets[i.job]?.projectId, r: rows.find((x) => refKey(x.reference) === refKey(i.ref)) })).filter((m) => m.pid && m.r);
   const pids = new Set(moves.map((m) => m.pid)); await lockProjects(t, [...pids]);
   let moved = 0, movedTotal = 0;
@@ -141,7 +141,7 @@ export async function add(key) {
       const tg = targets[i.job], projectId = tg?.projectId ?? null;
       const overhead = projectId ? null : i.overhead ?? (i.kind === 'Tools' ? 'Tools' : 'Other');
       if (tg && !projectId) out.toGeneral.add(tg.name);
-      const desc = tg && !projectId ? `For ${tg.name}, which is not on the platform. ${i.description}` : i.description;
+      const desc = tg && !projectId ? `For ${tg.name} (no project picked yet). ${i.description}` : i.description;
       const [inv] = await t(`INSERT INTO supplier_invoices(supplier_id,reference,invoice_date,total,tax,source,description) VALUES ($1,$2,$3,$4,$5,'Import',$6) RETURNING id`, [s.id, i.ref, i.date, i.total, Math.max(0, i.tax), desc.slice(0, 500)]);
       await t('INSERT INTO supplier_allocations(supplier_invoice_id,project_id,overhead_category,amount,description,item_kind) VALUES ($1,$2,$3,$4,$5,$6)', [inv.id, projectId, overhead, i.total, desc.slice(0, 500), i.kind]);
       for (const p of i.payments) if (p.amount > 0) await t('INSERT INTO supplier_payments(supplier_invoice_id,paid_date,amount) VALUES ($1,$2,$3)', [inv.id, p.date, p.amount]);

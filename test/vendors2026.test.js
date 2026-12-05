@@ -82,7 +82,7 @@ test('Sunbelt: bills go on the job by address, General when the job is not on th
   assert.equal(by['Amazon ZPT1 Tampa'], 5254.57); assert.equal(by['HomeGoods Orlando'], 1477.57); assert.equal(by.General, r2(103.01 + 695.03 + 2649.59));
   assert.equal(s.byProject.find((w) => w.name === 'HomeGoods Orlando').state, 'Inactive');
   const ocala = (await q(`SELECT si.description, sa.overhead_category, sa.item_kind FROM supplier_invoices si JOIN supplier_allocations sa ON sa.supplier_invoice_id=si.id WHERE si.reference='183336156-0005'`))[0];
-  assert.match(ocala.description, /^For Burlington #856 Ocala, which is not on the platform\./); assert.equal(ocala.overhead_category, 'Other'); assert.equal(ocala.item_kind, 'Equipment');
+  assert.match(ocala.description, /^For Burlington #856 Ocala \(no project picked yet\)\./); assert.equal(ocala.overhead_category, 'Other'); assert.equal(ocala.item_kind, 'Equipment');
 });
 
 test('a job with no matching project: pick its project, and Move To Jobs puts the bills already on General onto it', async () => {
@@ -90,6 +90,12 @@ test('a job with no matching project: pick its project, and Move To Jobs puts th
   [{ id: ocala }] = await q(`INSERT INTO projects(name,gc_id,client,address,active) VALUES ('BUR 856 Store Refresh',$1,'Burlington','2403 SW 27th Ave',false) RETURNING id`, [g]);
   let l = (await call('GET', '/api/admin/vendor-bills-2026', null, owner)).body, job = l.jobs.find((j) => j.key === 'burlington-856-ocala');
   assert.equal(job.projectId, null); assert.equal(job.how, 'No project matches');
+  // two projects with the job's words: neither is guessed, and both are named so the right one can be picked
+  const [{ id: o2 }] = await q(`INSERT INTO projects(name,gc_id,client,address) VALUES ('Burlington Ocala Punch List',$1,'C','A') RETURNING id`, [g]);
+  const [{ id: o3 }] = await q(`INSERT INTO projects(name,gc_id,client,address) VALUES ('Burlington Ocala Phase 2',$1,'C','A') RETURNING id`, [g]);
+  const two = (await call('GET', '/api/admin/vendor-bills-2026', null, owner)).body.jobs.find((j) => j.key === 'burlington-856-ocala');
+  assert.equal(two.projectId, null); assert.equal(two.how, 'More than one project matches'); assert.deepEqual(two.matches.sort(), ['Burlington Ocala Phase 2', 'Burlington Ocala Punch List']);
+  await q('DELETE FROM projects_all WHERE id = ANY($1::uuid[])', [[o2, o3]]);
   assert.ok(job.vendors.some((x) => x.name === 'Foundation Building Materials' && x.count === 9));
   assert.equal((await call('PUT', '/api/admin/vendor-bills-2026/jobs/burlington-856-ocala', { projectId: ocala }, asst)).status, 403);
   assert.equal((await call('PUT', '/api/admin/vendor-bills-2026/jobs/nope', { projectId: ocala }, owner)).status, 404);

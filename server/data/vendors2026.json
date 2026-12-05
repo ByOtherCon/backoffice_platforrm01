@@ -1099,6 +1099,28 @@
   },
   {
    "key": "lw-supply",
+   "qbPayments": [
+    {
+     "date": "2026-07-15",
+     "amount": 11141.41
+    },
+    {
+     "date": "2026-07-27",
+     "amount": 1537.37
+    },
+    {
+     "date": "2026-08-17",
+     "amount": 8463.63
+    },
+    {
+     "date": "2026-10-19",
+     "amount": 13160.42
+    },
+    {
+     "date": "2026-11-04",
+     "amount": 20274.09
+    }
+   ],
    "name": "L&W Supply",
    "match": [
     "l&w",
@@ -1665,6 +1687,24 @@
   },
   {
    "key": "fbm",
+   "qbPayments": [
+    {
+     "date": "2026-07-10",
+     "amount": 5000
+    },
+    {
+     "date": "2026-08-06",
+     "amount": 18002.19
+    },
+    {
+     "date": "2026-09-04",
+     "amount": 7527.05
+    },
+    {
+     "date": "2026-10-04",
+     "amount": 10675.18
+    }
+   ],
    "name": "Foundation Building Materials",
    "match": [
     "foundation building",

@@ -99,7 +99,20 @@ test('Home Depot: added to Admin with its limit, personal purchases kept apart, 
 
 test('L&W and FBM: paid in full, shown with what was paid this year and nothing owed', async () => {
   await q(`INSERT INTO suppliers(name,provider_type,credit_limit) VALUES ('L&W Supply','Materials',25000)`);
-  for (const k of ['lw-supply', 'fbm']) assert.equal((await call('POST', `/api/admin/vendor-bills-2026/${k}/add`, {}, owner)).body.added, vendor(k).invoices.length);
+  // the FBM payments are on QuickBooks Costs: one waiting, one already put in Job Costing, one that paid a 2025 bill, one to another vendor
+  const cost = (id, vendor, date, total, status) => q(`INSERT INTO qb_costs(qb_type,qb_id,kind,txn_date,total,vendor_key,vendor_name,status) VALUES ('Purchase',$1,'Expense',$2,$3,$4,$4,$5)`, [id, date, total, vendor, status]);
+  await cost('c1', 'Foundation Building Materials', '2026-10-05', 10675.18, 'New');
+  await cost('c2', 'FBM', '2026-09-04', 7527.05, 'Imported');
+  await cost('c3', 'Foundation Building Materials', '2026-01-07', 7240.38, 'New');
+  await cost('c4', 'Sunbelt Rentals', '2026-10-04', 10675.18, 'New');
+  const fl = (await call('GET', '/api/admin/vendor-bills-2026', null, owner)).body.vendors.find((v) => v.key === 'fbm');
+  assert.deepEqual(fl.qbPayments, { inJobCosting: [7527.05], toSetAside: [10675.18], setAside: [] });
+  const fr = (await call('POST', '/api/admin/vendor-bills-2026/fbm/add', {}, owner)).body;
+  assert.equal(fr.added, vendor('fbm').invoices.length); assert.equal(fr.qbPaymentsSetAside, 1); assert.deepEqual(fr.qbPaymentsInJobCosting, [7527.05]);
+  assert.deepEqual(Object.fromEntries((await q(`SELECT qb_id, status FROM qb_costs`)).map((r) => [r.qb_id, r.status])), { c1: 'Ignored', c2: 'Imported', c3: 'New', c4: 'New' });
+  assert.match((await q(`SELECT message FROM qb_costs WHERE qb_id='c1'`))[0].message, /already in Job Costing/);
+  assert.equal((await call('POST', '/api/admin/vendor-bills-2026/lw-supply/add', {}, owner)).body.added, vendor('lw-supply').invoices.length);
+  assert.equal((await call('POST', '/api/admin/vendor-bills-2026/fbm/add', {}, owner)).body.added, 0);
   const vb = (await call('GET', '/api/compliance/vendor-balances', null, owner)).body;
   const lw = vb.vendors.find((v) => v.name === 'L&W Supply'), fbm = vb.vendors.find((v) => v.name === 'Foundation Building Materials');
   assert.equal(lw.owed, 0); assert.equal(lw.creditLimit, 25000);   // a limit already set in Admin is kept

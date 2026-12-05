@@ -46,6 +46,14 @@ function duplicateOf(i, existing, used) {
   if (hit) used.add(hit);
   return hit;
 }
+// The vendor's payments in QuickBooks (bank transactions) that paid these bills. On the QuickBooks Costs list they would look like new
+// costs; once the bills are here, counting them again would double the job cost. Matched by vendor, exact amount and date (within 5 days).
+async function qbPaymentCosts(t, v) {
+  if (!v.qbPayments?.length) return [];
+  const rows = await t(`SELECT id, status, vendor_name, txn_date, total::float8 AS total FROM qb_costs WHERE vendor_name IS NOT NULL`);
+  const named = rows.filter((r) => norm(r.vendor_name) === norm(v.name) || v.match.some((m) => (' ' + norm(r.vendor_name) + ' ').includes(' ' + norm(m) + ' ')));
+  return named.filter((r) => r.txn_date && v.qbPayments.some((p) => Math.abs(p.amount - r.total) < 0.005 && days(day(r.txn_date), p.date) <= 5));
+}
 const existingBills = (t, supplierId) => (supplierId ? t('SELECT id, reference, invoice_date, total::float8 AS total, source FROM supplier_invoices WHERE supplier_id=$1', [supplierId]) : []);
 
 export async function list() {
@@ -60,7 +68,8 @@ export async function list() {
       count: bills.length, total: r2(bills.reduce((n, i) => n + i.total, 0)), onPlatform: dup.length, toAdd: bills.length - dup.length,
       skipped: v.invoices.filter((i) => i.skip).map((i) => ({ ref: i.ref, total: i.total, why: i.skip })),
       supplier: s ? { id: s.id, name: s.name, creditLimit: s.credit_limit } : null, owedNow, jobsMissing: missing,
-      personal: r2(bills.filter((i) => i.job === 'personal').reduce((n, i) => n + i.total, 0)) });
+      personal: r2(bills.filter((i) => i.job === 'personal').reduce((n, i) => n + i.total, 0)),
+      qbPayments: (await qbPaymentCosts(q, v)).reduce((o, r) => { const k = r.status === 'Imported' || r.status === 'Changed' ? 'inJobCosting' : r.status === 'New' ? 'toSetAside' : 'setAside'; o[k].push(r.total); return o; }, { inJobCosting: [], toSetAside: [], setAside: [] }) });
   }
   return { note: DATA.note, vendors };
 }
@@ -90,6 +99,10 @@ export async function add(key) {
       out.added++; out.addedTotal = r2(out.addedTotal + i.total);
     }
     for (const pid of projectIds) await assertValid(t, pid);
+    const pays = (await qbPaymentCosts(t, v)).filter((r) => r.status === 'New');
+    if (pays.length) await t(`UPDATE qb_costs SET status='Ignored', message=$2 WHERE id = ANY($1::uuid[]) AND status='New'`, [pays.map((r) => r.id), `A payment of ${s.name} bills that are already in Job Costing (Past Vendor Bills). Adding it would count the cost twice.`]);
+    out.qbPaymentsSetAside = pays.length;
+    out.qbPaymentsInJobCosting = (await qbPaymentCosts(t, v)).filter((r) => r.status === 'Imported' || r.status === 'Changed').map((r) => r.total);
     return { ...out, toGeneral: [...out.toGeneral] };
   });
 }

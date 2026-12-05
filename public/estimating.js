@@ -3,6 +3,7 @@
 import { h, usd, notice, guard, oneAtATime, folderError, modal, formModal, field, todayStr, num } from '/ui.js';
 import { addressBlock as makeAddressBlock, suggestionList, nameLikeness } from '/address.js';
 import * as estchat from '/estchat.js';
+import * as aiVsSubmitted from '/aiVsSubmitted.js';
 let C;
 export const init = (c) => { C = c; estchat.init(c); };
 const api = (...a) => C.api(...a);
@@ -629,6 +630,7 @@ async function opportunityDetail(id, err, w, editing) {
     built.wrap(),
     o.tradePrices.length ? h('p', { style: 'margin-top:.8rem' }, h('strong', {}, 'Proposed: '), o.tradePrices.map((p) => `${p.name} ${usd(p.amount)}`).join(' · '), ` = ${usd(o.total)}`) : '',
     o.submissions.length ? h('div', { style: 'margin-top:.8rem' }, h('label', {}, 'Bid versions'), h('table', {}, h('tbody', {}, o.submissions.map((s) => h('tr', {}, h('td', {}, 'v' + s.version), h('td', {}, fmtDay(s.date)), h('td', {}, s.method), h('td', { class: 'n' }, usd(s.price)), h('td', {}, (s.trades || []).map((t) => t.name).join(', ')), h('td', {}, w && o.status === 'Submitted' ? h('button', { class: 'small danger', onclick: guard(err, async () => { const why = prompt('Why remove this submission? (the PDF stays in the folder)'); if (why) { await api('POST', `/opportunities/${o.id}/submissions/${s.id}/void`, { reason: why }); render(); } }) }, 'Remove') : '')))))) : '',
+    o.submissions.length ? aiVsSubmitted.leadCard(api, o.id) : '',
     (o.gcs || []).length > 1 ? bundleSection(o, w, msg) : '',
     (o.sameSite || []).length ? h('div', { class: 'card', style: 'margin-top:.8rem;padding:.7rem 1rem' }, h('label', {}, 'Other leads at this address'), h('p', { class: 'muted', style: 'margin:.2rem 0;font-size:14px' }, 'The same street: another store at the same center, or the same job under another name.'), o.sameSite.map((x) => h('div', {}, h('a', { href: '#/estimating/' + x.id }, `${x.proposalId ? x.proposalId + ' · ' : ''}${x.name}`), h('span', { class: 'muted' }, ` · ${x.gc}${x.client && x.client !== x.gc ? ' · ' + x.client : ''} · ${x.address} · ${x.statusLabel}`)))) : '',
     (o.siblings || []).length ? h('div', { class: 'card', style: 'margin-top:.8rem;padding:.7rem 1rem' }, h('label', {}, 'Same job, other GCs'), h('p', { class: 'muted', style: 'margin:.2rem 0;font-size:14px' }, 'Each GC has its own proposal and is submitted on its own.'), o.siblings.map((x) => h('div', {}, h('a', { href: '#/estimating/' + x.id }, `${x.proposalId || ''} · ${x.gc}`), h('span', { class: 'muted' }, ` · ${x.statusLabel}`)))) : '',

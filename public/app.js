@@ -66,6 +66,30 @@ async function deletedProjectsCard() {
     list.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Project', 'GC', 'Deleted', ''].map((t) => h('th', {}, t)))), h('tbody', {}, list.map((x) => h('tr', {}, h('td', { style: 'white-space:normal' }, x.name, x.code ? h('span', { class: 'muted' }, ' · ' + x.code) : ''), h('td', { class: 'muted', style: 'white-space:normal' }, x.gc || ''), h('td', { class: 'muted' }, `${when(x.deletedAt)}${x.deletedBy ? ' by ' + x.deletedBy : ''}`),
       h('td', {}, h('button', { class: 'small', onclick: guard(err, async () => { if (!confirm(`Restore ${x.name}? It comes back as inactive.`)) return; await api('POST', `/projects/${x.id}/restore`, {}); render(); }) }, 'Restore'))))))) : h('p', { class: 'muted' }, 'No deleted projects.'));
 }
+// Admin, Company: finished 2026 jobs from QuickBooks (and the Amazon aging sheet), added as inactive projects so 2026 revenue is complete.
+async function jobs2026Card() {
+  const r = await api('GET', '/admin/jobs-2026').catch(() => null), err = h('div'); if (!r) return h('div', { class: 'card' }, h('h2', {}, '2026 Jobs From QuickBooks'), h('p', { class: 'err' }, 'Could not load the list.'));
+  const addOne = (j) => guard(err, async (e) => {
+    if (j.existing && !j.projectId && !confirm(`${j.existing.name} is already on the platform and looks like the same job. Add ${j.name} anyway?`)) return;
+    const btn = e.target, label = btn.textContent; btn.disabled = true; btn.textContent = 'Adding…';
+    let x; try { x = await api('POST', `/admin/jobs-2026/${j.key}/add`, {}); } catch (ex) { btn.disabled = false; btn.textContent = label; throw ex; }
+    alert([`${j.name}: ${x.created ? 'added as an inactive project' : 'already on the platform'}. ${x.imported} QuickBooks invoice${x.imported === 1 ? '' : 's'} brought in.`, ...x.notes].join('\n\n'));
+    render();
+  });
+  const th = (t, n) => h('th', { class: n ? 'n' : '' }, t), done = r.jobs.filter((j) => j.projectId).length;
+  const status = (j) => {
+    const left = j.qbCount - j.qbIn - j.qbElsewhere.length;
+    if (!j.projectId) return j.existing ? h('span', { class: 'pill Pending', title: 'A project with a similar name is already on the platform' }, `Check: ${j.existing.name}`) : h('span', { class: 'muted' }, 'Not Added');
+    return h('span', {}, h('a', { href: `#/projects/${j.projectId}` }, 'Added'), left > 0 ? h('span', { class: 'muted' }, ` · ${left} invoice${left === 1 ? '' : 's'} missing`) : '', j.qbElsewhere.length ? h('span', { class: 'muted', title: j.qbElsewhere.map((x) => `${x.number}: ${x.project}`).join('\n') }, ` · ${j.qbElsewhere.length} on another project`) : '');
+  };
+  const action = (j) => (!j.projectId ? h('button', { class: 'small', onclick: addOne(j) }, 'Add') : j.qbIn + j.qbElsewhere.length < j.qbCount ? h('button', { class: 'small', onclick: addOne(j) }, 'Add Missing') : '');
+  return h('div', { class: 'card' }, h('h2', {}, '2026 Jobs From QuickBooks'),
+    h('p', { class: 'muted', style: 'margin-top:0' }, 'Finished 2026 jobs, so 2026 revenue is complete. Add puts a job on the platform as an inactive project with its trades, approved change orders, invoices and payments. QuickBooks invoices come in through the QuickBooks import; Westwood Amazon billing that was not in QuickBooks comes from the aging sheet. Costs and subs are not included. Jobs started in 2025 are left out.'), err,
+    h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, th('Job'), th('GC'), th('Contract', 1), th('QuickBooks Invoices', 1), th('Other Billing', 1), th('Status'), th(''))),
+      h('tbody', {}, r.jobs.map((j) => h('tr', {}, h('td', { style: 'white-space:normal', title: j.note || '' }, j.name), h('td', { class: 'muted', style: 'white-space:normal' }, j.gc), h('td', { class: 'n' }, usd(j.contract)),
+        h('td', { class: 'n' }, j.qbCount ? `${usd(j.qbBilled)} (${j.qbCount})` : ''), h('td', { class: 'n' }, j.manualCount ? `${usd(j.manualBilled)} (${j.manualCount})` : ''), h('td', { style: 'white-space:normal' }, status(j)), h('td', {}, action(j))))),
+      h('tfoot', {}, h('tr', {}, h('td', {}, `${r.jobs.length} jobs · ${done} added`), h('td', {}), h('td', { class: 'n' }, usd(r.totalContract)), h('td', {}), h('td', {}), h('td', {}), h('td', {}))))));
+}
 function changePasswordForm() {
   const cur = h('input', { type: 'password', autocomplete: 'current-password' }), n1 = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'At least 10 characters' }), n2 = h('input', { type: 'password', autocomplete: 'new-password' });
   formModal('Change your password', [field('Current password', cur), field('New password', n1), field('Type the new password again', n2)], async () => {
@@ -1675,7 +1699,7 @@ const ADMIN_GROUPS = [
 async function adminCards(group) {
   const top = ['Super Admin', 'Sub Admin'].includes(state.user.role), parts = [];
   if (group === 'lists') for (const s of SECTIONS) parts.push(await adminSection(s));
-  else if (group === 'company') { if (isSuper()) { parts.push(await usersSection()); parts.push(await deletedProjectsCard()); } parts.push(await clockSettingsCard()); if (top) { parts.push(await estimating.rulesCard()); parts.push(await overheadCard()); } if (top) parts.push(await loginTimeCard()); }
+  else if (group === 'company') { if (isSuper()) { parts.push(await usersSection()); parts.push(await deletedProjectsCard()); parts.push(await jobs2026Card()); } parts.push(await clockSettingsCard()); if (top) { parts.push(await estimating.rulesCard()); parts.push(await overheadCard()); } if (top) parts.push(await loginTimeCard()); }
   else if (group === 'connections') { if (isSuper()) parts.push(await googleSigninCard()); if (top) parts.push(await bidFeedCard()); if (isSuper()) { parts.push(await sharepointCard()); parts.push(await quickbooksCard()); parts.push(await docusignCard()); parts.push(await smsCard()); } }
   else if (group === 'ai') { parts.push(await aiCard()); if (isSuper()) parts.push(await aiReportCard()); }
   return parts;

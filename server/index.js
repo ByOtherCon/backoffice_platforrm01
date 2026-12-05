@@ -96,6 +96,9 @@ route('GET', '/api/admin/users', async ({ user }) => { adminOnly(user); return a
 route('POST', '/api/admin/users', async ({ user, body }) => { adminOnly(user); return admin.createUser(body); });
 route('PUT', '/api/admin/users/:id', async ({ user, body, params }) => { adminOnly(user); return admin.updateUser(uuid(params.id), body, user.id); });
 // Login time (Admin, Company): who is signed in and active now, and today's active hours per person. Super Admin and Sub Admin.
+// finished 2026 jobs, added from QuickBooks for revenue tracking (owner only)
+route('GET', '/api/admin/jobs-2026', async ({ user }) => { adminOnly(user); return (await import('./jobs2026.js')).list(); });
+route('POST', '/api/admin/jobs-2026/:key/add', async ({ user, params }) => { adminOnly(user); return (await import('./jobs2026.js')).add(String(params.key)); });
 route('GET', '/api/admin/login-time', async ({ user }) => { auth.requireRole(user, auth.APPROVERS); return lt.today(); });
 
 // People who can be assigned estimating work: the owner, Sub Admins, and Estimators

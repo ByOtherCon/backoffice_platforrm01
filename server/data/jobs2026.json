@@ -1,0 +1,1180 @@
+{
+ "note": "Finished 2026 jobs for revenue tracking, from QuickBooks invoices and the Westwood Amazon aging sheet (Aug 27, 2026). Jobs that started in 2025 are left out.",
+ "jobs": [
+  {
+   "key": "old-navy-6188",
+   "name": "Old Navy #6188 Waterford Lakes",
+   "gc": "Weekes Construction",
+   "client": "Old Navy",
+   "address": "Waterford Lakes Town Center, Orlando, FL",
+   "start": "2026-01-15",
+   "match": [
+    "old navy",
+    "waterford"
+   ],
+   "note": "Weekes job 25-0326-03.",
+   "trades": {
+    "Demolition": 10000,
+    "Carpentry": 25000,
+    "Painting": 21000,
+    "Supervision": 24000,
+    "General Contract": 0
+   },
+   "changeOrders": [
+    {
+     "number": "CO 1",
+     "trade": "Painting",
+     "description": "Paint",
+     "amount": 13000,
+     "date": "2026-02-28"
+    },
+    {
+     "number": "CO 2",
+     "trade": "Supervision",
+     "description": "Supervision (fire and building inspections)",
+     "amount": 1500,
+     "date": "2026-04-01"
+    },
+    {
+     "number": "QB Difference",
+     "trade": "General Contract",
+     "description": "Billed in QuickBooks beyond the trades and change orders given (invoices 1396, 1402, 1414, 1415, 1416; 1414 reads \"Old Navy -- Lakeland\" but carries job 25-0326-03). Move it to the right trade or project.",
+     "amount": 21010,
+     "date": "2026-02-16"
+    }
+   ],
+   "qb": [
+    {
+     "number": "1396",
+     "total": 15000,
+     "split": {
+      "Demolition": 1485.0,
+      "Carpentry": 3712.51,
+      "Painting": 3118.5,
+      "Supervision": 3564.01,
+      "General Contract": 3119.98
+     }
+    },
+    {
+     "number": "1402",
+     "total": 20000,
+     "split": {
+      "Demolition": 1980.0,
+      "Carpentry": 4950.0,
+      "Painting": 4158.0,
+      "Supervision": 4752.0,
+      "General Contract": 4160.0
+     }
+    },
+    {
+     "number": "1414",
+     "total": 20000,
+     "split": {
+      "Demolition": 1980.0,
+      "Carpentry": 4950.01,
+      "Painting": 4158.01,
+      "Supervision": 4752.01,
+      "General Contract": 4159.97
+     }
+    },
+    {
+     "number": "1415",
+     "total": 15000,
+     "split": {
+      "Demolition": 1485.0,
+      "Carpentry": 3712.5,
+      "Painting": 3118.5,
+      "Supervision": 3564.0,
+      "General Contract": 3120.0
+     }
+    },
+    {
+     "number": "1416",
+     "total": 31010,
+     "split": {
+      "Demolition": 3070.0,
+      "Carpentry": 7674.98,
+      "Painting": 6446.99,
+      "Supervision": 7367.98,
+      "General Contract": 6450.05
+     }
+    },
+    {
+     "number": "1417",
+     "total": 13000,
+     "trade": "Painting"
+    },
+    {
+     "number": "1422",
+     "total": 1500,
+     "trade": "Supervision"
+    }
+   ],
+   "manual": [],
+   "extraPayments": [],
+   "contract": 115510.0
+  },
+  {
+   "key": "athleta-7640",
+   "name": "Athleta #7640 International Plaza",
+   "gc": "Weekes Construction",
+   "client": "Athleta",
+   "address": "International Plaza, Tampa, FL",
+   "start": "2026-06-08",
+   "match": [
+    "athleta"
+   ],
+   "note": "Weekes job 26-0099-02.",
+   "trades": {
+    "Demolition": 2000,
+    "Framing & Drywall": 2500,
+    "Painting": 12000,
+    "Cleaning": 3000,
+    "Supervision": 0,
+    "General Contract": 0
+   },
+   "changeOrders": [
+    {
+     "number": "CO 1",
+     "trade": "Supervision",
+     "description": "Supervision",
+     "amount": 3700,
+     "date": "2026-06-26"
+    },
+    {
+     "number": "QB Difference",
+     "trade": "General Contract",
+     "description": "Billed in QuickBooks beyond the trades and change orders given (invoices 1430 and 1433). Move it to the right trade.",
+     "amount": 500,
+     "date": "2026-06-26"
+    }
+   ],
+   "qb": [
+    {
+     "number": "1430",
+     "total": 10000,
+     "split": {
+      "Demolition": 1000.0,
+      "Framing & Drywall": 1250.0,
+      "Painting": 6000.0,
+      "Cleaning": 1500.0,
+      "General Contract": 250.0
+     }
+    },
+    {
+     "number": "1433",
+     "total": 13700,
+     "split": {
+      "Demolition": 1000.0,
+      "Framing & Drywall": 1250.0,
+      "Painting": 6000.0,
+      "Cleaning": 1500.0,
+      "General Contract": 250.0,
+      "Supervision": 3700
+     }
+    }
+   ],
+   "manual": [],
+   "extraPayments": [],
+   "contract": 23700.0
+  },
+  {
+   "key": "burlington-856-ocala",
+   "name": "Burlington #856 Ocala",
+   "gc": "Diamond Contractors",
+   "client": "Burlington",
+   "address": "Ocala, FL",
+   "start": "2026-05-13",
+   "match": [
+    "burlington",
+    "ocala"
+   ],
+   "note": "Diamond job 26148. Trades not broken out: one General Contract line.",
+   "trades": {
+    "General Contract": 214300
+   },
+   "changeOrders": [
+    {
+     "number": "CO 1",
+     "trade": "General Contract",
+     "description": "Change orders (combined)",
+     "amount": 18900,
+     "date": "2026-09-28"
+    }
+   ],
+   "qb": [
+    {
+     "number": "1427",
+     "total": 42860,
+     "trade": "General Contract"
+    },
+    {
+     "number": "1436",
+     "total": 42090,
+     "trade": "General Contract"
+    },
+    {
+     "number": "1440",
+     "total": 30850,
+     "trade": "General Contract"
+    },
+    {
+     "number": "1447",
+     "total": 61900,
+     "trade": "General Contract"
+    },
+    {
+     "number": "1449",
+     "total": 55500,
+     "trade": "General Contract"
+    }
+   ],
+   "manual": [],
+   "extraPayments": [],
+   "contract": 233200.0
+  },
+  {
+   "key": "burlington-1116-winter-garden",
+   "name": "Burlington #1116 Winter Garden",
+   "gc": "Diamond Contractors",
+   "client": "Burlington",
+   "address": "Winter Garden, FL",
+   "start": "2026-05-13",
+   "match": [
+    "burlington",
+    "winter garden"
+   ],
+   "note": "Diamond job 26207. Trades not broken out: one General Contract line.",
+   "trades": {
+    "General Contract": 55000
+   },
+   "changeOrders": [
+    {
+     "number": "CO 1",
+     "trade": "General Contract",
+     "description": "Change orders (combined)",
+     "amount": 15025,
+     "date": "2026-07-21"
+    }
+   ],
+   "qb": [
+    {
+     "number": "1428",
+     "total": 11000,
+     "trade": "General Contract"
+    },
+    {
+     "number": "1431",
+     "total": 22060,
+     "trade": "General Contract"
+    },
+    {
+     "number": "1439",
+     "total": 36965,
+     "trade": "General Contract"
+    }
+   ],
+   "manual": [],
+   "extraPayments": [],
+   "contract": 70025.0
+  },
+  {
+   "key": "homegoods-orlando",
+   "name": "HomeGoods Orlando",
+   "gc": "Quantum Installation Group",
+   "client": "TJX - HomeGoods",
+   "address": "Orlando, FL",
+   "start": "2026-07-06",
+   "match": [
+    "homegoods",
+    "orlando"
+   ],
+   "note": "",
+   "trades": {
+    "Demolition": 22000,
+    "Framing & Drywall": 197000,
+    "Painting": 28100,
+    "Concrete Cutting": 0
+   },
+   "changeOrders": [
+    {
+     "number": "CO 1",
+     "trade": "Concrete Cutting",
+     "description": "Concrete cut and pour back",
+     "amount": 13640,
+     "date": "2026-07-22"
+    },
+    {
+     "number": "CO 2",
+     "trade": "Painting",
+     "description": "Exterior storefront paint",
+     "amount": 3980,
+     "date": "2026-07-22"
+    },
+    {
+     "number": "CO 3",
+     "trade": "Framing & Drywall",
+     "description": "Extras: stucco to match, hang doors, raise ACT in BOH, BOH processing",
+     "amount": 10950,
+     "date": "2026-09-25"
+    }
+   ],
+   "qb": [
+    {
+     "number": "1434",
+     "total": 40000,
+     "trade": "Framing & Drywall"
+    },
+    {
+     "number": "1435",
+     "total": 11000,
+     "trade": "Demolition"
+    },
+    {
+     "number": "1438",
+     "total": 58500,
+     "trade": "Framing & Drywall"
+    },
+    {
+     "number": "1441",
+     "total": 13640,
+     "trade": "Concrete Cutting"
+    },
+    {
+     "number": "1442",
+     "total": 3980,
+     "trade": "Painting"
+    },
+    {
+     "number": "1445",
+     "total": 78800,
+     "trade": "Framing & Drywall"
+    },
+    {
+     "number": "1446",
+     "total": 14050,
+     "trade": "Painting"
+    },
+    {
+     "number": "1450",
+     "total": 44750,
+     "byLine": [
+      "Demolition",
+      "Framing & Drywall",
+      "Painting"
+     ]
+    },
+    {
+     "number": "1455",
+     "total": 10950,
+     "trade": "Framing & Drywall"
+    }
+   ],
+   "manual": [],
+   "extraPayments": [],
+   "contract": 275670.0
+  },
+  {
+   "key": "amazon-zma5",
+   "name": "Amazon ZMA5 North Miami",
+   "gc": "Westwood Contractors",
+   "client": "Amazon",
+   "address": "North Miami, FL",
+   "start": "2026-03-04",
+   "match": [
+    "zma5"
+   ],
+   "note": "Base contract and change orders 2 to 7 billed in QuickBooks (1420, 1423); change orders 8 and 9 from the Amazon aging sheet (Aug 27).",
+   "trades": {
+    "General Contract": 48840
+   },
+   "changeOrders": [
+    {
+     "number": "CO 2",
+     "trade": "General Contract",
+     "description": "Add vestibule",
+     "amount": 4400,
+     "date": "2026-03-04"
+    },
+    {
+     "number": "CO 4",
+     "trade": "General Contract",
+     "description": "Field add-ons",
+     "amount": 3125,
+     "date": "2026-03-06"
+    },
+    {
+     "number": "CO 5",
+     "trade": "General Contract",
+     "description": "Limited paint (internal CO)",
+     "amount": 2400,
+     "date": "2026-03-24"
+    },
+    {
+     "number": "Credit",
+     "trade": "General Contract",
+     "description": "Credit memo: recirculation pump",
+     "amount": -1080,
+     "date": "2026-03-25"
+    },
+    {
+     "number": "CO 7",
+     "trade": "General Contract",
+     "description": "Extras: concrete patches, electrical panels, drywall patching, vinyl base",
+     "amount": 5310,
+     "date": "2026-04-02"
+    },
+    {
+     "number": "CO 8",
+     "trade": "General Contract",
+     "description": "Change order",
+     "amount": 1600,
+     "date": "2026-06-08"
+    },
+    {
+     "number": "CO 9",
+     "trade": "General Contract",
+     "description": "Change order",
+     "amount": 800,
+     "date": "2026-07-23"
+    }
+   ],
+   "qb": [
+    {
+     "number": "1420",
+     "total": 57685,
+     "trade": "General Contract"
+    },
+    {
+     "number": "1423",
+     "total": 5310,
+     "trade": "General Contract"
+    }
+   ],
+   "manual": [
+    {
+     "number": "ZMA5 CO 8",
+     "date": "2026-06-25",
+     "amount": 1600,
+     "trade": "General Contract",
+     "payments": []
+    },
+    {
+     "number": "ZMA5 CO 9",
+     "date": "2026-07-25",
+     "amount": 800,
+     "trade": "General Contract",
+     "payments": []
+    }
+   ],
+   "extraPayments": [],
+   "contract": 65395.0
+  },
+  {
+   "key": "amazon-zmi2",
+   "name": "Amazon ZMI2 Miami",
+   "gc": "Westwood Contractors",
+   "client": "Amazon",
+   "address": "2750 SW 26 Ave, Miami, FL",
+   "start": "2026-04-25",
+   "match": [
+    "zmi2"
+   ],
+   "note": "Deposit billed in QuickBooks (1453); the rest from the Amazon aging sheet (Aug 27), plus the $7,259.70 Westwood payment of Oct 19.",
+   "trades": {
+    "General Contract": 54392
+   },
+   "changeOrders": [
+    {
+     "number": "CO 1",
+     "trade": "General Contract",
+     "description": "GPR scan",
+     "amount": 1000,
+     "date": "2026-04-29"
+    },
+    {
+     "number": "CO 2",
+     "trade": "General Contract",
+     "description": "Window masking",
+     "amount": 445,
+     "date": "2026-05-07"
+    },
+    {
+     "number": "CO 3",
+     "trade": "General Contract",
+     "description": "Storefront infill",
+     "amount": 7550,
+     "date": "2026-05-20"
+    },
+    {
+     "number": "CO 4",
+     "trade": "General Contract",
+     "description": "Inspector electrical request",
+     "amount": 4000,
+     "date": "2026-06-04"
+    },
+    {
+     "number": "CO 5",
+     "trade": "General Contract",
+     "description": "Cleaning",
+     "amount": 1500,
+     "date": "2026-06-12"
+    },
+    {
+     "number": "CO 6",
+     "trade": "General Contract",
+     "description": "Concrete trench",
+     "amount": 2500,
+     "date": "2026-06-12"
+    },
+    {
+     "number": "CO 7",
+     "trade": "General Contract",
+     "description": "Inspector request: fire caulking",
+     "amount": 1210,
+     "date": "2026-06-22"
+    }
+   ],
+   "qb": [
+    {
+     "number": "1453",
+     "total": 48952.8,
+     "trade": "General Contract"
+    }
+   ],
+   "manual": [
+    {
+     "number": "ZMI2 Contract Balance",
+     "date": "2026-04-25",
+     "amount": 5439.2,
+     "trade": "General Contract",
+     "payments": []
+    },
+    {
+     "number": "ZMI2 CO 1",
+     "date": "2026-05-25",
+     "amount": 1000,
+     "trade": "General Contract",
+     "payments": [
+      {
+       "date": "2026-05-22",
+       "amount": 900
+      }
+     ]
+    },
+    {
+     "number": "ZMI2 CO 2",
+     "date": "2026-05-25",
+     "amount": 445,
+     "trade": "General Contract",
+     "payments": [
+      {
+       "date": "2026-05-22",
+       "amount": 400.5
+      }
+     ]
+    },
+    {
+     "number": "ZMI2 CO 3",
+     "date": "2026-05-25",
+     "amount": 7550,
+     "trade": "General Contract",
+     "payments": []
+    },
+    {
+     "number": "ZMI2 CO 4",
+     "date": "2026-06-25",
+     "amount": 4000,
+     "trade": "General Contract",
+     "payments": []
+    },
+    {
+     "number": "ZMI2 CO 5",
+     "date": "2026-06-25",
+     "amount": 1500,
+     "trade": "General Contract",
+     "payments": [
+      {
+       "date": "2026-07-15",
+       "amount": 1350
+      }
+     ]
+    },
+    {
+     "number": "ZMI2 CO 6",
+     "date": "2026-06-25",
+     "amount": 2500,
+     "trade": "General Contract",
+     "payments": [
+      {
+       "date": "2026-07-15",
+       "amount": 2250
+      }
+     ]
+    },
+    {
+     "number": "ZMI2 CO 7",
+     "date": "2026-06-25",
+     "amount": 1210,
+     "trade": "General Contract",
+     "payments": []
+    }
+   ],
+   "extraPayments": [
+    {
+     "date": "2026-10-19",
+     "amount": 7259.7,
+     "memo": "Westwood payment (email Oct 19)"
+    }
+   ],
+   "contract": 72597.0
+  },
+  {
+   "key": "amazon-zma9",
+   "name": "Amazon ZMA9 Miami",
+   "gc": "Westwood Contractors",
+   "client": "Amazon",
+   "address": "Miami, FL",
+   "start": "2026-05-25",
+   "match": [
+    "zma9"
+   ],
+   "note": "Not in QuickBooks: from the Amazon aging sheet (Aug 27).",
+   "trades": {
+    "General Contract": 7000
+   },
+   "changeOrders": [
+    {
+     "number": "CO 2",
+     "trade": "General Contract",
+     "description": "Floor grind",
+     "amount": 13000,
+     "date": "2026-06-04"
+    },
+    {
+     "number": "CO 3",
+     "trade": "General Contract",
+     "description": "Window masking",
+     "amount": 795,
+     "date": "2026-06-04"
+    },
+    {
+     "number": "CO 4",
+     "trade": "General Contract",
+     "description": "Camera sewer",
+     "amount": 800,
+     "date": "2026-06-12"
+    },
+    {
+     "number": "CO 5",
+     "trade": "General Contract",
+     "description": "Scope update",
+     "amount": 2000,
+     "date": "2026-06-22"
+    },
+    {
+     "number": "CO 6",
+     "trade": "General Contract",
+     "description": "Scope update",
+     "amount": 3000,
+     "date": "2026-06-22"
+    },
+    {
+     "number": "CO 7",
+     "trade": "General Contract",
+     "description": "GWB patching",
+     "amount": 750,
+     "date": "2026-06-22"
+    },
+    {
+     "number": "CO 8",
+     "trade": "General Contract",
+     "description": "Fire extinguishers / PL",
+     "amount": 560,
+     "date": "2026-07-17"
+    }
+   ],
+   "qb": [],
+   "manual": [
+    {
+     "number": "ZMA9 Contract",
+     "date": "2026-05-25",
+     "amount": 7000,
+     "trade": "General Contract",
+     "payments": [
+      {
+       "date": "2026-06-15",
+       "amount": 6300
+      }
+     ]
+    },
+    {
+     "number": "ZMA9 CO 2",
+     "date": "2026-06-25",
+     "amount": 13000,
+     "trade": "General Contract",
+     "payments": []
+    },
+    {
+     "number": "ZMA9 CO 3",
+     "date": "2026-06-25",
+     "amount": 795,
+     "trade": "General Contract",
+     "payments": []
+    },
+    {
+     "number": "ZMA9 CO 4",
+     "date": "2026-06-25",
+     "amount": 800,
+     "trade": "General Contract",
+     "payments": []
+    },
+    {
+     "number": "ZMA9 CO 5",
+     "date": "2026-06-25",
+     "amount": 2000,
+     "trade": "General Contract",
+     "payments": []
+    },
+    {
+     "number": "ZMA9 CO 6",
+     "date": "2026-06-25",
+     "amount": 3000,
+     "trade": "General Contract",
+     "payments": []
+    },
+    {
+     "number": "ZMA9 CO 7",
+     "date": "2026-06-25",
+     "amount": 750,
+     "trade": "General Contract",
+     "payments": []
+    },
+    {
+     "number": "ZMA9 CO 8",
+     "date": "2026-07-25",
+     "amount": 560,
+     "trade": "General Contract",
+     "payments": []
+    }
+   ],
+   "extraPayments": [],
+   "contract": 27905.0
+  },
+  {
+   "key": "amazon-zfl6",
+   "name": "Amazon ZFL6 Fort Lauderdale",
+   "gc": "Westwood Contractors",
+   "client": "Amazon",
+   "address": "1921 Pembroke Dr, Fort Lauderdale, FL",
+   "start": "2026-06-12",
+   "match": [
+    "zfl6"
+   ],
+   "note": "Supervision (CO 2) billed in QuickBooks (1437); the rest from the Amazon aging sheet (Aug 27).",
+   "trades": {
+    "General Contract": 20710
+   },
+   "changeOrders": [
+    {
+     "number": "CO 1",
+     "trade": "General Contract",
+     "description": "Camera sewer",
+     "amount": 800,
+     "date": "2026-06-12"
+    },
+    {
+     "number": "CO 2",
+     "trade": "General Contract",
+     "description": "Supervision",
+     "amount": 3500,
+     "date": "2026-07-13"
+    },
+    {
+     "number": "CO 3",
+     "trade": "General Contract",
+     "description": "Plumbing permit",
+     "amount": 1500,
+     "date": "2026-07-17"
+    }
+   ],
+   "qb": [
+    {
+     "number": "1437",
+     "total": 3500,
+     "trade": "General Contract"
+    }
+   ],
+   "manual": [
+    {
+     "number": "ZFL6 Contract",
+     "date": "2026-06-25",
+     "amount": 20710,
+     "trade": "General Contract",
+     "payments": []
+    },
+    {
+     "number": "ZFL6 CO 1",
+     "date": "2026-06-25",
+     "amount": 800,
+     "trade": "General Contract",
+     "payments": []
+    },
+    {
+     "number": "ZFL6 CO 3",
+     "date": "2026-07-25",
+     "amount": 1500,
+     "trade": "General Contract",
+     "payments": []
+    }
+   ],
+   "extraPayments": [],
+   "contract": 26510.0
+  },
+  {
+   "key": "amazon-zpb1",
+   "name": "Amazon ZPB1 West Palm Beach",
+   "gc": "Westwood Contractors",
+   "client": "Amazon",
+   "address": "West Palm Beach, FL",
+   "start": "2026-06-12",
+   "match": [
+    "zpb1"
+   ],
+   "note": "Not in QuickBooks: from the Amazon aging sheet (Aug 27).",
+   "trades": {
+    "General Contract": 21963
+   },
+   "changeOrders": [
+    {
+     "number": "CO 1",
+     "trade": "General Contract",
+     "description": "Camera sewer",
+     "amount": 800,
+     "date": "2026-06-12"
+    },
+    {
+     "number": "CO 2",
+     "trade": "General Contract",
+     "description": "Step-up ramp",
+     "amount": 1300,
+     "date": "2026-06-15"
+    },
+    {
+     "number": "CO 3",
+     "trade": "General Contract",
+     "description": "Insta-hot",
+     "amount": 1100,
+     "date": "2026-06-15"
+    },
+    {
+     "number": "CO 4",
+     "trade": "General Contract",
+     "description": "PL extras",
+     "amount": 1106,
+     "date": "2026-07-17"
+    }
+   ],
+   "qb": [],
+   "manual": [
+    {
+     "number": "ZPB1 Contract",
+     "date": "2026-06-25",
+     "amount": 21963,
+     "trade": "General Contract",
+     "payments": [
+      {
+       "date": "2026-06-26",
+       "amount": 19766.7
+      }
+     ]
+    },
+    {
+     "number": "ZPB1 CO 1",
+     "date": "2026-06-25",
+     "amount": 800,
+     "trade": "General Contract",
+     "payments": [
+      {
+       "date": "2026-06-26",
+       "amount": 720
+      }
+     ]
+    },
+    {
+     "number": "ZPB1 CO 2",
+     "date": "2026-06-25",
+     "amount": 1300,
+     "trade": "General Contract",
+     "payments": [
+      {
+       "date": "2026-06-26",
+       "amount": 1170
+      }
+     ]
+    },
+    {
+     "number": "ZPB1 CO 3",
+     "date": "2026-06-25",
+     "amount": 1100,
+     "trade": "General Contract",
+     "payments": []
+    },
+    {
+     "number": "ZPB1 CO 4",
+     "date": "2026-07-25",
+     "amount": 1106,
+     "trade": "General Contract",
+     "payments": []
+    }
+   ],
+   "extraPayments": [],
+   "contract": 26269.0
+  },
+  {
+   "key": "amazon-zpt1",
+   "name": "Amazon ZPT1 Tampa",
+   "gc": "Powerhouse",
+   "client": "Amazon",
+   "address": "Tampa, FL",
+   "start": "2026-11-10",
+   "match": [
+    "zpt1"
+   ],
+   "note": "",
+   "trades": {
+    "General Contract": 68800
+   },
+   "changeOrders": [
+    {
+     "number": "CO 1",
+     "trade": "General Contract",
+     "description": "Extras: FRP by mop sink, data board plywood, cap PVC drain and more",
+     "amount": 3255,
+     "date": "2026-11-17"
+    }
+   ],
+   "qb": [
+    {
+     "number": "1456",
+     "total": 68800,
+     "trade": "General Contract"
+    },
+    {
+     "number": "1458",
+     "total": 3255,
+     "trade": "General Contract"
+    }
+   ],
+   "manual": [],
+   "extraPayments": [],
+   "contract": 72055.0
+  },
+  {
+   "key": "amazon-zpt2",
+   "name": "Amazon ZPT2",
+   "gc": "SEVAN Multi Site Solutions",
+   "client": "Amazon",
+   "address": "Address not on file",
+   "start": "2026-11-14",
+   "match": [
+    "zpt2"
+   ],
+   "note": "Flooring: grind and seal.",
+   "trades": {
+    "General Contract": 9720
+   },
+   "changeOrders": [],
+   "qb": [
+    {
+     "number": "1457",
+     "total": 9720,
+     "trade": "General Contract"
+    }
+   ],
+   "manual": [],
+   "extraPayments": [],
+   "contract": 9720.0
+  },
+  {
+   "key": "dms-fdva-nursing-home",
+   "name": "DMS FDVA Nursing Home 25-3063",
+   "gc": "Allstate Construction",
+   "client": "DMS / FDVA",
+   "address": "Address not on file",
+   "start": "2026-03-18",
+   "match": [
+    "fdva"
+   ],
+   "note": "Allstate job 25-3063.",
+   "trades": {
+    "General Contract": 12409
+   },
+   "changeOrders": [
+    {
+     "number": "CO 1",
+     "trade": "General Contract",
+     "description": "Stucco ceiling",
+     "amount": 4500,
+     "date": "2026-04-21"
+    }
+   ],
+   "qb": [
+    {
+     "number": "1418",
+     "total": 3409,
+     "trade": "General Contract"
+    },
+    {
+     "number": "1425",
+     "total": 4500,
+     "trade": "General Contract"
+    },
+    {
+     "number": "1454",
+     "total": 9000,
+     "trade": "General Contract"
+    }
+   ],
+   "manual": [],
+   "extraPayments": [],
+   "contract": 16909.0
+  },
+  {
+   "key": "usf-repairs",
+   "name": "USF Repairs",
+   "gc": "Coastside Construction",
+   "client": "USF",
+   "address": "University of South Florida, Tampa, FL",
+   "start": "2026-05-07",
+   "match": [
+    "usf"
+   ],
+   "note": "Leak, dorm ceiling and flood drywall repairs.",
+   "trades": {
+    "Framing & Drywall": 10600
+   },
+   "changeOrders": [],
+   "qb": [
+    {
+     "number": "1426",
+     "total": 1800,
+     "trade": "Framing & Drywall"
+    },
+    {
+     "number": "1444",
+     "total": 6800,
+     "trade": "Framing & Drywall"
+    },
+    {
+     "number": "1448",
+     "total": 2000,
+     "trade": "Framing & Drywall"
+    }
+   ],
+   "manual": [],
+   "extraPayments": [],
+   "contract": 10600.0
+  },
+  {
+   "key": "barn-conversion-weirsdale",
+   "name": "Barn Conversion, 3130 Marion County Rd",
+   "gc": "Luis Gonzalez",
+   "client": "Luis Gonzalez",
+   "address": "3130 Marion County Rd, Weirsdale, FL",
+   "start": "2026-05-29",
+   "match": [
+    "barn"
+   ],
+   "note": "Cost plus: everything invoiced.",
+   "trades": {
+    "Framing & Drywall": 42955.14
+   },
+   "changeOrders": [],
+   "qb": [
+    {
+     "number": "1429",
+     "total": 6403.2,
+     "trade": "Framing & Drywall"
+    },
+    {
+     "number": "1432",
+     "total": 11698.8,
+     "trade": "Framing & Drywall"
+    },
+    {
+     "number": "1443",
+     "total": 5616.67,
+     "trade": "Framing & Drywall"
+    },
+    {
+     "number": "1451",
+     "total": 19236.47,
+     "trade": "Framing & Drywall"
+    }
+   ],
+   "manual": [],
+   "extraPayments": [],
+   "contract": 42955.14
+  },
+  {
+   "key": "champs-brandon-shelving",
+   "name": "Champs Brandon BOH Shelving",
+   "gc": "Foot Locker",
+   "client": "Champs Sports",
+   "address": "Brandon, FL",
+   "start": "2026-04-15",
+   "match": [
+    "champs",
+    "brandon"
+   ],
+   "note": "",
+   "trades": {
+    "Carpentry": 3500
+   },
+   "changeOrders": [],
+   "qb": [
+    {
+     "number": "1424",
+     "total": 3500,
+     "trade": "Carpentry"
+    }
+   ],
+   "manual": [],
+   "extraPayments": [],
+   "contract": 3500.0
+  },
+  {
+   "key": "fdc-oxen-service-calls",
+   "name": "FDC Oxen Service Calls 2026",
+   "gc": "FDC Oxen",
+   "client": "FDC Oxen",
+   "address": "Boca Raton and Aventura, FL",
+   "start": "2026-03-19",
+   "match": [
+    "oxen",
+    "service"
+   ],
+   "note": "Small repair and paint trips (Boca Raton, Aventura).",
+   "trades": {
+    "General Contract": 2233
+   },
+   "changeOrders": [],
+   "qb": [
+    {
+     "number": "1419",
+     "total": 930,
+     "trade": "General Contract"
+    },
+    {
+     "number": "1421",
+     "total": 1303,
+     "trade": "General Contract"
+    }
+   ],
+   "manual": [],
+   "extraPayments": [],
+   "contract": 2233.0
+  }
+ ]
+}

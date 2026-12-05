@@ -43,8 +43,8 @@ test('periods: the right first and last day, and plain words for each', () => {
 
 // A lead put straight into the database, with its submissions (date, price).
 const lead = async (name, o, subs = []) => {
-  const [r] = await q(`INSERT INTO opportunities(name,gc_name,city,status,estimator_id,accepted_date,awarded_date,due_date,declined_at,keep_past_due,source_key,proposal_id) VALUES ($1,'GC','Orlando',$2,$3,$4,$5,$6,$7,true,$1,$8) RETURNING id`,
-    [name, o.status, o.estimator === undefined ? estId : o.estimator, o.accepted ?? null, o.awarded ?? null, o.due ?? shift(today, 10), o.declinedAt ?? null, o.proposal ?? null]);
+  const [r] = await q(`INSERT INTO opportunities(name,gc_name,city,status,estimator_id,accepted_date,awarded_date,due_date,declined_at,keep_past_due,source_key,proposal_id,last_seen_at) VALUES ($1,'GC','Orlando',$2,$3,$4,$5,$6,$7,true,$1,$8,COALESCE($9::timestamptz,now())) RETURNING id`,
+    [name, o.status, o.estimator === undefined ? estId : o.estimator, o.accepted ?? null, o.awarded ?? null, o.due ?? shift(today, 10), o.declinedAt ?? null, o.proposal ?? null, o.lastSeen ?? null]);
   for (const [i, [date, price]] of subs.entries()) await q(`INSERT INTO submissions(opportunity_id,version,submitted_date,method,price) VALUES ($1,$2,$3,'Email',$4)`, [r.id, i + 1, date, price]);
   return r.id;
 };
@@ -109,4 +109,22 @@ test('a lead brought back from Not Awarded is no longer counted as lost', async 
   assert.equal((await call('POST', `/api/opportunities/${e.id}/status`, { status: 'Submitted' }, est)).status, 200);
   const s = await figs('scope=all');
   assert.deepEqual([s.lost, s.winRate, s.submitted], [0, 100, 3]);
+});
+
+// Leads closed before the status history and declined_at existed (migration 012 renamed Lost and No Bid with a plain UPDATE):
+// no "→ Not Awarded" note, no declined_at. They still count, on the last submission date, the due date, or the day last seen.
+test('leads lost or declined before the status history existed still count', async () => {
+  const around = `period=custom&from=${shift(long, -1)}&to=${shift(long, 1)}`;
+  const [ever0, c0, month0] = [await figs('scope=all&period=all'), await figs(`scope=all&${around}`), await figs('scope=all')];
+  await lead('K lost before the status history', { status: 'Not Awarded', proposal: 'P90011' }, [[shift(long, -30), 50], [long, 700]]);
+  await lead('L lost before the status history, never submitted', { status: 'Not Awarded', proposal: 'P90012', due: long });
+  await lead('M declined before declined_at', { status: 'Declined', estimator: null, lastSeen: `${long}T15:00:00Z` });
+  await lead('N decided not to submit before declined_at', { status: 'Decided Not To Submit', proposal: 'P90014', lastSeen: `${long}T15:00:00Z` });
+  const [ever, c, month] = [await figs('scope=all&period=all'), await figs(`scope=all&${around}`), await figs('scope=all')];
+  assert.deepEqual([ever.lost - ever0.lost, ever.declined - ever0.declined], [2, 2]);
+  assert.equal(ever.winRate, Math.round((ever.awarded / (ever.awarded + ever.lost)) * 1000) / 10);
+  assert.deepEqual([c.lost - c0.lost, c.declined - c0.declined], [2, 2]);   // K on its last submission (not the first), L on its due date, M and N on the day last seen
+  assert.deepEqual([month.lost, month.declined, month.winRate], [month0.lost, month0.declined, month0.winRate]);   // nothing of theirs falls in this month
+  const kFirst = await figs(`scope=all&period=custom&from=${shift(long, -31)}&to=${shift(long, -29)}`);
+  assert.equal(kFirst.lost, 0);   // K's first submission is not its lost date
 });

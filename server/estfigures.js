@@ -44,7 +44,9 @@ export async function lostDates(ids) {
 export function figures({ all, mine, scope, range, lost, today = E.todayEastern() }) {
   const submittedIn = mine.map((o) => [o, o.submissions.filter((s) => inRange(s.date, range))]).filter(([, ss]) => ss.length);
   const won = mine.filter((o) => o.status === 'Awarded' && inRange(o.awardedDate, range));
-  const lostIn = mine.filter((o) => o.status === 'Not Awarded' && inRange(lost.get(o.id), range));
+  // A lead marked Not Awarded before the status history existed (migration 012 renamed Lost without a note) counts on its last
+  // submission date, or on its due date when it has no submission.
+  const lostIn = mine.filter((o) => o.status === 'Not Awarded' && inRange(lost.get(o.id) ?? o.lastSubmission?.date ?? o.due, range));
   const fu = mine.filter((o) => o.followup);
   return {
     scope, period: range,
@@ -56,7 +58,8 @@ export function figures({ all, mine, scope, range, lost, today = E.todayEastern(
     awardedValue: won.reduce((n, o) => n + cents(o.lastSubmission?.price ?? o.total), 0) / 100,
     lost: lostIn.length,
     winRate: won.length + lostIn.length ? Math.round((won.length / (won.length + lostIn.length)) * 1000) / 10 : null,   // awarded ÷ (awarded + not awarded), in percent
-    declined: mine.filter((o) => ['Declined', 'Decided Not To Submit'].includes(o.status) && inRange(eastern(o.declinedAt), range)).length,
+    // a lead declined before declined_at existed (migration 012 turned No Bid into these without it) counts on the day it was last seen, as in list()
+    declined: mine.filter((o) => ['Declined', 'Decided Not To Submit'].includes(o.status) && inRange(eastern(o.declinedAt ?? o.lastSeenAt), range)).length,
     // right now, whatever the period; New and Reviewing are always company-wide
     openLeads: all.filter((o) => W.inBids(o.status)).length,
     reviewing: all.filter((o) => o.status === 'Reviewing').length,

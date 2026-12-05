@@ -319,7 +319,7 @@ test('several leads are found from a pasted list (declined ones too) so they can
   assert.equal((await status(c, 'New')).status, 200); const acc = await status(c, 'Accepted', { estimatorId: estId }); assert.equal(acc.status, 200); assert.match(acc.body.proposalId, /^P\d+/);
   assert.equal((await call('PUT', `/api/opportunities/${a}`, { estimatorId: estId }, est)).status, 200);
   // awards carry the day they were given, and the figures count them
-  const st = (await call('GET', '/api/opportunities?tab=submittals&scope=all', null, owner)).body.stats; assert.ok(st.awardedAll >= 1); assert.ok(st.awarded >= 1); assert.equal((await get(wing)).awardedDate, today);
+  const st = (await call('GET', '/api/opportunities?tab=submittals&scope=all', null, owner)).body.stats, ever = (await call('GET', '/api/opportunities?tab=submittals&scope=all&period=all', null, owner)).body.stats; assert.ok(ever.awarded >= st.awarded); assert.ok(st.awarded >= 1); assert.equal(st.period.period, 'month'); assert.equal((await get(wing)).awardedDate, today);
 });
 
 test('the owner can record a submission that went out before the lead was accepted here; a PDF already on the lead is used again instead of being refused', async () => {

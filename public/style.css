@@ -24,6 +24,22 @@ h2{font-size:1.05rem;font-weight:600;margin:0 0 .8rem;color:var(--ink)}
 .kpi .l{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:400}
 .kpi .v{font-size:1.65rem;font-weight:300;margin-top:.1rem;color:var(--navy)}
 .kpi.good .v{color:var(--green)}.kpi.warn .v{color:var(--amber)}.kpi.bad .v{color:var(--red)}
+/* Estimating figures strip: small figures above the tabs, folds to one line, figures picked with Choose Figures */
+.efig{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:.35rem .6rem;margin:.3rem 0 .2rem;font-size:13px}
+.efig-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .6rem}
+.efig.closed .efig-bar{flex-wrap:nowrap;min-width:0}
+.efig-line{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.efig-period{padding:.2rem .4rem;font-size:13px;width:auto}
+.efig-custom{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.3rem}.efig-custom input{padding:.2rem .4rem;font-size:13px;width:auto}
+.efig-small{color:var(--muted);font-size:12px}.efig-err{color:var(--red);font-size:12px}
+.efig-menu{position:relative}.efig-menu>summary{cursor:pointer;list-style:none;font-size:13px;color:var(--navy);padding:.15rem .3rem}.efig-menu>summary::-webkit-details-marker{display:none}
+.efig-pop{position:absolute;z-index:30;top:1.8rem;left:0;min-width:210px;background:var(--card);border:1px solid var(--line-strong);border-radius:10px;box-shadow:var(--shadow);padding:.5rem .7rem;display:flex;flex-direction:column;gap:.15rem}
+label.efig-pick{display:flex;align-items:center;gap:.4rem;text-transform:none;letter-spacing:0;font-size:13px;font-weight:400;color:var(--ink);margin:0;cursor:pointer}
+.efig-cap{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:.25rem 0 .1rem}
+.efig-groups{display:flex;flex-wrap:wrap;gap:.2rem 1.4rem;margin-top:.25rem}
+.efig-items{display:flex;flex-wrap:wrap;gap:.2rem 1rem}
+.efig-tile{display:inline-flex;align-items:baseline;gap:.3rem}.efig-tile .v{font-size:1.05rem;font-weight:600;color:var(--navy);font-variant-numeric:tabular-nums}.efig-tile .l{font-size:12px;color:var(--muted)}
+.efig-tile.good .v{color:var(--green)}.efig-tile.warn .v{color:var(--amber)}
 /* tables */
 table{width:100%;border-collapse:collapse}th,td{padding:.55rem .65rem;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
 th{font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600}

@@ -757,10 +757,33 @@ async function costsTab(p, canEdit, reload) {
     const f = { date: h('input', { type: 'date', value: todayStr() }), amount: num('', { placeholder: `Invoice total ${usd(s.invoiceTotal)}` }) };
     formModal(`Pay ${s.supplier} · ${s.reference}`, [field('Payment date', f.date), field('Amount paid (whole invoice)', f.amount)], async () => { await api('POST', `/supplier-invoices/${s.invoiceId}/payments`, { date: f.date.value, amount: f.amount.value }); reload(); }, 'Record payment');
   };
-  const suppliers = h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, '2. Vendors (materials, lodging, equipment, purchases)'), canEdit && h('button', { class: 'primary', onclick: guard(err, addSupplier) }, '+ Vendor invoice')),
-    c.suppliers.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, th('Trade'), th('Vendor'), th('Invoice'), th('Date'), th('Allocated', 1), th('Paid', 1), th('Balance', 1), canEdit && th(''))),
-      h('tbody', {}, c.suppliers.map((s) => h('tr', {}, h('td', {}, s.trade || 'Project-level'), h('td', {}, s.supplier), h('td', { style: 'white-space:normal' }, s.reference, s.description ? h('div', { class: 'muted', style: 'font-size:12px' }, s.description) : ''), h('td', {}, s.date || '—'), h('td', { class: 'n' }, usd(s.amount)), h('td', { class: 'n' }, usd(s.paid)), h('td', { class: 'n' }, usd(s.balance)),
-        canEdit && h('td', {}, h('button', { class: 'small', onclick: () => paySupplier(s) }, 'Pay'), ' ', h('button', { class: 'small', onclick: guard(err, () => editVendorInvoice(s.invoiceId, reload)) }, 'Edit'), ' ', h('button', { class: 'small ' + trackClass(s.shipments?.n, s.shipments?.delivered), title: trackTitle(s.shipments?.n, s.shipments?.delivered), onclick: guard(err, () => trackingModal(s.invoiceId, `${s.supplier} ${s.reference}`, reload)) }, s.shipments?.n ? `Tracking (${s.shipments.n})` : 'Tracking'), ' ', h('button', { class: 'small danger', onclick: guard(err, async () => { if (confirm(`Delete invoice ${s.reference} (all of its allocations, on every project)?`)) { await api('DELETE', `/supplier-invoices/${s.invoiceId}`); reload(); } }) }, 'Delete'))))))) : h('p', { class: 'muted' }, 'No vendor invoices yet.'));
+  // 2. Vendors: one fold for the whole section (closed, it shows only the totals), then each vendor with its tally, each vendor's trades
+  // with theirs, and the invoice lines under each trade. Vendors stay closed until opened; what is open is remembered in this browser.
+  const supSum = (rows) => ({ amount: rows.reduce((n, s) => n + s.amount, 0), paid: rows.reduce((n, s) => n + s.paid, 0), balance: rows.reduce((n, s) => n + s.balance, 0), n: new Set(rows.map((s) => s.invoiceId)).size });
+  const supAll = supSum(c.suppliers), vOpen = costsOpen();
+  const figs = (t, tag = 'td', extra = '') => [h(tag, { class: 'n' + extra }, usd(t.amount)), h(tag, { class: 'n' + extra }, usd(t.paid)), h(tag, { class: 'n' + extra + (t.balance > 0.004 ? ' bm-owed' : '') }, usd(t.balance))];
+  const invoiceRow = (s) => h('tr', {}, h('td', { style: 'padding-left:2.4rem;white-space:normal' }, s.reference, s.description ? h('div', { class: 'muted', style: 'font-size:12px' }, s.description) : ''), h('td', {}, s.date ? day(s.date) : '—'), ...figs(s),
+    canEdit ? h('td', {}, h('button', { class: 'small', onclick: () => paySupplier(s) }, 'Pay'), ' ', h('button', { class: 'small', onclick: guard(err, () => editVendorInvoice(s.invoiceId, reload)) }, 'Edit'), ' ', h('button', { class: 'small ' + trackClass(s.shipments?.n, s.shipments?.delivered), title: trackTitle(s.shipments?.n, s.shipments?.delivered), onclick: guard(err, () => trackingModal(s.invoiceId, `${s.supplier} ${s.reference}`, reload)) }, s.shipments?.n ? `Tracking (${s.shipments.n})` : 'Tracking'), ' ', h('button', { class: 'small danger', onclick: guard(err, async () => { if (confirm(`Delete invoice ${s.reference} (all of its allocations, on every project)?`)) { await api('DELETE', `/supplier-invoices/${s.invoiceId}`); reload(); } }) }, 'Delete')) : null);
+  const groupBy = (xs, f) => { const m = new Map(); for (const x of xs) { const k = f(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); } return m; };   // Map.groupBy is too new for older phones
+  const groups = [...groupBy(c.suppliers, (s) => s.supplier)].map(([name, rows]) => ({ name, rows, t: supSum(rows), trades: [...groupBy(rows, (s) => s.trade || 'Project-level')].map(([trade, tr]) => ({ trade, rows: tr, t: supSum(tr) })).sort((x, y) => y.t.amount - x.t.amount) }))
+    .sort((x, y) => y.t.balance - x.t.balance || y.t.amount - x.t.amount || x.name.localeCompare(y.name));
+  const supBody = h('tbody');
+  for (const g of groups) {
+    const key = `${p.project.id}:${g.name}`, kids = [];
+    const head = h('tr', { class: 'grp-vendor', style: 'cursor:pointer', title: 'Show or hide this vendor’s trades and invoices' }, h('td', {}, h('span', { class: 'caret' }, '▸'), ' ', h('strong', {}, g.name), h('span', { class: 'muted', style: 'font-size:12px;margin-left:.4rem' }, `${g.t.n} invoice${g.t.n === 1 ? '' : 's'}`)), h('td'), ...figs(g.t, 'td', ' strong'), canEdit ? h('td') : null);
+    for (const tr of g.trades) { kids.push(h('tr', { class: 'grp-trade' }, h('td', { style: 'padding-left:1.3rem' }, tr.trade), h('td'), ...figs(tr.t), canEdit ? h('td') : null)); for (const s of tr.rows) kids.push(invoiceRow(s)); }
+    const show = (on) => { kids.forEach((k) => { k.hidden = !on; }); head.classList.toggle('open', on); };
+    head.onclick = () => { const on = !vOpen.has(key); if (on) vOpen.add(key); else vOpen.delete(key); saveCostsOpen(vOpen); show(on); };
+    supBody.append(head, ...kids); show(vOpen.has(key));
+  }
+  const supSecKey = `${p.project.id}:section`;
+  const suppliers = h('details', { class: 'card fold-card', open: vOpen.has(supSecKey), ontoggle: (e) => { if (e.target.open) vOpen.add(supSecKey); else vOpen.delete(supSecKey); saveCostsOpen(vOpen); } },
+    h('summary', {}, h('span', { class: 'fold-title' }, '2. Vendors (Materials, Lodging, Equipment, Purchases)'),
+      h('span', { class: 'fold-figs' }, h('span', {}, h('span', { class: 'muted' }, 'Allocated'), usd(supAll.amount)), h('span', {}, h('span', { class: 'muted' }, 'Paid'), usd(supAll.paid)), h('span', {}, h('span', { class: 'muted' }, 'Balance'), h('strong', { class: supAll.balance > 0.004 ? 'neg' : '' }, usd(supAll.balance)))),
+      canEdit ? h('button', { class: 'primary small', onclick: (e) => { e.preventDefault(); guard(err, addSupplier)(); } }, '+ Vendor Invoice') : ''),
+    c.suppliers.length ? [h('p', { class: 'muted', style: 'margin:.2rem 0 .4rem;font-size:13px' }, 'By vendor, then by trade, with the total for each. Click a vendor to see its trades and invoices. An invoice split across trades shows under each trade with the amount put on it.'),
+      h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, th('Vendor / Trade / Invoice'), th('Date'), th('Allocated', 1), th('Paid', 1), th('Balance', 1), canEdit ? th('') : null)), supBody,
+        h('tfoot', {}, h('tr', { class: 'total' }, h('td', {}, `All Vendors (${groups.length})`), h('td'), ...figs(supAll), canEdit ? h('td') : null))))] : h('p', { class: 'muted' }, 'No vendor invoices yet.'));
 
   const labor = h('div', { class: 'card' }, h('h2', {}, '3. Labor (1099 crew, from the time clock)'), h('p', { class: 'muted' }, 'Hours and pay come from the time clock.'),
     c.labor.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, th('Trade'), th('Employee'), th('Hours', 1), th('Pay', 1))), h('tbody', {}, c.labor.map((l) => h('tr', {}, h('td', {}, l.trade || 'Project-level'), h('td', {}, l.employee), h('td', { class: 'n' }, l.hours.toFixed(2)), h('td', { class: 'n' }, l.pay == null ? '—' : usd(l.pay))))))) : h('p', { class: 'muted' }, 'No labor posted yet.'));
@@ -782,6 +805,11 @@ async function costsTab(p, canEdit, reload) {
   return h('div', {}, err, tally, toReceipts, vendors, suppliers, await deliveriesCard(p, canEdit || state.user.role === 'Project Manager', reload), labor);
 }
 
+
+// Which folds are open on a project's Costs & Payables tab (the Vendors section and each vendor), remembered in this browser.
+const COSTS_OPEN_KEY = 'byother.costs.open';
+const costsOpen = () => { try { return new Set(JSON.parse(localStorage.getItem(COSTS_OPEN_KEY) || '[]')); } catch { return new Set(); } };
+const saveCostsOpen = (set) => { try { localStorage.setItem(COSTS_OPEN_KEY, JSON.stringify([...set].slice(-300))); } catch { /* private window: not remembered */ } };
 
 // ------------------------------------------------------------------ labor (from the time clock) and clock settings
 const localInput = (iso) => { if (!iso) return ''; const d = new Date(iso), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };

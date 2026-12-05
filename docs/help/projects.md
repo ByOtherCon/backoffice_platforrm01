@@ -184,7 +184,18 @@ Under each subcontractor:
 6. Split the total across trades. Click **+ Split To Another Trade** for more lines. The lines must add up to the total.
 7. Click **Add Invoice**.
 
-In the list, click **Pay** to record a payment, **Edit** to change it, **Tracking** for its packages, or the trash can to delete it from every project.
+The **2. Vendors (Materials, Lodging, Equipment, Purchases)** section folds. Closed, it shows only the totals: **Allocated**, **Paid** and **Balance**. Click the title to open it. The **+ Vendor Invoice** button works either way.
+
+Open, the invoices are grouped by vendor, then by trade, with a total on every line:
+
+- **Vendor line** — the vendor's name, how many invoices, and its allocated, paid and balance. Click it to show or hide that vendor's trades and invoices.
+- **Trade line** — the trade's totals for that vendor. **Project-level** is an invoice not put on a trade.
+- **Invoice lines** — under each trade, with the invoice number, description, date and amounts.
+- **All Vendors** — the total for the project at the bottom.
+
+An invoice split across trades shows under each trade with only the amount put on that trade, so the trade totals add up to the vendor total. The section and the vendors you open stay open the next time you come back on the same device.
+
+On an invoice line, click **Pay** to record a payment, **Edit** to change it, **Tracking** for its packages, or the trash can to delete it from every project.
 
 ### Receipts & Supplier Invoices
 

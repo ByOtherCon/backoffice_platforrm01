@@ -502,3 +502,18 @@ details.vb .vb-fig .muted{font-size:12px;margin-right:.35rem}
 details.vb>.vb-body{padding:0 .9rem .8rem;border-top:1px solid var(--line)}
 details.vb h3{font-size:.95rem;margin:.9rem 0 .35rem}
 .stmt-sum{display:flex;flex-wrap:wrap;gap:.4rem 1.6rem;margin:.3rem 0 .6rem}
+
+/* Project Costs & Payables, Vendors: the whole section folds; closed it shows only the totals */
+details.fold-card>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1.4rem}
+details.fold-card>summary::-webkit-details-marker{display:none}
+details.fold-card>summary::before{content:"\25B8";display:inline-block;color:var(--muted);transition:transform .15s}
+details.fold-card[open]>summary::before{transform:rotate(90deg)}
+details.fold-card[open]>summary{margin-bottom:.4rem}
+details.fold-card .fold-title{font-weight:700;font-size:1.05rem;color:var(--navy);flex:1 1 16rem}
+details.fold-card .fold-figs{display:flex;flex-wrap:wrap;gap:.3rem 1.2rem;font-variant-numeric:tabular-nums}
+details.fold-card .fold-figs .muted{font-size:12px;margin-right:.35rem}
+tr.grp-vendor td{background:var(--navy-soft);border-top:1px solid var(--line)}
+tr.grp-vendor .caret{display:inline-block;color:var(--muted);transition:transform .15s}
+tr.grp-vendor.open .caret{transform:rotate(90deg)}
+tr.grp-trade td{font-weight:600;font-size:13px}
+td.strong{font-weight:700}

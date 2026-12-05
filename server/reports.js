@@ -8,6 +8,7 @@ import { vendorCompliance, listNtos, taxSummary } from './compliance.js';
 import * as es from './estimating.js';
 import * as oh from './overheadApi.js';
 import * as aiu from './aiUsage.js';
+import * as lt from './loginTime.js';
 import { aging as agingLabel } from '../src/lib/costing.ts';
 
 const r2 = (n) => (n == null ? null : Math.round(n * 100) / 100);
@@ -75,6 +76,8 @@ source('ntos', 'Notices to Owner', 'Compliance & records', MANAGE, [col('project
 source('documents', 'Documents on file', 'Compliance & records', MANAGE, [col('category', 'Type'), col('name', 'Name'), col('project', 'Project'), col('expires', 'Expires', 'date'), col('kind', 'Stored as'), col('size', 'Size (KB)', 'number'), col('added', 'Added', 'date'), col('by', 'By')], async () => (await q(`SELECT d.category, d.name, p.name AS project, d.expires_on, d.storage_key IS NOT NULL AS file, d.size, d.created_at::date AS added, u.name AS by FROM documents d LEFT JOIN projects p ON p.id=d.project_id LEFT JOIN app_users u ON u.id=d.created_by WHERE d.category <> 'Employee ID' AND NOT d.restricted ORDER BY d.created_at DESC`)).map((r) => ({ category: r.category, name: r.name, project: r.project, expires: r.expires_on, kind: r.file ? 'Uploaded file' : 'Link', size: r.size ? Math.round(r.size / 1024) : null, added: r.added, by: r.by })));
 source('todos', 'To-dos', 'Compliance & records', [...MANAGE, 'Estimator', 'Project Manager'], [col('title', 'To-do'), col('status', 'Status'), col('assignedTo', 'Assigned to'), col('createdBy', 'Added by'), col('startDate', 'Starts', 'date'), col('dueDate', 'Due', 'date'), col('overdue', 'Overdue', 'bool'), col('attached', 'Attached to')], async (user) => { const { listTodos } = await import('./messaging.js'); return (await listTodos(user, { all: true })).map((t) => ({ title: t.title, status: t.status, assignedTo: t.assignedTo, createdBy: t.createdBy, startDate: t.startDate, dueDate: t.dueDate, overdue: t.overdue, attached: t.links.map((l) => l.label).join(', ') })); });
 source('overhead', 'Overhead spread by project', 'Company', APPROVERS, [col('project', 'Project'), col('gc', 'GC'), col('revenue', 'Revenue basis', 'money'), col('overhead', 'Overhead share', 'money'), col('projectedProfit', 'Projected profit', 'money'), col('afterOverhead', 'Profit after overhead', 'money')], async (user) => (await oh.overview(user)).allocation.byProject.map((p) => ({ project: p.name, gc: p.gc, revenue: p.revenue, overhead: p.overhead, projectedProfit: p.projectedProfit, afterOverhead: p.profitAfterOverhead })));
+// ---- login time (Super Admin and Sub Admin): one row per person and day, times in America/New_York
+source('login_time', 'Login time by user and day', 'People & time', APPROVERS, [col('date', 'Date', 'date'), col('week', 'Week of (Monday)', 'date'), col('month', 'Month'), col('user', 'User'), col('email', 'Email'), col('role', 'Access level'), col('firstSignIn', 'First sign-in'), col('firstActivity', 'First activity'), col('lastActivity', 'Last activity'), col('activeHours', 'Active hours', 'number'), col('signIns', 'Sign-ins', 'number'), col('thisWeek', 'This week', 'bool'), col('thisMonth', 'This month', 'bool')], () => lt.dayRows());
 
 export const PRESETS = [
   { name: 'Profit by project', source: 'projects', columns: ['project', 'gc', 'contract', 'billed', 'actualCost', 'projectedProfit', 'margin'], sort: { col: 'projectedProfit', dir: 'desc' } },
@@ -92,6 +95,8 @@ export const PRESETS = [
   { name: 'Daily hours for Excel (every employee, site and trade)', source: 'time_lines' },
   { name: 'Bid results by GC', source: 'opportunities', groupBy: 'gc', measures: ['total'], sort: { col: 'total', dir: 'desc' } },
   { name: 'Vendors that cannot be paid', source: 'vendors', filters: [{ col: 'canPay', op: 'eq', value: 'false' }] },
+  { name: 'Active hours by user this week', source: 'login_time', groupBy: 'user', measures: ['activeHours', 'signIns'], filters: [{ col: 'thisWeek', op: 'eq', value: 'true' }], sort: { col: 'activeHours', dir: 'desc' } },
+  { name: 'Active hours by user this month', source: 'login_time', groupBy: 'user', measures: ['activeHours', 'signIns'], filters: [{ col: 'thisMonth', op: 'eq', value: 'true' }], sort: { col: 'activeHours', dir: 'desc' } },
 ];
 
 // ---- engine

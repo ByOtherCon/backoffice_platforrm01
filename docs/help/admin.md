@@ -91,7 +91,7 @@ A vendor typed in on a receipt or vendor invoice without saving it to the list i
 The crew who use the time clock. They are paid as 1099 workers.
 
 - **Name**: required. Up to 200 characters.
-- **Position**: optional. Skilled Labor, Carpenter, Carpenter Helper, Foreman or Supervisor.
+- **Position**: optional. Skilled Labor, Carpenter, Carpenter Helper, Foreman or Supervisor. A Supervisor does not pick trades on the time clock; their hours go to the whole job.
 - **Pay Type**: owner only. hourly or daily.
 - **Rate ($/Hr Or $/Day)**: owner only. The rate per hour, or per day for daily pay.
 - **Phone** and **Email**: optional. The phone is used for the automatic PIN and for text messages.

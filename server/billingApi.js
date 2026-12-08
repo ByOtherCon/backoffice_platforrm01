@@ -197,8 +197,8 @@ export async function getCosts(projectId, { rates = false } = {}) {
     const paid = r.total > 0 ? toDollars(Math.round((toCents(r.amount) * toCents(r.paid_total)) / toCents(r.total))) : 0;
     return { allocId: r.alloc_id, invoiceId: r.invoice_id, supplier: r.supplier, reference: r.reference, description: r.description, date: r.invoice_date, trade: r.trade, projectTradeId: r.project_trade_id, amount: r.amount, paid, balance: r2(r.amount - paid), invoiceTotal: r.total, shipments: { n: r.ship_n, delivered: r.ship_done } };
   });
-  const lab = await q(`SELECT t.name AS trade, e.name AS employee, SUM(l.hours) hours, SUM(COALESCE(l.pay, ROUND(l.hours*l.rate,2))) pay FROM labor_entries l JOIN employees e ON e.id=l.employee_id
-                       LEFT JOIN project_trades pt ON pt.id=l.project_trade_id LEFT JOIN trades t ON t.id=pt.trade_id WHERE l.project_id=$1 GROUP BY t.name, e.name ORDER BY t.name NULLS LAST, e.name`, [projectId]);
+  const lab = await q(`SELECT CASE WHEN l.whole_job THEN 'Whole Job' ELSE t.name END AS trade, e.name AS employee, SUM(l.hours) hours, SUM(COALESCE(l.pay, ROUND(l.hours*l.rate,2))) pay FROM labor_entries l JOIN employees e ON e.id=l.employee_id
+                       LEFT JOIN project_trades pt ON pt.id=l.project_trade_id LEFT JOIN trades t ON t.id=pt.trade_id WHERE l.project_id=$1 GROUP BY 1, e.name ORDER BY 1 NULLS LAST, e.name`, [projectId]);
   // Per-employee pay would give away a pay rate, so only the Super Admin gets it. Everyone else sees hours and the cost by trade.
   const byTrade = [...lab.reduce((m, l) => m.set(l.trade, (m.get(l.trade) ?? 0) + Number(l.pay)), new Map())].map(([trade, pay]) => ({ trade, pay: r2(pay) }));
   return { vendors, suppliers, labor: lab.map((l) => ({ trade: l.trade, employee: l.employee, hours: Number(l.hours), pay: rates ? Number(l.pay) : null })), laborByTrade: byTrade };

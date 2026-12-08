@@ -9,7 +9,7 @@ The clock is the same in both places. Only the way in differs.
 - **The Time Clock page**: on the first screen of the platform, choose **Time Clock**. Pick your name, type your PIN and click **Sign In**. The office can copy the page's address from Admin and send it to the crew.
 - **The Time Clock tab**: for an office login linked to an employee in Admin, Company, **Users & Access**. No PIN is needed; you are already signed in.
 
-Your hours go straight to the project's labor, by project and trade. Overtime is worked out across the whole week, Monday to Sunday.
+Your hours go straight to the project's labor, by project and trade. A supervisor (an employee whose **Position** is Supervisor) never picks trades: their days go to the whole job. Overtime is worked out across the whole week, Monday to Sunday.
 
 The clock has two tabs.
 
@@ -114,6 +114,7 @@ You do not pick trades now. You pick them at the end of the day.
 - You can be clocked in to only one place at a time. Why: one person cannot be in two places at once.
 - A day left open must be finished before you clock in or add another day. Why: every day needs an end time and trades before the next one starts, or the week's hours and overtime are wrong.
 - Trades are picked at the end of the day, and every hour must go to a trade. Why: labor cost is posted to each trade on the project, so the hours must add up to the day.
+- A supervisor does not pick trades. At clock-out, on a day added by hand and on a changed day, the screen shows **Your Day** and the hours go to the whole job. Why: a supervisor is on site for the whole project, not for one trade.
 - Only the last trade row can take "the rest" of the day, and the other rows cannot add up to more than the day. Why: the day's total comes from the clock, and the trades split it.
 - Some projects need your location to clock in. If the project has a map point, you must be within its distance (3 miles unless the office changed it). Why: it confirms crews clock in on site.
 - A clocked shift must be more than a minute and no more than 24 hours. Ask the office to fix one outside that. Why: such a shift is almost always a mistake.

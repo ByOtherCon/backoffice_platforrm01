@@ -43,9 +43,12 @@ export function makeClockUi({ api, base, reload }) {
     return { el: h('div', {}, proj, box), get: () => { if (!proj.value) throw new Error('Choose the jobsite.'); return proj.value === '__other' ? { other: { name: name.value, address: where.value } } : { projectId: proj.value }; }, isOther: () => proj.value === '__other', projectId: () => (proj.value && proj.value !== '__other' ? proj.value : null) };
   }
 
+  // A supervisor is on site for the whole job: no trades to choose, the day goes to the job as a whole.
+  const wholeJobRows = () => ({ el: h('p', { class: 'muted', style: 'margin:0' }, 'Your hours go to the whole job. As a supervisor you do not choose trades.'), refresh() {}, check() {}, get: () => [] });
+  const pickRows = (home, o) => (home.employee?.wholeJob ? wholeJobRows() : tradeRows(o));
   function clockInCard(home) {
     const err = h('div'), site = sitePicker(home);
-    return h('div', { class: 'card' }, h('h2', {}, 'Clock In'), field('Where Are You Working?', site.el), err, h('p', { class: 'muted', style: 'font-size:13px' }, 'You choose your trades at the end of the day, when you clock out.'),
+    return h('div', { class: 'card' }, h('h2', {}, 'Clock In'), field('Where Are You Working?', site.el), err, h('p', { class: 'muted', style: 'font-size:13px' }, home.employee?.wholeJob ? 'Your day goes to the whole job. There are no trades to choose.' : 'You choose your trades at the end of the day, when you clock out.'),
       h('button', { class: 'primary bigbtn', style: 'margin-top:.6rem', onclick: guard(err, async () => { const where = site.get(); const gps = await position(); await api('POST', `${base}/in`, { ...where, gps }); load(); }) }, 'Clock In'));
   }
   // Finishing a day: the time (only when an old day was left open), the trades with hours, the injury question and notes.
@@ -53,9 +56,9 @@ export function makeClockUi({ api, base, reload }) {
     const stale = o.stale, proj = home.projects.find((p) => p.id === o.projectId);
     const options = o.other ? home.allTrades : (proj?.trades || []), key = o.other ? 'tradeId' : 'projectTradeId';
     const out = h('input', { type: 'time', value: '16:00' }); const total = () => (stale ? Math.max(0, (new Date(`${o.workDate}T${out.value || '00:00'}:00`) - new Date(`${o.workDate}T00:00:00`)) / 3600000 - (new Date(o.since) - new Date(`${o.workDate}T00:00:00`)) / 3600000) : Math.max(0.5, (Date.now() - new Date(o.since)) / 3600000));
-    const rows = tradeRows({ options, key, getTotal: () => Math.round(total() * 100) / 100 }); out.onchange = () => rows.refresh(); const end = dayEndFields();
-    formModal(stale ? `Finish ${day(o.workDate)}` : 'Finish Your Day', [stale ? h('p', { class: 'err wide' }, `You did not clock out on ${day(o.workDate)} (${o.project}). Enter when you stopped and your trades. You cannot clock in again until this is done.`) : '', stale ? field('What Time Did You Stop?', out, 'wide') : '',
-      field('Your Trades Today', rows.el, 'wide'), h('div', { class: 'wide' }, end.el)],
+    const rows = pickRows(home, { options, key, getTotal: () => Math.round(total() * 100) / 100 }); out.onchange = () => rows.refresh(); const end = dayEndFields();
+    formModal(stale ? `Finish ${day(o.workDate)}` : 'Finish Your Day', [stale ? h('p', { class: 'err wide' }, `You did not clock out on ${day(o.workDate)} (${o.project}). Enter when you stopped${home.employee?.wholeJob ? '' : ' and your trades'}. You cannot clock in again until this is done.`) : '', stale ? field('What Time Did You Stop?', out, 'wide') : '',
+      field(home.employee?.wholeJob ? 'Your Day' : 'Your Trades Today', rows.el, 'wide'), h('div', { class: 'wide' }, end.el)],
     async () => { rows.check(); const gps = await position(); await api('POST', `${base}/out`, { lines: rows.get(), ...(stale ? { outTime: out.value } : {}), ...end.get(), gps }); load(); }, 'Finish And Clock Out');
   }
   function clockedInCard(home) {
@@ -69,13 +72,13 @@ export function makeClockUi({ api, base, reload }) {
   function manualCard(home) {
     return h('button', { onclick: () => {
       const date = h('input', { type: 'date', value: todayStr(), max: todayStr() }), site = sitePicker(home), notes = h('input'); let rows = null; const holder = h('div'), total = h('input', { type: 'number', step: '0.5', min: '0.5', max: '16', placeholder: 'Total hours' });
-      const setRows = () => { rows = tradeRows({ options: site.isOther() ? home.allTrades : (home.projects.find((p) => p.id === site.projectId())?.trades || []), key: site.isOther() ? 'tradeId' : 'projectTradeId', getTotal: () => Number(total.value) || 0 }); holder.replaceChildren(rows.el); };
+      const setRows = () => { rows = pickRows(home, { options: site.isOther() ? home.allTrades : (home.projects.find((p) => p.id === site.projectId())?.trades || []), key: site.isOther() ? 'tradeId' : 'projectTradeId', getTotal: () => Number(total.value) || 0 }); holder.replaceChildren(rows.el); };
       site.el.querySelector('select').addEventListener('change', setRows); total.oninput = () => rows && rows.refresh(); setRows(); const end = dayEndFields();
-      formModal('Add A Day I Forgot To Clock', [field('Date', date), field('Jobsite', site.el), field('Total Hours For The Day', total), field('Trades', holder, 'wide'), h('div', { class: 'wide' }, end.el)],
+      formModal('Add A Day I Forgot To Clock', [field('Date', date), field('Jobsite', site.el), field('Total Hours For The Day', total), field(home.employee?.wholeJob ? 'Your Day' : 'Trades', holder, 'wide'), h('div', { class: 'wide' }, end.el)],
         async () => { const where = site.get(); if (!(Number(total.value) > 0)) throw new Error('Enter the total hours for the day.'); rows.check(); await api('POST', `${base}/manual`, { date: date.value, ...where, hours: Number(total.value), lines: rows.get(), ...end.get() }); load(); }, 'Add The Day');
     } }, 'Forgot To Clock? Add A Day');
   }
-  const linesText = (e) => (e.lines || []).map((l) => `${l.trade || 'No trade'} ${hrs(l.hours)}h`).join(', ');
+  const linesText = (e) => (e.lines || []).map((l) => `${l.trade || (e.wholeJob ? 'Whole Job' : 'No trade')} ${hrs(l.hours)}h`).join(', ');
   // Changing a recent day (today or yesterday), or asking the office to change an older one.
   function editDay(home, e, wk) {
     const old = !e.editable, err = h('div');
@@ -86,9 +89,11 @@ export function makeClockUi({ api, base, reload }) {
     const proj = home.projects.find((p) => p.name === e.site), options = e.other ? home.allTrades : (proj?.trades || []), key = e.other ? 'tradeId' : 'projectTradeId';
     const inT = h('input', { type: 'time', value: e.inTime || '' }), outT = h('input', { type: 'time', value: e.outTime || '' }), tot = h('input', { type: 'number', step: '0.5', min: '0.5', max: '16', value: e.hours });
     const clocked = e.method === 'Clock'; const total = () => (clocked ? Math.max(0.5, ((new Date(`2000-01-01T${outT.value || '00:00'}:00`) - new Date(`2000-01-01T${inT.value || '00:00'}:00`)) / 3600000)) : Number(tot.value) || e.hours);
-    const rows = tradeRows({ options, key, getTotal: total, initial: (e.lines || []).map((l) => ({ id: key === 'tradeId' ? l.tradeId : l.projectTradeId, hours: l.hours })) }); inT.onchange = outT.onchange = tot.oninput = () => rows.refresh();
+    // a day the office put on trades keeps its trades to change, even for a supervisor
+    const whole = (e.wholeJob || home.employee?.wholeJob) && !(e.lines || []).some((l) => l.projectTradeId || l.tradeId);
+    const rows = whole ? wholeJobRows() : tradeRows({ options, key, getTotal: total, initial: (e.lines || []).map((l) => ({ id: key === 'tradeId' ? l.tradeId : l.projectTradeId, hours: l.hours })) }); inT.onchange = outT.onchange = tot.oninput = () => rows.refresh();
     const end = dayEndFields({ injured: e.injured, notes: e.notes });
-    formModal(`Change ${day(e.date)}: ${e.site}`, [...(clocked ? [field('Started', inT), field('Stopped', outT)] : [field('Total Hours', tot)]), field('Trades', rows.el, 'wide'), h('div', { class: 'wide' }, end.el)],
+    formModal(`Change ${day(e.date)}: ${e.site}`, [...(clocked ? [field('Started', inT), field('Stopped', outT)] : [field('Total Hours', tot)]), field(whole ? 'Your Day' : 'Trades', rows.el, 'wide'), h('div', { class: 'wide' }, end.el)],
       async () => { rows.check(); await api('PUT', `${base}/entries/${e.id}`, { lines: rows.get(), ...(clocked ? { inTime: inT.value, outTime: outT.value } : { totalHours: Number(tot.value) }), ...end.get() }); load(); }, 'Save Changes');
   }
   const entryRow = (home, e, wk) => h('tr', {}, h('td', {}, day(e.date)), h('td', { style: 'white-space:normal' }, e.site, h('div', { class: 'muted', style: 'font-size:12px' }, e.status === 'open' ? 'Still clocked in' : linesText(e) || 'No trades')),

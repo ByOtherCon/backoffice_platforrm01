@@ -239,7 +239,7 @@ On the **Documents** tab, under **Notice to Owner**, **Bid Set** shows the plans
 
 ### Labor and jobsite location
 
-The **Labor** tab lists time clock entries. The office can **Edit** or delete one; labor cost updates everywhere. Under **Jobsite Location For The Time Clock**, click **Set From Project Address** (it finds the address on the map; if the map service cannot be reached it says so, try again shortly), or fill **Latitude**, **Longitude** and **Radius (Miles)**, tick **Require Location To Clock In**, and click **Save Location**.
+The **Labor** tab lists time clock entries. A supervisor's hours show as **Whole Job**. They count in the project's labor cost and profit, are shown as **Whole Job (Supervisors)** in the cost summary by trade, and are not counted in the warning about cost not tied to a trade. The office can **Edit** or delete one; labor cost updates everywhere. Under **Jobsite Location For The Time Clock**, click **Set From Project Address** (it finds the address on the map; if the map service cannot be reached it says so, try again shortly), or fill **Latitude**, **Longitude** and **Radius (Miles)**, tick **Require Location To Clock In**, and click **Save Location**.
 
 ## Rules And Why
 

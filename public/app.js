@@ -350,7 +350,8 @@ function projectSummary(p) {
   else if (billedPct > costPct + 10) notes.push(['ok', `Billing (${billedPct}%) is ahead of cost committed (${costPct}%).`]);
   if (owedOut > 0) notes.push(['', `${usd(owedOut)} still to pay out to subcontractors and vendors, invoiced or not.`]);
   if (T.subHeld > 0) notes.push(['', `${usd(T.subHeld)} of subcontractor payments is held until final.`]);
-  if (T.unallocatedCost > 0.005) notes.push(['warn', `${usd(T.unallocatedCost)} of cost is not tied to a trade.`]);
+  const loose = Math.round(((T.unallocatedCost || 0) - (p.wholeJobLabor || 0)) * 100) / 100;   // a supervisor's whole-job labor is meant to have no trade
+  if (loose > 0.005) notes.push(['warn', `${usd(loose)} of cost is not tied to a trade.`]);
   if (losing.length) notes.push(['bad', `Losing money on ${losing.map((t) => `${t.name} (${usd(t.projectedProfit)})`).join(', ')}.`]);
   const read = h('div', { class: 'pread' },
     h('div', { class: 'psplit' }, h('h3', {}, 'How Far Along'), prog('Billed', billedPct, 'var(--navy)'), prog('Collected', recvPct, 'var(--green)'), prog('Cost committed', costPct, '#d68910'),
@@ -803,6 +804,7 @@ async function costsTab(p, canEdit, reload) {
   const cols = ['subContract', 'subInvoiced', 'subPaid', 'supplierCost', 'supplierPaid', 'laborCost'];
   const rowsOf = p.trades.map((t) => ({ name: t.name, ...Object.fromEntries(cols.map((k) => [k, t[k] || 0])) }));
   const rest = Object.fromEntries(cols.map((k) => [k, rd((T[k] || 0) - rowsOf.reduce((n, r) => n + r[k], 0))]));   // costs not tied to a trade
+  const wj = rd(p.wholeJobLabor || 0); if (wj > 0.004) { rest.laborCost = rd(rest.laborCost - wj); rowsOf.push({ name: 'Whole Job (Supervisors)', ...Object.fromEntries(cols.map((k) => [k, k === 'laborCost' ? wj : 0])) }); }
   if (cols.some((k) => Math.abs(rest[k]) > 0.004)) rowsOf.push({ name: 'Project-level (no trade)', ...rest });
   const sumRow = (r) => ({ ...r, subOwed: Math.max(0, rd(r.subContract - r.subPaid)), vendOwed: rd(r.supplierCost - r.supplierPaid), committed: rd(r.subContract + r.supplierCost + r.laborCost), owed: rd(Math.max(0, r.subContract - r.subPaid) + (r.supplierCost - r.supplierPaid)) });
   const sumRows = rowsOf.map(sumRow), tot = sumRow(Object.fromEntries([['name', 'Whole Project'], ...cols.map((k) => [k, rd(rowsOf.reduce((n, r) => n + r[k], 0))])]));
@@ -840,7 +842,7 @@ async function laborTab(p, canEdit, reload) {
       async () => { const b = { lunchHours: f.lunch.value, notes: f.notes.value, lines: [...lines.children].map((r) => r._get()) }; if (manual) { b.totalHours = f.hours.value; b.date = f.date.value; } else { b.clockIn = new Date(f.cin.value).toISOString(); if (f.cout.value) b.clockOut = new Date(f.cout.value).toISOString(); } await api('PUT', `/time/entries/${e.id}`, b); reload(); });
     };
     body = entries.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, th('Date'), th('Employee'), th('Trades'), th('Source'), th('Hours', 1), th(''))),
-      h('tbody', {}, entries.map((e) => h('tr', {}, h('td', {}, e.date), h('td', {}, e.employee), h('td', {}, e.lines.map((l) => `${l.trade || 'Project-level'} ${l.hours.toFixed(2)}h`).join(', ') || (e.status === 'open' ? 'Clocked in' : '—')),
+      h('tbody', {}, entries.map((e) => h('tr', {}, h('td', {}, e.date), h('td', {}, e.employee), h('td', {}, e.lines.map((l) => `${l.trade || (e.wholeJob ? 'Whole Job' : 'Project-level')} ${l.hours.toFixed(2)}h`).join(', ') || (e.status === 'open' ? 'Clocked in' : '—')),
         h('td', {}, e.method, e.lateIn ? h('span', { class: 'pill Pending', style: 'margin-left:.4rem' }, 'Late') : '', e.injured ? h('span', { class: 'pill Rejected', style: 'margin-left:.4rem' }, 'Injury') : '', e.modified ? h('span', { class: 'pill', style: 'margin-left:.4rem' }, 'Edited') : ''), h('td', { class: 'n' }, e.status === 'open' ? 'open' : e.totalHours.toFixed(2)),
         h('td', {}, e.status === 'complete' ? [h('button', { class: 'small', onclick: () => edit(e) }, 'Edit'), ' '] : '', h('button', { class: 'small danger', onclick: guard(err, async () => { if (confirm('Delete this time entry? Labor cost updates automatically.')) { await api('DELETE', `/time/entries/${e.id}`); reload(); } }) }, 'Delete'))))))) : h('p', { class: 'muted' }, 'No time has been clocked on this project yet.');
   } else body = c.labor.length ? h('table', {}, h('thead', {}, h('tr', {}, th('Trade'), th('Employee'), th('Hours', 1), th('Pay', 1))), h('tbody', {}, c.labor.map((l) => h('tr', {}, h('td', {}, l.trade || 'Project-level'), h('td', {}, l.employee), h('td', { class: 'n' }, l.hours.toFixed(2)), h('td', { class: 'n' }, l.pay == null ? '—' : usd(l.pay)))))) : h('p', { class: 'muted' }, 'No labor yet.');

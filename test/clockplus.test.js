@@ -144,3 +144,42 @@ test('a jobsite is put on the map from its checked address, fenced to 3 miles by
   assert.equal((await call('POST', `/api/projects/${id}/locate`, {}, pm)).status, 403);
   ad.setAddressFetch(async () => ({ ok: true, json: async () => ({ result: { addressMatches: [] } }) })); assert.equal((await call('POST', `/api/projects/${id}/locate`, {}, office)).status, 422);
 });
+
+test('a supervisor never chooses a trade: the day goes to the whole job, does not show as cost missing a trade, and a changed day stays whole', async () => {
+  const sue = (await call('POST', '/api/admin/employees', { name: 'Sue', hourly_rate: 40, position: 'Supervisor' }, owner)).body;
+  const s = await pin(sue, '0000'); assert.equal((await home(s)).employee.wholeJob, true); assert.equal((await home(await pin(cy, '0000'))).employee.wholeJob, false);
+  assert.equal((await call('POST', '/api/clock/in', { projectId: pid2 }, s)).status, 200);
+  await q(`UPDATE time_entries SET clock_in = now() - interval '6 hours' WHERE employee_id=$1 AND status='open'`, [sue.id]);
+  const out = await call('POST', '/api/clock/out', {}, s); assert.equal(out.status, 200, JSON.stringify(out.body));
+  const lines = await q(`SELECT l.project_trade_id, l.trade_id, l.hours FROM time_entry_lines l JOIN time_entries te ON te.id=l.entry_id WHERE te.employee_id=$1`, [sue.id]);
+  assert.equal(lines.length, 1); assert.deepEqual([lines[0].project_trade_id, lines[0].trade_id], [null, null]); assert.equal(Number(lines[0].hours), out.body.totalHours);
+  // trades sent anyway are not used: the day is still the whole job's
+  assert.equal((await call('POST', '/api/clock/manual', { date: yesterday, projectId: pid2, hours: 8, lines: [{ projectTradeId: demo, hours: 8 }] }, s)).status, 200);
+  const day = (await q(`SELECT id FROM time_entries WHERE employee_id=$1 AND work_date=$2`, [sue.id, yesterday]))[0];
+  assert.deepEqual((await q('SELECT project_trade_id, hours FROM time_entry_lines WHERE entry_id=$1', [day.id])).map((l) => [l.project_trade_id, Number(l.hours)]), [[null, 8]]);
+  // the supervisor changes yesterday's hours: the one whole-job line follows
+  assert.equal((await call('PUT', `/api/clock/entries/${day.id}`, { totalHours: 7 }, s)).status, 200);
+  assert.deepEqual((await q('SELECT project_trade_id, hours FROM time_entry_lines WHERE entry_id=$1', [day.id])).map((l) => [l.project_trade_id, Number(l.hours)]), [[null, 7]]);
+  // the office sees it as Whole Job, and it is not cost missing a trade
+  const labor = await q(`SELECT whole_job, project_trade_id FROM labor_entries WHERE employee_id=$1`, [sue.id]); assert.ok(labor.length && labor.every((l) => l.whole_job && !l.project_trade_id));
+  const p = (await call('GET', `/api/projects/${pid2}`, null, owner)).body; const pay = (await q(`SELECT SUM(COALESCE(pay, ROUND(hours*rate,2)))::float8 AS v FROM labor_entries WHERE employee_id=$1`, [sue.id]))[0].v;
+  assert.equal(p.wholeJobLabor, Math.round(pay * 100) / 100); assert.ok(p.totals.laborCost >= p.wholeJobLabor);
+  const c = (await call('GET', `/api/projects/${pid2}/costs`, null, owner)).body; assert.ok(c.labor.some((l) => l.trade === 'Whole Job' && l.employee === 'Sue'));
+  const list = (await call('GET', `/api/time/entries?projectId=${pid2}`, null, office)).body; assert.ok(list.filter((e) => e.employeeId === sue.id).every((e) => e.wholeJob));
+  // the office changes the hours from the project's Labor tab, which sends the no-trade line with its old hours: it follows the new total
+  { const r = await call('PUT', `/api/time/entries/${day.id}`, { totalHours: 9, lines: [{ projectTradeId: null, hours: 7 }] }, office); assert.equal(r.status, 200, JSON.stringify(r.body)); }
+  assert.deepEqual((await q('SELECT project_trade_id, hours FROM time_entry_lines WHERE entry_id=$1', [day.id])).map((l) => [l.project_trade_id, Number(l.hours)]), [[null, 9]]);
+  // a later change of Position never relabels days already worked, even after Recalculate
+  { const r = await call('PUT', `/api/admin/employees/${sue.id}`, { position: 'Foreman' }, owner); assert.equal(r.status, 200, JSON.stringify(r.body)); }
+  assert.equal((await call('POST', '/api/time/recalculate', {}, owner)).status, 200);
+  assert.ok((await q('SELECT whole_job FROM labor_entries WHERE employee_id=$1', [sue.id])).every((l) => l.whole_job));
+  // the office puts a day on a trade: it is no longer a whole-job day, and it is that trade's labor
+  const demo2 = (await call('GET', `/api/projects/${pid2}`, null, office)).body.trades.find((t) => t.name === 'Demolition').id;
+  { const r = await call('PUT', `/api/time/entries/${day.id}`, { lines: [{ projectTradeId: demo2, hours: 9 }] }, office); assert.equal(r.status, 200, JSON.stringify(r.body) + ' ' + demo2); }
+  assert.equal((await q('SELECT whole_job FROM time_entries WHERE id=$1', [day.id]))[0].whole_job, false);
+  assert.deepEqual((await q('SELECT whole_job, project_trade_id FROM labor_entries WHERE employee_id=$1 AND work_date=$2', [sue.id, yesterday])).map((l) => [l.whole_job, l.project_trade_id]), [[false, demo2]]);
+  // anyone else still names a trade
+  const c2 = await pin(cy, '0000'); assert.equal((await call('POST', '/api/clock/in', { projectId: pid2 }, c2)).status, 200);
+  await q(`UPDATE time_entries SET clock_in = now() - interval '3 hours' WHERE employee_id=$1 AND status='open'`, [cy.id]);
+  assert.equal((await call('POST', '/api/clock/out', {}, c2)).status, 400);
+});

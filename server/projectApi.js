@@ -32,11 +32,12 @@ export async function getProject(id) {
   const cos = await q(`SELECT c.*, t.name AS trade, d.name AS doc_name FROM change_orders c JOIN project_trades pt ON pt.id=c.project_trade_id JOIN trades t ON t.id=pt.trade_id
                        LEFT JOIN documents d ON d.id=c.document_id AND d.storage_key IS NOT NULL WHERE c.project_id=$1 ORDER BY c.number`, [id]);
   const s = summarize(loaded.get(id));
+  const [wj] = await q('SELECT COALESCE(SUM(COALESCE(pay, ROUND(hours*rate,2))),0)::float8 AS v FROM labor_entries WHERE project_id=$1 AND whole_job', [id]);   // supervisors: labor for the whole job, not a trade
   const approved = cos.filter((c) => c.status === 'Approved').reduce((n, c) => n + Math.round(c.amount * 100), 0) / 100;
   const pending = cos.filter((c) => c.status === 'Pending').reduce((n, c) => n + Math.round(c.amount * 100), 0) / 100;
   return {
     project: { id: p.id, name: p.name, gc: p.gc, gcId: p.gc_id, client: p.client, ...addrOf(p), retainagePct: p.retainage_pct, active: p.active, state: projectState({ active: p.active, ...s.project }), proposalId: p.proposal_id, refCode: p.ref_code ?? null, folderUrl: p.folder_url ?? null, spPath: p.sp_path ?? null, contractUrl: p.contract_url ?? null, lat: p.lat === null ? null : Number(p.lat), lng: p.lng === null ? null : Number(p.lng), geofenceRequired: p.geofence_required, geofenceMiles: Number(p.geofence_miles) },
-    trades: s.trades, totals: s.project,
+    trades: s.trades, totals: s.project, wholeJobLabor: Math.round(Number(wj.v) * 100) / 100,
     changeOrders: cos.map((c) => ({ id: c.id, number: c.number, description: c.description, projectTradeId: c.project_trade_id, trade: c.trade, status: c.status, approvedDate: c.approved_date, amount: c.amount, documentId: c.doc_name ? c.document_id : null, documentName: c.doc_name ?? null })),
     coTotals: { approved, pending },
   };

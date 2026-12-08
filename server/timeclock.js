@@ -71,17 +71,17 @@ export async function rebuildLabor(t, employeeId, anyDate) {
   const ws = weekStart(anyDate), we = new Date(ws + 'T00:00:00Z'); we.setUTCDate(we.getUTCDate() + 6);
   const wsEnd = we.toISOString().slice(0, 10);
   const [emp] = await t('SELECT pay_type, hourly_rate FROM employees WHERE id=$1', [employeeId]);
-  const entries = await t(`SELECT te.id, te.work_date, te.project_id, te.other_name, te.total_hours FROM time_entries te WHERE te.employee_id=$1 AND te.status='complete' AND te.work_date BETWEEN $2 AND $3`, [employeeId, ws, wsEnd]);
+  const entries = await t(`SELECT te.id, te.work_date, te.project_id, te.other_name, te.total_hours, te.whole_job FROM time_entries te WHERE te.employee_id=$1 AND te.status='complete' AND te.work_date BETWEEN $2 AND $3`, [employeeId, ws, wsEnd]);
   const lines = entries.length ? await t('SELECT l.entry_id, l.project_trade_id, COALESCE(l.trade_id, (SELECT pt.trade_id FROM project_trades pt WHERE pt.id=l.project_trade_id)) AS trade_id, l.hours FROM time_entry_lines l WHERE l.entry_id = ANY($1::uuid[]) ORDER BY l.seq', [entries.map((e) => e.id)]) : [];
-  const settings = await getSettings(), other = new Map(entries.map((e) => [e.id, e.other_name]));
+  const settings = await getSettings(), other = new Map(entries.map((e) => [e.id, e.other_name])), whole = new Set(entries.filter((e) => e.whole_job).map((e) => e.id));
   const clock = entries.map((e) => ({ id: e.id, employeeId, date: e.work_date, projectId: e.project_id, totalHours: Number(e.total_hours), status: 'complete',
     lines: lines.filter((l) => l.entry_id === e.id).map((l) => ({ trade: l.project_trade_id ?? (l.trade_id ? 'g:' + l.trade_id : ''), hours: Number(l.hours) })) }));
   const rows = allocateLabor(clock, { [employeeId]: { payType: emp.pay_type, rate: Number(emp.hourly_rate) } }, payCfg(settings));
   await t(`DELETE FROM labor_entries WHERE employee_id=$1 AND source='Time clock' AND work_date BETWEEN $2 AND $3`, [employeeId, ws, wsEnd]);
   const tradeOf = new Map((await t('SELECT id, trade_id FROM project_trades WHERE id = ANY($1::uuid[])', [[...new Set(rows.map((r) => r.trade).filter((x) => x && !x.startsWith('g:')))]])).map((x) => [x.id, x.trade_id]));
   for (const r of rows) { const g = r.trade.startsWith('g:'), ptId = r.trade && !g ? r.trade : null;
-    await t(`INSERT INTO labor_entries(project_id,project_trade_id,trade_id,other_name,employee_id,work_date,hours,rate,pay,source,import_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'Time clock',$10)`,
-      [r.projectId || null, ptId, g ? r.trade.slice(2) : ptId ? tradeOf.get(ptId) ?? null : null, r.projectId ? null : other.get(r.entryId) ?? null, employeeId, r.date, r.hours, Number(emp.hourly_rate), r.pay, r.importKey]); }
+    await t(`INSERT INTO labor_entries(project_id,project_trade_id,trade_id,other_name,employee_id,work_date,hours,rate,pay,source,import_key,whole_job) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'Time clock',$10,$11)`,
+      [r.projectId || null, ptId, g ? r.trade.slice(2) : ptId ? tradeOf.get(ptId) ?? null : null, r.projectId ? null : other.get(r.entryId) ?? null, employeeId, r.date, r.hours, Number(emp.hourly_rate), r.pay, r.importKey, whole.has(r.entryId) && !!r.projectId && !r.trade]); }
 }
 
 // ------------------------------------------------------------------ employee clock
@@ -90,13 +90,13 @@ const hmStr = (d) => (d ? new Intl.DateTimeFormat('en-GB', { timeZone: 'America/
 const editableFrom = () => shift(todayEastern(), -1);   // an employee can change today and yesterday; older days go to the office
 const tradeNames = async (t, ids) => new Map((ids.length ? await t('SELECT id, name FROM trades WHERE id = ANY($1::uuid[])', [ids]) : []).map((x) => [x.id, x.name]));
 export async function clockHome(employeeId) {
-  const [emp] = await q('SELECT id, name, pay_type, hourly_rate FROM employees WHERE id=$1', [employeeId]);
+  const [emp] = await q('SELECT id, name, pay_type, hourly_rate, position FROM employees WHERE id=$1', [employeeId]);
   const [open] = await q(`SELECT te.*, ${SITE} AS project, t.name AS trade FROM time_entries te LEFT JOIN projects_all p ON p.id=te.project_id LEFT JOIN project_trades pt ON pt.id=te.primary_trade_id LEFT JOIN trades t ON t.id=pt.trade_id WHERE te.employee_id=$1 AND te.status='open'`, [employeeId]);
   const projects = await q(`SELECT p.id, p.name, p.address, p.city, p.state, p.zip, p.geofence_required FROM projects p WHERE p.active ORDER BY p.name`);
   const trades = projects.length ? await q(`SELECT pt.id, pt.project_id, t.name FROM project_trades pt JOIN trades t ON t.id=pt.trade_id WHERE pt.project_id = ANY($1::uuid[]) ORDER BY t.sort, t.name`, [projects.map((p) => p.id)]) : [];
   const allTrades = await q('SELECT id, name FROM trades WHERE NOT archived ORDER BY sort, name');
   const today = todayEastern(), ws = weekStart(today), from = shift(ws, -14);
-  const rows = await q(`SELECT te.id, te.work_date, te.total_hours, te.status, te.method, te.injured, te.notes, te.project_id, te.other_name, te.other_address, te.clock_in, te.clock_out, ${SITE} AS project FROM time_entries te LEFT JOIN projects_all p ON p.id=te.project_id WHERE te.employee_id=$1 AND te.work_date >= $2 ORDER BY te.work_date DESC, te.clock_in DESC`, [employeeId, from]);
+  const rows = await q(`SELECT te.id, te.work_date, te.total_hours, te.whole_job, te.status, te.method, te.injured, te.notes, te.project_id, te.other_name, te.other_address, te.clock_in, te.clock_out, ${SITE} AS project FROM time_entries te LEFT JOIN projects_all p ON p.id=te.project_id WHERE te.employee_id=$1 AND te.work_date >= $2 ORDER BY te.work_date DESC, te.clock_in DESC`, [employeeId, from]);
   const lines = rows.length ? await q(`SELECT l.entry_id, l.project_trade_id, l.trade_id, l.hours, COALESCE(t.name, t2.name) AS trade FROM time_entry_lines l LEFT JOIN project_trades pt ON pt.id=l.project_trade_id LEFT JOIN trades t ON t.id=pt.trade_id LEFT JOIN trades t2 ON t2.id=l.trade_id WHERE l.entry_id = ANY($1::uuid[]) ORDER BY l.seq`, [rows.map((r) => r.id)]) : [];
   const asks = rows.length ? await q(`SELECT entry_id, status FROM time_corrections WHERE entry_id = ANY($1::uuid[]) ORDER BY created_at`, [rows.map((r) => r.id)]) : [];
   const s = await getSettings(), cfg = payCfg(s), person = { payType: emp.pay_type, rate: Number(emp.hourly_rate) }, edFrom = editableFrom();
@@ -105,12 +105,12 @@ export async function clockHome(employeeId) {
     const start = shift(ws, -7 * k), end = shift(start, 6), mine = rows.filter((r) => r.work_date >= start && r.work_date <= end);
     const wp = weekPay(person, cfg, mine.filter((r) => r.status === 'complete').map((r) => ({ date: r.work_date, totalHours: Number(r.total_hours) })));
     return { start, end, hours: r2(wp.total), regular: r2(wp.reg), overtime: r2(wp.ot), pay: person.rate ? r2(wp.pay) : null,
-      entries: mine.map((r) => ({ id: r.id, date: r.work_date, site: r.project, other: !r.project_id, status: r.status, method: r.method, hours: Number(r.total_hours), injured: r.injured, notes: r.notes, inTime: r.method === 'Clock' ? hmStr(r.clock_in) : null, outTime: r.method === 'Clock' ? hmStr(r.clock_out) : null, otherAddress: r.other_address, editable: r.status === 'complete' && r.work_date >= edFrom,
+      entries: mine.map((r) => ({ id: r.id, date: r.work_date, site: r.project, other: !r.project_id, wholeJob: !!r.whole_job, status: r.status, method: r.method, hours: Number(r.total_hours), injured: r.injured, notes: r.notes, inTime: r.method === 'Clock' ? hmStr(r.clock_in) : null, outTime: r.method === 'Clock' ? hmStr(r.clock_out) : null, otherAddress: r.other_address, editable: r.status === 'complete' && r.work_date >= edFrom,
         request: asks.filter((a) => a.entry_id === r.id).at(-1)?.status ?? null, lines: lines.filter((l) => l.entry_id === r.id).map((l) => ({ projectTradeId: l.project_trade_id, tradeId: l.trade_id, trade: l.trade, hours: Number(l.hours) })) })) };
   });
   const wp = weeks[0];
   return {
-    employee: { id: emp.id, name: emp.name }, today,
+    employee: { id: emp.id, name: emp.name, wholeJob: emp.position === 'Supervisor' }, today,
     open: open ? { id: open.id, project: open.project, trade: open.trade, projectId: open.project_id, other: !open.project_id, since: open.clock_in, workDate: open.work_date, stale: open.work_date < today, primaryTradeId: open.primary_trade_id } : null,
     projects: projects.map((p) => ({ id: p.id, name: p.name, address: [p.address, p.city, [p.state, p.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '), trades: trades.filter((t) => t.project_id === p.id).map((t) => ({ id: t.id, name: t.name })) })),
     allTrades: allTrades.map((t) => ({ id: t.id, name: t.name })), weeks,
@@ -147,9 +147,15 @@ export async function clockIn(employeeId, b) {
     return { id: e.id };
   });
 }
+// A supervisor (Position: Supervisor) is on site for the whole job: they never choose trades, and their days go to the job as a whole.
+// That is decided when a day is recorded and kept on the day (time_entries.whole_job), so changing someone's Position later never
+// relabels days already worked. A whole-job day is a project day with no trade on any line.
+const isSupervisor = async (t, employeeId) => (await t('SELECT position FROM employees WHERE id=$1', [employeeId]))[0]?.position === 'Supervisor';
+const noTrade = (ls) => ls.every((l) => !l.projectTradeId && !l.tradeId);
 // Trade hours for a day, chosen at day's end. A project's lines are that project's trades; an "Other" site's lines are from the trade list.
 // `need`: an employee must name at least one trade (the office may leave a day project-level).
-async function normalizeLines(t, projectId, lines, total, fallbackTrade, { need = false } = {}) {
+async function normalizeLines(t, projectId, lines, total, fallbackTrade, { need = false, wholeJob = false } = {}) {
+  if (wholeJob) return [{ projectTradeId: null, tradeId: null, hours: total }];   // a supervisor's day is the whole job's, not a trade's
   let ls = Array.isArray(lines) && lines.length ? lines : fallbackTrade ? [{ projectTradeId: fallbackTrade, hours: total }] : need ? null : [{ projectTradeId: null, hours: total }];
   if (!ls) throw bad('Choose the trade or trades you worked today and the hours for each.');
   const rest = ls.filter((l) => l.hours === 'rest'); if (rest.length > 1) throw bad('Only one trade can take the rest of the day.');
@@ -181,11 +187,12 @@ export async function clockOut(employeeId, b) {
     const total = r2(Math.max(0, gross - lunch));
     if (total <= 0) throw bad('That shift is under a minute. Ask the office to remove it.');
     if (total > 24) throw bad('That shift is over 24 hours. Ask the office to correct it.');
-    const lines = await normalizeLines(t, e.project_id, b.lines, total, e.primary_trade_id, { need: true });
+    const sup = await isSupervisor(t, employeeId), lines = await normalizeLines(t, e.project_id, b.lines, total, e.primary_trade_id, { need: !sup, wholeJob: sup });
     const gps = b.gps && Number.isFinite(b.gps.lat) && Number.isFinite(b.gps.lng) ? { lat: b.gps.lat, lng: b.gps.lng, accuracy: Number(b.gps.accuracy) || null } : null;
     await t(`UPDATE time_entries SET clock_out=$2, gross_hours=$3, lunch_hours=$4, total_hours=$5, injured=$6, injury_note=$7, notes=$8, gps_out=$9, status='complete' WHERE id=$1`,
       [e.id, now, gross, lunch, total, !!b.injured, b.injured ? text(b.injuryNote, 'Injury note', { max: 1000, required: false }) || null : null, text(b.notes, 'Notes', { max: 1000, required: false }) || null, gps]);
     await insertLines(t, e.id, lines);
+    await t('UPDATE time_entries SET whole_job=$2 WHERE id=$1', [e.id, sup && !!e.project_id && noTrade(lines)]);
     await rebuildLabor(t, employeeId, e.work_date);
     return { totalHours: total };
   });
@@ -199,10 +206,11 @@ export async function manualEntry(employeeId, b, { office = false, userId = null
     if (!office) await mustFinishOldDay(t, employeeId);
     if (!(await t('SELECT 1 FROM employees WHERE id=$1 AND active', [employeeId])).length) throw bad('Employee not found.');
     let pid = null; if (!site.other) { const [p] = await t('SELECT id FROM projects WHERE id=$1 AND active', [site.projectId]); if (!p) throw bad('Choose an active project, or Other.'); pid = p.id; }
-    const lines = await normalizeLines(t, pid, b.lines, hours, b.projectTradeId, { need: !office });
+    const isSup = await isSupervisor(t, employeeId), sup = !office && isSup, lines = await normalizeLines(t, pid, b.lines, hours, b.projectTradeId, { need: !office && !sup, wholeJob: sup });
     const [e] = await t(`INSERT INTO time_entries(employee_id,project_id,other_name,other_address,primary_trade_id,work_date,clock_in,clock_out,gross_hours,total_hours,status,method,notes,injured,injury_note,modified_by,modified_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$8,'complete','Manual',$9,$10,$11,$12,$13) RETURNING id`,
       [employeeId, pid, site.other?.name ?? null, site.other?.address ?? null, b.projectTradeId || null, date, new Date(date + 'T12:00:00Z'), hours, text(b.notes, 'Notes', { max: 1000, required: false }) || null, !!b.injured, b.injured ? text(b.injuryNote, 'Injury note', { max: 1000, required: false }) || null : null, office ? userId : null, office ? new Date() : null]);
     await insertLines(t, e.id, lines);
+    await t('UPDATE time_entries SET whole_job=$2 WHERE id=$1', [e.id, isSup && !!pid && noTrade(lines)]);   // the office may also enter a supervisor's day without trades
     await rebuildLabor(t, employeeId, date); return { id: e.id };
   });
 }
@@ -220,7 +228,7 @@ export async function listEntries({ from, to, employeeId, projectId, other } = {
   const rows = await q(`SELECT te.*, e.name AS employee, ${SITE} AS project FROM time_entries te JOIN employees e ON e.id=te.employee_id LEFT JOIN projects_all p ON p.id=te.project_id ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY te.work_date DESC, te.clock_in DESC LIMIT 2000`, v);
   const lines = rows.length ? await q(`SELECT l.entry_id, l.project_trade_id, l.trade_id, l.hours, COALESCE(t.name, t2.name) AS trade FROM time_entry_lines l LEFT JOIN project_trades pt ON pt.id=l.project_trade_id LEFT JOIN trades t ON t.id=pt.trade_id LEFT JOIN trades t2 ON t2.id=l.trade_id WHERE l.entry_id = ANY($1::uuid[]) ORDER BY l.seq`, [rows.map((r) => r.id)]) : [];
   return rows.map((r) => ({ id: r.id, employeeId: r.employee_id, employee: r.employee, projectId: r.project_id, project: r.project, other: !r.project_id, otherAddress: r.other_address, date: r.work_date, clockIn: r.clock_in, clockOut: r.clock_out, grossHours: Number(r.gross_hours), lunchHours: Number(r.lunch_hours), totalHours: Number(r.total_hours),
-    status: r.status, method: r.method, lateIn: r.late_in, injured: r.injured, injuryNote: r.injury_note, notes: r.notes, modified: !!r.modified_at,
+    status: r.status, method: r.method, wholeJob: !!r.whole_job, lateIn: r.late_in, injured: r.injured, injuryNote: r.injury_note, notes: r.notes, modified: !!r.modified_at,
     lines: lines.filter((l) => l.entry_id === r.id).map((l) => ({ projectTradeId: l.project_trade_id, tradeId: l.trade_id, trade: l.trade, hours: Number(l.hours) })) }));
 }
 export async function editEntry(id, b, userId) {
@@ -234,7 +242,8 @@ export async function editEntry(id, b, userId) {
     let cin = b.clockIn ? new Date(b.clockIn) : new Date(e.clock_in), cout = b.clockOut ? new Date(b.clockOut) : e.clock_out ? new Date(e.clock_out) : null;
     if (Number.isNaN(cin.getTime()) || (cout && Number.isNaN(cout.getTime()))) throw bad('Enter valid times.');
     let gross = Number(e.gross_hours), lunch = b.lunchHours !== undefined ? money(b.lunchHours, 'Lunch hours') : Number(e.lunch_hours), total = Number(e.total_hours);
-    if (e.method === 'Manual' && b.totalHours !== undefined) { total = money(b.totalHours, 'Hours'); gross = total + lunch; }
+    // a manual day has no real start and stop (both are the date): it keeps its hours unless new ones are given
+    if (e.method === 'Manual') { if (b.totalHours !== undefined) { total = money(b.totalHours, 'Hours'); gross = total + lunch; } }
     else if (cout) { if (cout <= cin) throw bad('Clock-out must be after clock-in.'); gross = roundHours((cout - cin) / 3600000, s.roundMinutes); total = r2(Math.max(0, gross - lunch)); }
     if (e.status === 'complete' && !(total > 0 && total <= 24)) throw bad('Total hours must be between 0 and 24.');
     const workDate = e.method === 'Manual' ? (b.date ? dateStr(b.date, 'Date', true) : e.work_date) : easternDate(cin);
@@ -242,8 +251,13 @@ export async function editEntry(id, b, userId) {
       [id, projectId, cin, cout, gross, lunch, total, workDate, b.notes !== undefined ? text(b.notes, 'Notes', { max: 1000, required: false }) || null : e.notes, b.injured !== undefined ? !!b.injured : e.injured, b.injuryNote !== undefined ? text(b.injuryNote, 'Injury note', { max: 1000, required: false }) || null : e.injury_note, userId || null]);
     if (e.status === 'complete') {
       const keep = (await t('SELECT project_trade_id AS "projectTradeId", trade_id AS "tradeId", hours FROM time_entry_lines WHERE entry_id=$1 ORDER BY seq', [id])).map((l) => ({ projectTradeId: l.projectTradeId, tradeId: l.tradeId, hours: Number(l.hours) }));
-      const lines = await normalizeLines(t, projectId, b.lines && b.lines.length ? b.lines : keep, total, null, { need: false });   // kept lines must still add up to the day (a changed total means the trades are entered again)
+      // kept lines must still add up to the day (a changed total means the trades are entered again). A whole-job day (or a
+      // supervisor's day with no trade) stays one line that follows a changed total, whichever screen sent the edit; trades given end it.
+      const given = b.lines && b.lines.length, src = given ? b.lines : keep;
+      const wholeJob = noTrade(src) && (e.whole_job || (await isSupervisor(t, e.employee_id)));
+      const lines = await normalizeLines(t, projectId, src, total, null, { need: false, wholeJob });
       await t('DELETE FROM time_entry_lines WHERE entry_id=$1', [id]); await insertLines(t, id, lines);
+      await t('UPDATE time_entries SET whole_job=$2 WHERE id=$1', [id, wholeJob && !!projectId]);
     }
     await rebuildLabor(t, e.employee_id, e.work_date); if (workDate !== e.work_date) await rebuildLabor(t, e.employee_id, workDate);
   });

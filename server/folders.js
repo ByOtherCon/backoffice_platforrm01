@@ -58,6 +58,36 @@ export async function projectFolderLink(projectId, { canMake = false } = {}) {
   await q('UPDATE projects SET sp_item_id=NULL, sp_path=NULL, folder_url=NULL WHERE id=$1', [p.id]);
   return (await ensureProjectFolder(p.id)).webUrl;
 }
+// The bid set of a project: the plans the submitted price was based on, and the proposal that was submitted (the lead's last
+// submission that was not voided). Plans: the newest PDF named BID SET in the job folder's 01. DL (the lead's folder, or the project's
+// own when it did not come from a lead); otherwise the plans uploaded on the lead, the newest one uploaded by the day of the last
+// submission (a set uploaded after the bid is not what was priced). SharePoint out of reach only leaves its part out.
+export async function projectBidSet(projectId) {
+  const [p] = await q('SELECT id, sp_item_id FROM projects WHERE id=$1', [projectId]); if (!p) throw new HttpError(404, 'Project not found.');
+  const [o] = await q('SELECT id, sp_item_id FROM opportunities WHERE project_id=$1', [projectId]);
+  const fileUrl = (f) => (f.local ? `/api/projects/${p.id}/lead-files/${f.id}` : f.sp_url || null);
+  let submitted = null, plans = null, problem = null;
+  if (o) {
+    const [s] = await q(`SELECT s.version, s.submitted_date::text AS date, s.price, s.method, f.id, f.name, f.sp_url, (f.storage_key IS NOT NULL) AS local
+      FROM submissions s LEFT JOIN opportunity_files f ON f.id=s.file_id WHERE s.opportunity_id=$1 AND s.voided_at IS NULL ORDER BY s.version DESC LIMIT 1`, [o.id]);
+    if (s) submitted = { version: s.version, date: s.date, price: Number(s.price), method: s.method, file: s.id && fileUrl(s) ? { name: s.name, url: fileUrl(s) } : null };
+  }
+  const folderId = o?.sp_item_id || p.sp_item_id;
+  if (folderId && enabled()) {
+    try {
+      const dl = (await SP.listFolder(folderId)).find((k) => k.folder && k.name === '01. DL');
+      const found = dl ? (await SP.findFiles(dl.id, (n) => /\.pdf$/i.test(n) && /bid\s*set/i.test(n), 3)).sort((a, b) => String(b.modified || '').localeCompare(String(a.modified || ''))) : [];
+      if (found[0]?.webUrl) plans = { name: found[0].name, url: found[0].webUrl, from: 'SharePoint' };
+    } catch (e) { problem = oneLine(e); }
+  }
+  if (!plans && o) {
+    const files = await q(`SELECT id, name, sp_url, (storage_key IS NOT NULL) AS local, (created_at AT TIME ZONE 'America/New_York')::date::text AS day FROM opportunity_files
+      WHERE opportunity_id=$1 AND kind='Plans' AND sp_removed_at IS NULL ORDER BY created_at DESC`, [o.id]);
+    const usable = files.filter((f) => fileUrl(f)), f = submitted ? usable.find((x) => x.day <= submitted.date) : usable[0];   // never a set uploaded after the bid
+    if (f) plans = { name: f.name, url: fileUrl(f), from: 'Lead' };
+  }
+  return { plans, submitted, problem };
+}
 // The same for a lead's folder, or (gc) the folder of one more GC of a bundled job.
 export async function opportunityFolderLink(id, gc, { canMake = false } = {}) {
   const [o] = await q('SELECT id, gc_name, invitations, sp_item_id, sp_path, folder_url FROM opportunities WHERE id=$1', [id]); if (!o) throw new HttpError(404, 'Opportunity not found.');

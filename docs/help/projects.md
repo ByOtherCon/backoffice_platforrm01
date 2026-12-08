@@ -41,7 +41,7 @@ The **Projects** list shows active projects. Type in the search box to find a pr
 
 ### Inside a project
 
-Under the project name you see its contract code (C plus a number), its GC, client and address, and the SharePoint folder buttons. A summary shows **Contract Value**, **Billed To Date**, **Billed, Not Paid**, **Still To Bill**, **Total Cost** and **Projected Profit** with a margin ring: Strong is 20% or more, Fair 10% to 20%, Thin under 10%, Loss below zero. **Where Each $1.00 Of The Contract Goes** splits the contract into subcontractors, vendors, labor and profit. **What Stands Out** points out unpaid invoices, cost running ahead of billing, cost not tied to a trade, and trades losing money.
+Under the project name you see its contract code (C plus a number), and its GC, client and address. Under the address is one row of links: **Open The Project Folder**, **Contract** (when a contract is saved) and **Bid Set Plans** (when the plans the bid was priced from are found; it appears a moment after the page opens). A summary shows **Contract Value**, **Billed To Date**, **Billed, Not Paid**, **Still To Bill**, **Total Cost** and **Projected Profit** with a margin ring: Strong is 20% or more, Fair 10% to 20%, Thin under 10%, Loss below zero. **Where Each $1.00 Of The Contract Goes** splits the contract into subcontractors, vendors, labor and profit. **What Stands Out** points out unpaid invoices, cost running ahead of billing, cost not tied to a trade, and trades losing money.
 
 The project has these tabs:
 
@@ -224,6 +224,11 @@ Add them when you enter a vendor invoice or receipt, or later with its **Trackin
 
 ### Documents and SharePoint
 
+On the **Documents** tab, under **Notice to Owner**, **Bid Set** shows the plans the bid was priced from and the bid that was submitted:
+
+- **Bid Set Plans** — the newest PDF with BID SET in its name in the job folder's 01. DL. If there is none, the plans uploaded on the lead, the newest one uploaded by the day the bid was submitted. Plans uploaded after the bid are never shown here.
+- **Submitted Bid** — the last bid submitted on the lead (not a voided one): its version, date, price, how it was sent, and the proposal file.
+
 - If the project has no folder, click **Create Folder In SharePoint**. Then use **Open The Project Folder**.
 - **Open The Project Folder**, and **Open The Job Folder** on the From The Lead card and the Bid History tab, always open the folder where it is now, even after it was renamed or moved in SharePoint. The app looks the folder up each time and saves its new address.
 - If the folder was deleted from SharePoint, the owner, a Sub Admin or the Exec Assistant can click **Open The Project Folder** to find it again or make a new one in the usual place. Anyone else sees a page saying who can do it.
@@ -234,7 +239,7 @@ Add them when you enter a vendor invoice or receipt, or later with its **Trackin
 
 ### Labor and jobsite location
 
-The **Labor** tab lists time clock entries. The office can **Edit** or delete one; labor cost updates everywhere. Under **Jobsite Location For The Time Clock**, click **Set From Project Address**, or fill **Latitude**, **Longitude** and **Radius (Miles)**, tick **Require Location To Clock In**, and click **Save Location**.
+The **Labor** tab lists time clock entries. The office can **Edit** or delete one; labor cost updates everywhere. Under **Jobsite Location For The Time Clock**, click **Set From Project Address** (it finds the address on the map; if the map service cannot be reached it says so, try again shortly), or fill **Latitude**, **Longitude** and **Radius (Miles)**, tick **Require Location To Clock In**, and click **Save Location**.
 
 ## Rules And Why
 

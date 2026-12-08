@@ -285,8 +285,17 @@ async function newProjectModal() {
 }
 
 const TABS = [['trades', 'Trade Overview'], ['contract', 'Contract'], ['cos', 'Change Orders'], ['billing', 'Progress Billing'], ['costs', 'Costs & Payables'], ['labor', 'Labor'], ['docs', 'Documents'], ['origin', 'Bid History']];
+// Under the GC and address: the project folder, the contract and the bid set plans, one row of links.
+function projectLinks(p, canEdit, bidSet) {
+  const plans = h('span');
+  bidSet.then((b) => { if (b?.plans?.url) plans.replaceChildren(h('a', { class: 'small', href: b.plans.url, target: '_blank', rel: 'noopener', title: b.plans.name }, 'Bid Set Plans')); });
+  const folder = p.project.folderUrl || canEdit ? estimating.folderButtons({ id: p.project.id, name: p.project.name, folderUrl: p.project.folderUrl, spPath: p.project.spPath }, canEdit, 'project', true) : '';
+  return h('div', { class: 'row', style: 'flex-wrap:wrap;gap:.4rem 1.4rem;align-items:center;margin:0 0 .9rem' }, folder,
+    p.project.contractUrl ? h('a', { class: 'small', href: p.project.contractUrl, target: '_blank', rel: 'noopener' }, 'Contract') : '', plans);
+}
 async function projectView(id, tab = 'trades') {
   const p = await api('GET', '/projects/' + id);
+  const bidSet = api('GET', `/projects/${id}/bid-set`).catch(() => null);   // looked up in SharePoint: the page does not wait for it
   const canEdit = isManager();
   const reload = () => render();
   let content;
@@ -296,13 +305,13 @@ async function projectView(id, tab = 'trades') {
   else if (tab === 'billing') content = await billingTab(p, canEdit, reload);
   else if (tab === 'costs') content = await costsTab(p, canEdit, reload);
   else if (tab === 'labor') content = await laborTab(p, canEdit, reload);
-  else if (tab === 'docs') content = await docsTab(p, canEdit, reload);
+  else if (tab === 'docs') content = await docsTab(p, canEdit, reload, bidSet);
   else if (tab === 'origin') content = await estimating.originCard(id);
   else content = h('div', { class: 'card soon' }, h('h2', {}, TABS.find((t) => t[0] === tab)[1]), h('p', {}, 'Coming in the next build step.'));
   return shell('projects', [
     h('p', {}, h('a', { href: '#/projects' }, '← All projects'), canEdit ? [' ', h('button', { class: 'small', onclick: () => editProjectForm(p.project) }, 'Edit Project')] : '', isSuper() ? [' ', h('button', { class: 'small danger', onclick: () => deleteProjectForm(p.project) }, 'Delete Project')] : ''),
     h('h1', {}, p.project.name, p.project.refCode ? h('span', { class: 'pill Approved', style: 'margin-left:.7rem;font-size:14px', title: 'Contract reference code: use it on every document' }, p.project.refCode) : '',
-      p.project.state === 'Inactive' ? h('span', { class: 'pill Pending', style: 'margin-left:.5rem;font-size:14px', title: 'Inactive: not in the active list, but money is still owed on it and it is still counted' }, 'Inactive') : p.project.state === 'Closed Out' ? h('span', { class: 'pill Approved', style: 'margin-left:.5rem;font-size:14px', title: 'Inactive, nothing owed either way' }, 'Closed Out') : ''), p.project.folderUrl || canEdit ? h('div', { style: 'margin:.2rem 0 .5rem' }, estimating.folderButtons({ id: p.project.id, name: p.project.name, folderUrl: p.project.folderUrl, spPath: p.project.spPath }, canEdit, 'project', true)) : '', h('p', { class: 'muted' }, `${p.project.gc} · ${p.project.client} · ${p.project.address}`, p.project.contractUrl ? [' · ', h('a', { href: p.project.contractUrl, target: '_blank', rel: 'noopener' }, 'Contract')] : ''),
+      p.project.state === 'Inactive' ? h('span', { class: 'pill Pending', style: 'margin-left:.5rem;font-size:14px', title: 'Inactive: not in the active list, but money is still owed on it and it is still counted' }, 'Inactive') : p.project.state === 'Closed Out' ? h('span', { class: 'pill Approved', style: 'margin-left:.5rem;font-size:14px', title: 'Inactive, nothing owed either way' }, 'Closed Out') : ''), h('p', { class: 'muted', style: 'margin-bottom:.3rem' }, `${p.project.gc} · ${p.project.client} · ${p.project.address}`), projectLinks(p, canEdit, bidSet),
     projectSummary(p),
     h('div', { class: 'tabs' }, TABS.map(([t, label]) => h('a', { class: t === tab ? 'on' : '', href: `#/projects/${id}/${t}` }, label))),
     content]);
@@ -904,7 +913,19 @@ async function openNotifications() {
 }
 
 // ------------------------------------------------------------------ project documents tab: notice to owner (files and links come next)
-async function docsTab(p, canEdit, reload) {
+// Bid Set: the plans the submitted price was based on and the proposal that was submitted (server: folders.projectBidSet).
+async function bidSetCard(bidSet) {
+  const b = await bidSet; if (!b || (!b.plans && !b.submitted)) return '';
+  const link = (x, label) => h('a', { href: x.url, target: '_blank', rel: 'noopener', title: x.name }, label || x.name);
+  const s = b.submitted;
+  return h('div', { class: 'card' }, h('h2', {}, 'Bid Set'),
+    h('p', { class: 'muted' }, 'The plans the bid was priced from, and the proposal that was submitted.'),
+    h('div', { style: 'display:grid;gap:.5rem' },
+      h('div', {}, h('strong', {}, 'Bid Set Plans: '), b.plans ? [link(b.plans), b.plans.from === 'Lead' ? h('span', { class: 'muted' }, ' · uploaded on the lead') : ''] : h('span', { class: 'muted' }, 'Not found. Save the plans in the job folder\'s 01. DL with BID SET in the file name, or upload them on the lead.')),
+      s ? h('div', {}, h('strong', {}, 'Submitted Bid: '), `Version ${s.version} · ${day(s.date)} · ${usd(s.price)} · ${s.method}`, s.file ? [' · ', link(s.file)] : h('span', { class: 'muted' }, ' · no proposal file saved')) : ''),
+    b.problem ? h('p', { class: 'muted', style: 'font-size:13px' }, `SharePoint was not checked: ${b.problem}`) : '');
+}
+async function docsTab(p, canEdit, reload, bidSet = Promise.resolve(null)) {
   const n = await api('GET', `/projects/${p.project.id}/nto`); const err = h('div');
   const edit = () => {
     const f = { status: h('select', {}, ['Needed', 'Sent', 'Not Required'].map((s) => h('option', { value: s }, s))), first: h('input', { type: 'date', value: n.firstFurnishedSet ? n.firstFurnished : '' }), sent: h('input', { type: 'date', value: n.sentDate || '' }), method: h('input', { value: n.method || '', placeholder: 'Certified mail, tracking #…' }), to: h('input', { value: n.recipient || '' }), url: h('input', { type: 'url', value: n.documentUrl || '', placeholder: 'https://… link to the notice' }), year: num(n.year, { step: '1', min: '2000' }), notes: h('input', { value: n.notes || '' }) };
@@ -917,7 +938,7 @@ async function docsTab(p, canEdit, reload) {
       h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'First furnished'), h('div', { class: 'v', style: 'font-size:1.2rem' }, n.firstFurnished || 'Not set')), h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Deadline (45 days)'), h('div', { class: 'v', style: 'font-size:1.2rem' }, n.due || '—')),
       h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Days left'), h('div', { class: 'v' }, n.status === 'Sent' ? 'Sent' : n.daysLeft ?? '—'))),
     n.status === 'Sent' ? h('p', { class: 'muted' }, `Sent ${n.sentDate}${n.method ? ' by ' + n.method : ''}${n.recipient ? ' to ' + n.recipient : ''}.`, n.documentUrl ? [' ', h('a', { href: n.documentUrl, target: '_blank', rel: 'noopener' }, 'View notice')] : '') : h('p', { class: 'muted' }, 'The deadline counts 45 days from the first day labor or materials were furnished. Confirm the rule for your situation with your attorney.')),
-    await leadDocsCard(p), await projectDocs(p, canEdit, reload));
+    await bidSetCard(bidSet), await leadDocsCard(p), await projectDocs(p, canEdit, reload));
 }
 // Everything gathered while this job was a lead (plans, proposal, submittals), kept with the project so the whole job's paperwork is in one place.
 async function leadDocsCard(p) {

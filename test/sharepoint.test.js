@@ -647,3 +647,23 @@ test('the project folder button opens the folder where it is now, after it was r
   // SharePoint down: a page saying so, and nothing saved is cleared
   graphDown = true; x = await openFolder(path, owner); graphDown = false; assert.equal(x.status, 502); assert.equal((await q('SELECT folder_url FROM projects WHERE id=$1', [p.id]))[0].folder_url, r.to);
 });
+
+test('the bid set: the BID SET plans in the job folder (or the plans uploaded on the lead by the bid day) and the proposal that was submitted', async () => {
+  const [p] = await q('SELECT id, sp_item_id FROM projects WHERE opportunity_id=$1', [wing]); const get = async (who = owner) => (await call('GET', `/api/projects/${p.id}/bid-set`, null, who)).body;
+  let b = await get(); assert.equal(b.submitted.version, 1); assert.equal(b.submitted.file.name, 'Final.pdf'); assert.match(b.submitted.file.url, new RegExp(`^/api/projects/${p.id}/lead-files/`)); assert.equal(b.plans, null);
+  // plans uploaded on the lead: the one uploaded by the day of the bid, not one uploaded later
+  const sub = (await q('SELECT submitted_date::text AS d FROM submissions WHERE opportunity_id=$1', [wing]))[0].d;
+  const [early] = await q(`INSERT INTO opportunity_files(opportunity_id, kind, name, size, mime, sp_url, created_at) VALUES ($1,'Plans','Plans rev 1.pdf',10,'application/pdf','https://byother.sharepoint.com/x/Plans%20rev%201.pdf',($2::date - 1)::timestamptz + interval '15 hours') RETURNING id`, [wing, sub]);
+  await q(`INSERT INTO opportunity_files(opportunity_id, kind, name, size, mime, sp_url, created_at) VALUES ($1,'Plans','Plans rev 2.pdf',10,'application/pdf','https://byother.sharepoint.com/x/Plans%20rev%202.pdf',($2::date + 3)::timestamptz + interval '15 hours')`, [wing, sub]);
+  b = await get(); assert.deepEqual([b.plans.name, b.plans.from], ['Plans rev 1.pdf', 'Lead']); assert.ok(early);
+  await q('UPDATE opportunity_files SET sp_removed_at=now() WHERE id=$1', [early.id]); assert.equal((await get()).plans, null);   // only a set uploaded after the bid: none is shown
+  await q('UPDATE opportunity_files SET sp_removed_at=NULL WHERE id=$1', [early.id]);
+  // a PDF named BID SET in 01. DL wins
+  const folder = (await q('SELECT sp_item_id FROM opportunities WHERE id=$1', [wing]))[0].sp_item_id, dl = kids(folder).find((n) => n.name === '01. DL');
+  add(dl.id, 'Wingstop BID SET.pdf', false, { size: 5 }); b = await get(); assert.deepEqual([b.plans.name, b.plans.from], ['Wingstop BID SET.pdf', 'SharePoint']); assert.match(b.plans.url, /BID%20SET\.pdf$/);
+  // SharePoint down: the lead's plans, and a note
+  graphDown = true; b = await get(); graphDown = false; assert.equal(b.plans.name, 'Plans rev 1.pdf'); assert.ok(b.problem);
+  // a Project Manager not on the job cannot see it
+  await q(`INSERT INTO app_users(email,name,role,password_hash) SELECT 'pm2@x.net','pm2','Project Manager',password_hash FROM app_users WHERE email='pm@x.net'`); const outsider = await login('pm2@x.net');
+  assert.equal((await call('GET', `/api/projects/${p.id}/bid-set`, null, outsider)).status, 403);
+});

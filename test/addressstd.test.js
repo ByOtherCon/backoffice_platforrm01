@@ -9,6 +9,7 @@ const addr = await import('../server/address.js');
 
 let base, owner, asst, pm, emp, gc, trade;
 const census = async (url) => { const u = new URL(url), street = u.searchParams.get('street'); const hit = !/nowhere/i.test(street);
+  if (u.pathname !== '/geocoder/locations/address') return { ok: false, status: 404, json: async () => ({}) };   // the Census service answers 404 at any other address
   return { ok: true, json: async () => ({ result: { addressMatches: hit ? [{ matchedAddress: street, addressComponents: { city: u.searchParams.get('city').toUpperCase(), state: u.searchParams.get('state'), zip: u.searchParams.get('zip') } }] : [] } }) }; };
 const call = async (method, path, body, cookie) => { const r = await fetch(base + path, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) }, body: body ? JSON.stringify(body) : undefined }); const t = await r.text(); let b = null; try { b = t ? JSON.parse(t) : null; } catch { b = t; } return { status: r.status, body: b }; };
 const login = async (email) => (await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: 'correct horse battery' }) })).headers.get('set-cookie').split(';')[0];
@@ -120,4 +121,36 @@ test('an address missing its state (or not found) is looked up and offered with 
   try { const [x] = await addr.suggestAddresses({ street: '12-A Oak Street Fl 2, Suite 4', city: 'Tampa' }); assert.equal(x.address.street, '12-A Oak St Fl 2 Suite 4'); } finally { addr.setAddressFetch(census); }
   assert.ok(addr.matchConfidence({ street: '100 Main St', city: 'Tampa' }, { street: '100 Main Ave', city: 'Tampa', zip: '33602' }) < 0.85);
   assert.equal(addr.matchConfidence({ street: '1401 S Hiawassee Rd', city: 'Orlando' }, { street: '1401 South Hiawassee Road', city: 'Orlando', zip: '32835' }), 1);
+});
+
+test('the map point for a jobsite comes from the Census address lookup at its right web address, then the one-line lookup; a service out of reach says so', async () => {
+  const seen = [];
+  addr.setAddressFetch(async (url) => { const u = new URL(url); seen.push(u.pathname);
+    if (u.pathname === '/geocoder/locations/address') return { ok: true, json: async () => ({ result: { addressMatches: /Columbus/.test(u.searchParams.get('street')) ? [{ coordinates: { x: -82.483039740181, y: 27.966628323355 }, addressComponents: { zip: '33607' } }] : [] } }) };
+    if (u.pathname === '/geocoder/locations/onelineaddress') return { ok: true, json: async () => ({ result: { addressMatches: /Kennedy/.test(u.searchParams.get('address')) ? [{ coordinates: { x: -82.5, y: 27.95 } }] : [] } }) };
+    return { ok: false, status: 404, json: async () => ({}) }; });
+  try {
+    assert.deepEqual(await addr.geocode({ street: '2318 W Columbus Dr', city: 'Tampa', state: 'FL', zip: '33607' }), { lat: 27.966628, lng: -82.48304 });
+    assert.deepEqual(seen, ['/geocoder/locations/address']);
+    assert.deepEqual(await addr.geocode({ street: '100 W Kennedy Blvd', city: 'Tampa', state: 'FL' }), { lat: 27.95, lng: -82.5 });   // found by the one-line lookup
+    assert.equal(await addr.geocode({ street: '1 Nowhere Rd', city: 'Tampa', state: 'FL' }), null);
+    addr.setAddressFetch(async () => { throw new Error('offline'); });
+    await assert.rejects(addr.geocode({ street: '2318 W Columbus Dr', city: 'Tampa', state: 'FL' }), /could not be reached/);
+  } finally { addr.setAddressFetch(census); }
+});
+
+test('an address that Census only finds in another ZIP, or as more than one street, is never checked quietly: the person picks, and the map lookup finds nothing', async () => {
+  addr.setAddressFetch(async (url) => { const u = new URL(url);
+    if (u.pathname === '/geocoder/locations/address') { const st = u.searchParams.get('street');
+      const m = /Robinson/.test(st) ? [{ matchedAddress: '200 W ROBINSON ST, ORLANDO, FL, 32835', coordinates: { x: -81.46, y: 28.54 }, addressComponents: { city: 'ORLANDO', state: 'FL', zip: '32835' } }]
+        : /Pine/.test(st) ? ['E', 'W'].map((d) => ({ matchedAddress: `10 ${d} PINE ST, ORLANDO, FL, 32801`, coordinates: { x: d === 'E' ? -81.37 : -81.38, y: 28.54 }, addressComponents: { city: 'ORLANDO', state: 'FL', zip: '32801' } })) : [];
+      return { ok: true, json: async () => ({ result: { addressMatches: m } }) }; }
+    return { ok: true, json: async () => ({ result: { addressMatches: [] } }) }; });
+  try {
+    const r = await addr.verifyAddress({ street: '200 W Robinson St', city: 'Orlando', state: 'FL', zip: '32801' }, { florida: true });
+    assert.equal(r.verified, false); assert.match(r.errors[0], /another ZIP/);
+    assert.equal(await addr.geocode({ street: '200 W Robinson St', city: 'Orlando', state: 'FL', zip: '32801' }), null);
+    assert.equal((await addr.verifyAddress({ street: '10 Pine St', city: 'Orlando', state: 'FL', zip: '32801' }, { florida: true })).verified, false);
+    assert.equal(await addr.geocode({ street: '10 Pine St', city: 'Orlando', state: 'FL' }), null);
+  } finally { addr.setAddressFetch(census); }
 });

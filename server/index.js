@@ -365,6 +365,7 @@ async function openFolder(res, back, find) {
   return 'sent';
 }
 const mayRole = (u, roles, req) => !!u && roles.includes(u.role) && req.headers['sec-fetch-site'] !== 'cross-site';   // a link followed from another website only opens, never makes a folder
+route('GET', '/api/projects/:id/bid-set', async ({ user, params }) => { const id = uuid(params.id); await auth.requireProject(user, id); return folders.projectBidSet(id); });   // Bid Set Plans and the submitted proposal
 route('GET', '/api/projects/:id/folder/open', async ({ req, user, params, res }) => openFolder(res, `/#/projects/${encodeURIComponent(params.id)}`, async () => { const id = uuid(params.id); await auth.requireProject(user, id); return folders.projectFolderLink(id, { canMake: mayRole(user, auth.MANAGE, req) }); }));
 route('GET', '/api/opportunities/:id/folder/open', async ({ req, user, params, res }) => openFolder(res, `/#/estimating`, async () => { estRead(user); return folders.opportunityFolderLink(uuid(params.id), q1(req, 'gc') || null, { canMake: mayRole(user, es.EST_ROLES, req) }); }));
 route('GET', '/api/quickbooks/status', async ({ user }) => { auth.requireRole(user, auth.SUPER); return { ...(await qbo.status()), lastSync: await qbi.lastSync(), counts: await qbi.counts(), settings: await qbi.getSettings(), testData: await qbr.summary() }; });

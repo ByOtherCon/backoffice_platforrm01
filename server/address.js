@@ -85,11 +85,11 @@ export async function verifyAddress(b, { florida = false, label = 'Address' } = 
   }
   try {
     const q = { street: forGeocoder(a.street), city: a.city, state: a.state, benchmark: 'Public_AR_Current', format: 'json' }; if (a.zip) q.zip = a.zip.slice(0, 5);
-    const r = await afetch('https://geocoding.geo.census.gov/geocoder/addresses?' + new URLSearchParams(q), { signal: AbortSignal.timeout(8000) });
+    const r = await afetch('https://geocoding.geo.census.gov/geocoder/locations/address?' + new URLSearchParams(q), { signal: AbortSignal.timeout(8000) });
     if (!r.ok) throw new Error('status ' + r.status);
-    const j = await r.json(); const m = j?.result?.addressMatches?.[0];
-    if (!m) { const suggestions = await suggestAddresses(a, { florida });
-      return { verified: false, noMatch: true, errors: [`${label}: that address was not found${suggestions.length ? '. Did you mean one of these?' : '. Check the street number, city and ZIP, or use it as entered.'}`], address: a, line: addrLine(a), token: a.zip ? tokenFor(a, 'format') : null, ...(suggestions.length ? { suggestions } : {}) }; }
+    const j = await r.json(); const m = sureMatch(j?.result?.addressMatches, a.zip);
+    if (!m) { const suggestions = await suggestAddresses(a, { florida }), some = (j?.result?.addressMatches || []).length > 0;
+      return { verified: false, noMatch: true, errors: [`${label}: ${some ? 'that address matched more than one place, or one in another ZIP' : 'that address was not found'}${suggestions.length ? '. Did you mean one of these?' : '. Check the street number, city and ZIP, or use it as entered.'}`], address: a, line: addrLine(a), token: a.zip ? tokenFor(a, 'format') : null, ...(suggestions.length ? { suggestions } : {}) }; }
     const c = m.addressComponents || {}, title = (x) => String(x || '').toLowerCase().replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
     // keep the street as typed; take city, state and ZIP from the matched record
     const out = cleanAddr({ street: a.street, city: c.city ? title(c.city) : a.city, state: c.state || a.state, zip: c.zip || a.zip });
@@ -125,13 +125,28 @@ export function legacyAddressColumns(line) {
   const sp = splitAddress(s); return sp ? { address: sp.street, city: sp.city, state: sp.state, zip: sp.zip || null, address_verified: false } : { address: s, city: null, state: null, zip: null, address_verified: false };
 }
 
+// The one match taken as the address. The Census service answers with the same street in another ZIP when it has none in the ZIP
+// typed (200 W Robinson St, Orlando 32801 comes back only as 32835), and with every close street (E and W) when the direction is left
+// out. So only a single match, in the ZIP typed when there is one, is used; anything else is offered for the person to pick.
+function sureMatch(matches, zip) {
+  const z = zip ? String(zip).slice(0, 5) : null, fit = (matches || []).filter((x) => !z || String(x?.addressComponents?.zip || '').slice(0, 5) === z);
+  return fit.length === 1 ? fit[0] : null;
+}
 // The point on the map for an address (the Census geocoder's coordinates), or null. Used to fence a jobsite for the time clock.
 export async function geocode(a) {
   const c = cleanAddr(a || {}); if (!c.street || !c.city || !c.state) return null;
-  try {
-    const q = { street: forGeocoder(c.street), city: c.city, state: c.state, benchmark: 'Public_AR_Current', format: 'json' }; if (c.zip) q.zip = c.zip.slice(0, 5);
-    const r = await afetch('https://geocoding.geo.census.gov/geocoder/addresses?' + new URLSearchParams(q), { signal: AbortSignal.timeout(8000) }); if (!r.ok) return null;
-    const m = (await r.json())?.result?.addressMatches?.[0]?.coordinates; const lat = Number(m?.y), lng = Number(m?.x);
-    return Number.isFinite(lat) && Number.isFinite(lng) && m ? { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 } : null;
-  } catch { return null; }
+  // the street, city, state and ZIP first; then the same address as one line, which forgives a ZIP or city the map files differently
+  const q = { street: forGeocoder(c.street), city: c.city, state: c.state, benchmark: 'Public_AR_Current', format: 'json' }; if (c.zip) q.zip = c.zip.slice(0, 5);
+  const line = { address: [forGeocoder(c.street), c.city, [c.state, c.zip ? c.zip.slice(0, 5) : ''].filter(Boolean).join(' ')].join(', '), benchmark: 'Public_AR_Current', format: 'json' };
+  let reached = false;
+  for (const [path, params] of [['address', q], ['onelineaddress', line]]) {
+    try {
+      const r = await afetch(`https://geocoding.geo.census.gov/geocoder/locations/${path}?` + new URLSearchParams(params), { signal: AbortSignal.timeout(8000) }); if (!r.ok) continue;
+      reached = true;
+      const m = sureMatch((await r.json())?.result?.addressMatches, c.zip)?.coordinates; const lat = Number(m?.y), lng = Number(m?.x);
+      if (m && Number.isFinite(lat) && Number.isFinite(lng)) return { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 };
+    } catch { /* not reached: the next way is tried */ }
+  }
+  if (!reached) throw new HttpError(502, 'The map service could not be reached. Try again shortly, or enter the coordinates by hand.');
+  return null;
 }

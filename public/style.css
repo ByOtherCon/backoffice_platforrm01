@@ -517,3 +517,10 @@ tr.grp-vendor .caret{display:inline-block;color:var(--muted);transition:transfor
 tr.grp-vendor.open .caret{transform:rotate(90deg)}
 tr.grp-trade td{font-weight:600;font-size:13px}
 td.strong{font-weight:700}
+/* photos on messages, to-dos and comments: small pictures that open full size; the × takes one off before sending */
+.photo-strip{display:flex;flex-wrap:wrap;gap:.45rem;margin:.4rem 0}.photo-strip:empty{display:none}
+.photo-thumb{position:relative;display:block;line-height:0}
+.photo-thumb img{width:96px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface-2);display:block}
+.photo-strip.big .photo-thumb img{width:auto;height:auto;max-width:min(100%,320px);max-height:220px;object-fit:contain}
+.photo-strip.big .photo-thumb{max-width:100%}
+.photo-x{position:absolute;top:3px;right:3px;padding:0 .4rem;line-height:1.4;font-size:14px;border-radius:99px;background:var(--card);color:var(--ink);border:1px solid var(--line-strong)}

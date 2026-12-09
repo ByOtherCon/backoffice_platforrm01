@@ -17,6 +17,8 @@ The number on the **Messages** tab in the top bar adds these up: unread messages
 - Click one to read it on the right. Opening it marks it read.
 - Above the messages you see who is in the conversation. Your own messages have a different background.
 - Records attached to a message show as small tags. Click one to open the project, document, lead or other record.
+- Photos in a message show as pictures. Click one to see it full size in a new tab.
+- In the list, a message that is only a photo shows as **Sent a photo.**
 - To-dos made from the conversation are listed under **To-Dos From This Conversation**.
 
 ### The To-Do List
@@ -28,11 +30,12 @@ The number on the **Messages** tab in the top bar adds these up: unread messages
 - **Overdue** marks an open to-do past its due date.
 - **General** in **Attached** means the to-do is not about any one record.
 - Tick the box at the start of a row to mark it done. Untick it in the **Done** list to reopen it.
-- Click a to-do's name to open it: its details, the notes log, and comments.
+- Under a to-do's name, a line such as **2 photos** says it has photos.
+- Click a to-do's name to open it: its details, its photos, the notes log, and comments.
 
 ### The Notes Log
 
-Every to-do keeps a log that writes itself: who added it, who it was given to, priority changes, due date changes, when it was marked done or reopened, and when it was sent as a message. People can add comments to the same log.
+Every to-do keeps a log that writes itself: who added it, who it was given to, priority changes, due date changes, photos added or taken off, when it was marked done or reopened, and when it was sent as a message. People can add comments to the same log, with or without photos.
 
 ### Alerts And Emails
 
@@ -40,9 +43,24 @@ Every to-do keeps a log that writes itself: who added it, who it was given to, p
 - A to-do given to someone else gives that person an alert and an email, when it is added and when it is handed over later.
 - A comment on a to-do gives an alert (no email) to the person who added it and the person it is assigned to.
 - The email goes to the address you sign in with. It shows who sent it, the subject and the text (or the to-do with its priority, due date and notes), and a link that opens it in the app.
+- Photos are not put in the email. It says how many photos are attached; open the message or to-do in the app to see them.
 - Nothing is emailed for a to-do you give yourself, and you never get an email for your own message.
 
 ## How To Fill It Out
+
+### Attach Photos
+
+Photos work the same way on a new message, a reply, a to-do (**Add A To-Do** or **Edit**) and a to-do comment. Most are screenshots.
+
+1. Take the screenshot (on Windows: Windows key + Shift + S, then pick the area).
+2. Click in the text box and press Ctrl+V. The picture appears under the text box.
+3. Or click **Attach Photos** and pick pictures from your computer or phone. You can also drag a picture onto the text box.
+4. To take a photo off before sending, click the **×** on it.
+5. Send as usual. If a photo is still uploading, wait until **Uploading…** goes away.
+
+- A photo can be a PNG, JPG, GIF or WebP picture of up to 10 MB. On a phone, share a large photo as Medium or Large.
+- Up to 10 photos go with one message, one to-do change or one comment.
+- With a photo, the text can be left empty.
 
 ### Start A New Conversation
 
@@ -51,7 +69,8 @@ Every to-do keeps a log that writes itself: who added it, who it was given to, p
 
 - **To**: tick each person who should get it. Only active office staff are listed.
 - **Subject**: a short title. Required, up to 200 characters.
-- **Message**: what you want to say. Required, up to 5,000 characters.
+- **Message**: what you want to say. Up to 5,000 characters. Required unless you attach a photo.
+- **Photos**: optional. See **Attach Photos** above.
 - **Attach Records**: optional. Choose the kind (**Project**, **Document**, **Subcontractor**, **Vendor**, **Receipt** or **Opportunity**), type part of the name, and click a result. Click a tag again to take it off.
 
 ### Reply In A Conversation
@@ -61,7 +80,7 @@ Every to-do keeps a log that writes itself: who added it, who it was given to, p
 3. Attach records if needed, the same way as above.
 4. Click **Send**.
 
-- The reply is required and can be up to 5,000 characters.
+- The reply can be up to 5,000 characters. It is required unless you attach a photo.
 
 ### Add A To-Do
 
@@ -74,6 +93,7 @@ Every to-do keeps a log that writes itself: who added it, who it was given to, p
 - **Due**: optional. The day it must be done. It cannot be before **Start**.
 - **Priority**: **Low**, **Normal**, **High** or **Urgent**. Normal unless you change it.
 - **Assign To**: the person who will do it. You, unless you pick someone else.
+- **Photos (Optional)**: screenshots or pictures that show what needs doing. See **Attach Photos** above.
 - **Attach Records (Optional)**: the records it is about. Leave it empty for a general to-do.
 
 ### Change A To-Do
@@ -83,6 +103,14 @@ Every to-do keeps a log that writes itself: who added it, who it was given to, p
 
 - Changing **Assign To** to someone else sends them an alert and an email.
 - Records you attach are added to the ones already there.
+- Photos you attach are added to the ones already there.
+
+### Take A Photo Off A To-Do
+
+1. Click the to-do's name.
+2. Click the **×** on the photo and confirm.
+
+- The **×** shows only to the person who added the photo, the person who added the to-do, and admins.
 
 ### Comment On A To-Do
 
@@ -90,7 +118,7 @@ Every to-do keeps a log that writes itself: who added it, who it was given to, p
 2. Type in **Add a comment…** under **Notes And Comments**.
 3. Click **Add Comment**.
 
-- A comment can be up to 2,000 characters.
+- A comment can be up to 2,000 characters. It can carry photos: click **Attach Photos** under the comment box, or paste a screenshot into it. With a photo, the text can be left empty.
 
 ### Send A To-Do As A Message
 
@@ -101,7 +129,7 @@ Every to-do keeps a log that writes itself: who added it, who it was given to, p
 - **To**: tick at least one person.
 - **Note**: optional, up to 3,000 characters. It goes above the to-do in the message.
 
-A new conversation opens with the to-do's name, priority, due date and notes. The to-do is linked to that conversation, so everyone in it can open the to-do and comment.
+A new conversation opens with the to-do's name, priority, due date, notes and photos. The to-do is linked to that conversation, so everyone in it can open the to-do and comment.
 
 ### Delete A To-Do
 
@@ -121,3 +149,8 @@ A new conversation opens with the to-do's name, priority, due date and notes. Th
 - Emails are sent in the background through the company's connected Gmail. If Gmail is down, they are tried again for two days. Why: sending a message is never slowed down or blocked by email.
 - Each message or to-do is emailed once per person. Why: nobody gets the same email twice.
 - Alert emails are kept apart from email to subcontractors and are not listed on the Compliance page. Why: they carry internal messages, and vendor email has its own sending setup.
+- A photo must be a PNG, JPG, GIF or WebP picture of up to 10 MB, and up to 10 go at a time. The type is read from the file itself, not its name. Why: pictures of these types open safely in the browser, and small files load fast.
+- A photo in a message is seen only by the people in that conversation. A photo on a to-do is seen by anyone with an office login, like the to-do's notes. A photo in a to-do comment is seen only by the people who can open that to-do. Why: photos follow the same privacy as the words next to them.
+- A photo sent in a message or a comment cannot be taken off. A photo on a to-do can be taken off by the person who added it, the person who added the to-do, or an admin, and the log notes it. Why: a sent message stays as it was sent, while a to-do is a working list kept up to date.
+- A photo uploaded but never sent (the page was closed or the form cancelled) is deleted after two days. Why: it should not leave files behind.
+- Sending a to-do as a message copies its photos into the message. Why: taking a photo off the to-do later does not change the message that was sent.

@@ -1673,6 +1673,44 @@ function linkPicker(initial = []) {
   term.oninput = search; kind.onchange = search; drawChips();
   return { el: h('div', {}, chips, h('div', { class: 'row' }, kind, term), results), get: () => chosen.map((c) => ({ kind: c.kind, id: c.id })) };
 }
+// Photos (mostly screenshots) on a message, to-do or comment. Each one is uploaded as soon as it is picked, pasted (Ctrl+V in the
+// text box) or dropped on the text box, and is attached when the message is sent. Up to 10 at a time.
+const PHOTO_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp';
+function photoPicker(err) {
+  const items = [], strip = h('div', { class: 'photo-strip' }), status = h('span', { class: 'muted', style: 'font-size:12px' });
+  let uploading = 0;
+  const input = h('input', { type: 'file', accept: PHOTO_ACCEPT, multiple: true, style: 'display:none' });
+  // the photo ids also sit in a hidden field, so a window with photos counts as filled in (a click outside asks before closing)
+  const held = h('input', { type: 'hidden', value: '' });
+  const draw = () => (held.value = items.map((p) => p.id).join(','), strip.replaceChildren(...items.map((p) => h('div', { class: 'photo-thumb' }, h('a', { href: `/api/message-photos/${p.id}`, target: '_blank', rel: 'noopener', title: p.name }, h('img', { src: `/api/message-photos/${p.id}`, alt: p.name })),
+    h('button', { type: 'button', class: 'photo-x', title: 'Take this photo off', 'aria-label': 'Take this photo off', onclick: () => { items.splice(items.indexOf(p), 1); draw(); api('DELETE', `/message-photos/${p.id}`).catch(() => {}); } }, '×')))));
+  const add = async (files) => {
+    for (const f of files) {
+      if (items.length + uploading >= 10) { notice(err, 'Attach up to 10 photos at a time.'); break; }
+      uploading += 1; status.textContent = 'Uploading…';
+      try { items.push(await uploadFile('/message-photos', f.name ? f : new File([f], 'screenshot.png', { type: f.type }))); draw(); } catch (e) { notice(err, e.message); } finally { uploading -= 1; if (!uploading) status.textContent = ''; }
+    }
+  };
+  const images = (list) => [...(list || [])].filter((f) => /^image\//.test(f.type));
+  input.onchange = () => { const fs = [...input.files]; input.value = ''; add(fs); };
+  // a screenshot pasted, or a picture dropped, on the text box is attached; pasted text still goes in as text
+  const listen = (box) => {
+    box.addEventListener('paste', (e) => { const fs = images(e.clipboardData?.files); if (fs.length) { e.preventDefault(); add(fs); } });
+    box.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); });
+    box.addEventListener('drop', (e) => { const fs = images(e.dataTransfer?.files); if (fs.length) { e.preventDefault(); add(fs); } });
+    return box;
+  };
+  return { el: h('div', {}, h('div', { class: 'row', style: 'gap:.5rem;align-items:center' }, h('button', { type: 'button', class: 'small', onclick: () => input.click() }, 'Attach Photos'), h('span', { class: 'muted', style: 'font-size:12px' }, 'Or paste a screenshot (Ctrl+V) in the text box.'), status), strip, input, held),
+    listen, get: () => items.map((p) => p.id), count: () => items.length,
+    // sending waits for photos still uploading, so none is left behind
+    ready: () => { if (uploading) throw new Error('Wait for the photos to finish uploading, then send.'); },
+    clear: () => { items.length = 0; draw(); } };
+}
+// The photos on something already sent: small pictures; click one to see it full size.
+// remove(p), where given, puts a × on the photos it returns true for (a to-do's own photos, for the people who may take one off).
+const photoStrip = (photos, big, remove) => (photos?.length ? h('div', { class: 'photo-strip' + (big ? ' big' : '') }, photos.map((p) => h('div', { class: 'photo-thumb' },
+  h('a', { href: `/api/message-photos/${p.id}`, target: '_blank', rel: 'noopener', title: p.name }, h('img', { src: `/api/message-photos/${p.id}`, alt: p.name, loading: 'lazy' })),
+  remove?.can(p) ? h('button', { type: 'button', class: 'photo-x', title: 'Take this photo off the to-do', 'aria-label': 'Take this photo off the to-do', onclick: () => remove.run(p) }, '×') : ''))) : '');
 const linkChips = (links) => (links || []).map((l) => h('a', { class: 'pill', style: 'margin-right:.3rem;text-decoration:none', href: l.route || '#', target: l.route && l.route.startsWith('/api') ? '_blank' : null }, l.label));
 async function messagesView(id) {
   const tab = id === 'todos' ? 'todos' : 'conv'; const err = h('div');
@@ -1684,19 +1722,19 @@ async function messagesView(id) {
 async function conversationsPanel(openId, err) {
   const [threads, dir] = await Promise.all([api('GET', '/threads'), api('GET', '/team/directory')]); const others = dir.filter((u) => u.id !== state.user.id);
   const compose = () => {
-    const subject = h('input'), body = h('textarea', { rows: 4 }), lp = linkPicker(); const boxes = others.map((u) => { const c = h('input', { type: 'checkbox' }); c._id = u.id; return [u, c]; });
-    formModal('New message', [field('To', h('div', { class: 'row' }, boxes.map(([u, c]) => h('label', { style: 'text-transform:none;letter-spacing:0;font-size:15px;font-weight:400;margin:0' }, c, ` ${u.name || u.email}${u.title ? ' · ' + u.title : ''}`))), 'wide'), field('Subject', subject, 'wide'), field('Message', body, 'wide'), field('Attach records', lp.el, 'wide')],
-      async () => { const r = await api('POST', '/threads', { subject: subject.value, body: body.value, memberIds: boxes.filter(([, c]) => c.checked).map(([, c]) => c._id), links: lp.get() }); location.hash = '#/messages/' + r.id; render(); }, 'Send');
+    const subject = h('input'), body = h('textarea', { rows: 4 }), lp = linkPicker(), perr = h('div'), ph = photoPicker(perr); ph.listen(body); const boxes = others.map((u) => { const c = h('input', { type: 'checkbox' }); c._id = u.id; return [u, c]; });
+    formModal('New message', [field('To', h('div', { class: 'row' }, boxes.map(([u, c]) => h('label', { style: 'text-transform:none;letter-spacing:0;font-size:15px;font-weight:400;margin:0' }, c, ` ${u.name || u.email}${u.title ? ' · ' + u.title : ''}`))), 'wide'), field('Subject', subject, 'wide'), field('Message', body, 'wide'), field('Photos', h('div', {}, perr, ph.el), 'wide'), field('Attach records', lp.el, 'wide')],
+      async () => { ph.ready(); const r = await api('POST', '/threads', { subject: subject.value, body: body.value, memberIds: boxes.filter(([, c]) => c.checked).map(([, c]) => c._id), links: lp.get(), photoIds: ph.get() }); location.hash = '#/messages/' + r.id; render(); }, 'Send');
   };
   const list = h('div', { class: 'card', style: 'padding:.4rem' }, threads.length ? threads.map((t) => h('a', { href: '#/messages/' + t.id, style: `display:block;padding:.6rem .7rem;border-radius:8px;text-decoration:none;color:inherit;${t.id === openId ? 'background:var(--navy-soft)' : ''}` },
     h('div', { style: 'font-weight:' + (t.unread ? '700' : '400') + ';font-family:Calibri,Carlito,sans-serif' }, t.subject, t.unread ? h('span', { class: 'pill Pending', style: 'margin-left:.4rem' }, t.unread) : ''), h('div', { class: 'muted', style: 'font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis' }, `${t.last_from}: ${t.last_body}`))) : h('p', { class: 'muted', style: 'padding:.6rem' }, 'No conversations yet.'));
   let pane = h('div', { class: 'card soon' }, 'Pick a conversation, or start a new one.');
   if (openId && openId !== 'todos') {
-    const t = await api('GET', '/threads/' + openId); const body = h('textarea', { rows: 3, placeholder: 'Write a reply…' }); const lp = linkPicker();
+    const t = await api('GET', '/threads/' + openId); const body = h('textarea', { rows: 3, placeholder: 'Write a reply…' }); const lp = linkPicker(), ph = photoPicker(err); ph.listen(body);
     pane = h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, t.subject), h('span', { class: 'muted' }, t.members.map((m) => m.name || '').join(', '))),
-      t.messages.map((m) => h('div', { style: `margin:.6rem 0;padding:.6rem .8rem;border-radius:10px;background:${m.mine ? 'var(--navy-soft)' : 'var(--surface-3)'}` }, h('div', { class: 'muted', style: 'font-size:12px' }, `${m.from} · ${new Date(m.at).toLocaleString()}`), h('div', { style: 'white-space:pre-wrap' }, m.body), m.links.length ? h('div', { style: 'margin-top:.4rem' }, linkChips(m.links)) : '')),
+      t.messages.map((m) => h('div', { style: `margin:.6rem 0;padding:.6rem .8rem;border-radius:10px;background:${m.mine ? 'var(--navy-soft)' : 'var(--surface-3)'}` }, h('div', { class: 'muted', style: 'font-size:12px' }, `${m.from} · ${new Date(m.at).toLocaleString()}`), m.body ? h('div', { style: 'white-space:pre-wrap' }, m.body) : '', photoStrip(m.photos, true), m.links.length ? h('div', { style: 'margin-top:.4rem' }, linkChips(m.links)) : '')),
       t.todos.length ? h('div', { style: 'margin:.8rem 0' }, h('label', {}, 'To-dos from this conversation'), t.todos.map((d) => h('div', {}, `${d.status === 'Done' ? '✓' : '○'} ${d.title}${d.dueDate ? ' · due ' + d.dueDate : ''}${d.assignedTo ? ' · ' + d.assignedTo : ''}`))) : '',
-      h('div', { style: 'margin-top:1rem' }, body, h('div', { style: 'margin-top:.4rem' }, lp.el), h('div', { class: 'row', style: 'margin-top:.6rem;justify-content:space-between' }, h('button', { onclick: () => todoForm(null, openId, () => render()) }, '+ To-do from this conversation'), h('button', { class: 'primary', onclick: guard(err, async () => { await api('POST', `/threads/${openId}/messages`, { body: body.value, links: lp.get() }); render(); }) }, 'Send'))));
+      h('div', { style: 'margin-top:1rem' }, body, h('div', { style: 'margin-top:.4rem' }, ph.el), h('div', { style: 'margin-top:.4rem' }, lp.el), h('div', { class: 'row', style: 'margin-top:.6rem;justify-content:space-between' }, h('button', { onclick: () => todoForm(null, openId, () => render()) }, '+ To-do from this conversation'), h('button', { class: 'primary', onclick: guard(err, async () => { ph.ready(); await api('POST', `/threads/${openId}/messages`, { body: body.value, links: lp.get(), photoIds: ph.get() }); render(); }) }, 'Send'))));
   }
   return h('div', {}, h('div', { class: 'row', style: 'margin-bottom:.8rem' }, h('button', { class: 'primary', onclick: compose }, '+ New message')), h('div', { class: 'msg-split', style: 'display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:1rem;align-items:start' }, list, pane));
 }
@@ -1706,17 +1744,18 @@ async function todoForm(todo, threadId, done) {
   const dir = await api('GET', '/team/directory');
   const f = { title: h('input', { value: todo?.title ?? '' }), notes: h('textarea', { rows: 2 }), start: h('input', { type: 'date', value: todo?.startDate ?? todayStr() }), due: h('input', { type: 'date', value: todo?.dueDate ?? '' }), who: h('select', {}, dir.map((u) => h('option', { value: u.id }, u.name || u.email))),
     pri: h('select', {}, ['Low', 'Normal', 'High', 'Urgent'].map((v) => h('option', { value: v }, v))) };
-  f.notes.value = todo?.notes ?? ''; f.who.value = todo?.assignedToId || state.user.id; f.pri.value = todo?.priority || 'Normal'; const lp = linkPicker([]);
+  f.notes.value = todo?.notes ?? ''; f.who.value = todo?.assignedToId || state.user.id; f.pri.value = todo?.priority || 'Normal'; const lp = linkPicker([]), perr = h('div'), ph = photoPicker(perr); ph.listen(f.notes);
   formModal(todo ? 'Edit To-Do' : 'Add a To-Do', [field('What needs doing', f.title, 'wide'), field('Notes', f.notes, 'wide'), field('Start', f.start), field('Due', f.due), field('Priority', f.pri), field('Assign to', f.who),
+    h('div', { class: 'wide' }, h('label', {}, 'Photos (Optional)'), perr, todo?.photos?.length ? h('p', { class: 'muted', style: 'font-size:12px;margin:.1rem 0 .3rem' }, `This to-do has ${todo.photos.length} photo${todo.photos.length === 1 ? '' : 's'}. Photos you attach here are added to them.`) : '', ph.el),
     h('div', { class: 'wide' }, h('label', {}, 'Attach Records (Optional)'), lp.el, h('p', { class: 'muted', style: 'font-size:12px;margin:.2rem 0 0' }, 'Leave this empty for a general to-do that is not about any one project or record.'))],
-    async () => { const b = { title: f.title.value, notes: f.notes.value, startDate: f.start.value || null, dueDate: f.due.value || null, assignedToId: f.who.value, priority: f.pri.value, links: lp.get() }; if (todo) await api('PUT', '/todos/' + todo.id, b); else await api('POST', '/todos', { ...b, threadId }); done(); }, todo ? 'Save' : 'Add To-Do');
+    async () => { ph.ready(); const b = { title: f.title.value, notes: f.notes.value, startDate: f.start.value || null, dueDate: f.due.value || null, assignedToId: f.who.value, priority: f.pri.value, links: lp.get(), photoIds: ph.get() }; if (todo) await api('PUT', '/todos/' + todo.id, b); else await api('POST', '/todos', { ...b, threadId }); done(); }, todo ? 'Save' : 'Add To-Do');
 }
 // One to-do opened: its details, the notes log with comments from different people, and sending it on as a message.
 async function todoDetail(t, done) {
   const err = h('div'), logBox = h('div'), dir = await api('GET', '/team/directory');
-  const draw = async () => { const rows = await api('GET', `/todos/${t.id}/comments`); logBox.replaceChildren(...(rows.length ? rows.map((c) => h('div', { style: `margin:.35rem 0;padding:.45rem .7rem;border-radius:8px;background:${c.kind === 'System' ? 'transparent' : 'var(--navy-soft)'}` }, h('div', { class: 'muted', style: 'font-size:12px' }, `${c.kind === 'System' ? 'Log' : c.who || 'Someone'} · ${new Date(c.at).toLocaleString()}`), h('div', { style: `white-space:pre-wrap;${c.kind === 'System' ? 'color:var(--muted);font-size:13px' : ''}` }, c.body))) : [h('p', { class: 'muted' }, 'Nothing logged yet.')])); };
-  const text = h('textarea', { rows: 2, placeholder: 'Add a comment…' });
-  const add = guard(err, async () => { if (!text.value.trim()) return; await api('POST', `/todos/${t.id}/comments`, { body: text.value }); text.value = ''; await draw(); });
+  const draw = async () => { const rows = await api('GET', `/todos/${t.id}/comments`); logBox.replaceChildren(...(rows.length ? rows.map((c) => h('div', { style: `margin:.35rem 0;padding:.45rem .7rem;border-radius:8px;background:${c.kind === 'System' ? 'transparent' : 'var(--navy-soft)'}` }, h('div', { class: 'muted', style: 'font-size:12px' }, `${c.kind === 'System' ? 'Log' : c.who || 'Someone'} · ${new Date(c.at).toLocaleString()}`), c.body ? h('div', { style: `white-space:pre-wrap;${c.kind === 'System' ? 'color:var(--muted);font-size:13px' : ''}` }, c.body) : '', photoStrip(c.photos))) : [h('p', { class: 'muted' }, 'Nothing logged yet.')])); };
+  const text = h('textarea', { rows: 2, placeholder: 'Add a comment…' }), ph = photoPicker(err); ph.listen(text);
+  const add = guard(err, async () => { ph.ready(); if (!text.value.trim() && !ph.count()) return; await api('POST', `/todos/${t.id}/comments`, { body: text.value, photoIds: ph.get() }); text.value = ''; ph.clear(); await draw(); });
   const sendOn = () => {
     const others = dir.filter((u) => u.id !== state.user.id), boxes = others.map((u) => { const c = h('input', { type: 'checkbox' }); c._id = u.id; return [u, c]; }), note = h('textarea', { rows: 2, placeholder: 'Optional note to go with it' });
     formModal('Send To-Do As A Message', [field('To', h('div', {}, boxes.map(([u, c]) => h('label', { style: 'display:block;text-transform:none;letter-spacing:0;font-size:15px;font-weight:400;margin:.15rem 0' }, c, ` ${u.name || u.email}${u.title ? ' · ' + u.title : ''}`))), 'wide'), field('Note', note, 'wide')],
@@ -1724,8 +1763,9 @@ async function todoDetail(t, done) {
   };
   const bg = modal(t.title, h('div', {}, err,
     h('div', { class: 'row', style: 'margin-bottom:.4rem' }, priorityPill(t.priority), h('span', { class: 'muted' }, `Assigned to ${t.assignedTo || '—'} · starts ${t.startDate || '—'} · due ${t.dueDate || '—'}${t.overdue ? ' · OVERDUE' : ''} · added by ${t.createdBy}`)),
-    t.notes ? h('p', { style: 'white-space:pre-wrap' }, t.notes) : '', t.links.length ? h('div', { style: 'margin:.3rem 0' }, linkChips(t.links)) : '',
-    h('h3', { style: 'margin:.9rem 0 .2rem' }, 'Notes And Comments'), logBox, text,
+    t.notes ? h('p', { style: 'white-space:pre-wrap' }, t.notes) : '', photoStrip(t.photos, true, { can: (p) => [p.byId, t.createdById].includes(state.user.id) || ['Super Admin', 'Sub Admin'].includes(state.user.role),
+      run: guard(err, async (p) => { if (!confirm(`Take ${p.name} off this to-do?`)) return; await api('DELETE', `/message-photos/${p.id}`); bg.remove(); done(); }) }), t.links.length ? h('div', { style: 'margin:.3rem 0' }, linkChips(t.links)) : '',
+    h('h3', { style: 'margin:.9rem 0 .2rem' }, 'Notes And Comments'), logBox, text, h('div', { style: 'margin-top:.4rem' }, ph.el),
     h('div', { class: 'row', style: 'margin-top:.6rem;justify-content:space-between' }, h('div', { class: 'row' }, h('button', { onclick: () => { bg.remove(); todoForm(t, null, done); } }, 'Edit'), h('button', { onclick: sendOn }, 'Send As Message')), h('button', { class: 'primary', onclick: add }, 'Add Comment'))));
   draw().catch((e) => notice(err, e.message));
 }
@@ -1738,7 +1778,7 @@ async function todosPanel(err) {
   if (view.who === 'me' && view.status === 'Open' && rows.some((t) => t.isNew)) { await api('POST', '/todos/seen', {}).catch(() => {}); }   // opening the list is seeing what is new
   return h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('div', { class: 'row' }, who, status), h('button', { class: 'primary', onclick: () => todoForm(null, null, render) }, '+ Add To-Do')),
     rows.length ? h('div', { class: 'scroll', style: 'margin-top:.6rem' }, h('table', {}, h('thead', {}, h('tr', {}, ['', 'To-Do', 'Priority', 'Attached', 'Assigned To', 'Starts', 'Due', ''].map((t) => h('th', {}, t)))),
-      h('tbody', {}, rows.map((t) => h('tr', {}, h('td', {}, h('input', { type: 'checkbox', checked: t.status === 'Done' ? true : null, onchange: guard(err, async (e) => { await api('PUT', '/todos/' + t.id, { status: e.target.checked ? 'Done' : 'Open' }); render(); }) })), h('td', { style: 'white-space:normal' }, h('a', { href: 'javascript:void(0)', style: 'text-decoration:none;color:inherit;font-weight:600', onclick: () => todoDetail(t, render) }, t.title), t.isNew ? h('span', { class: 'pill Pending', style: 'margin-left:.4rem' }, 'New') : '', t.notes ? h('div', { class: 'muted', style: 'font-size:13px' }, t.notes) : ''), h('td', {}, priorityPill(t.priority) || h('span', { class: 'muted' }, 'Normal')), h('td', { style: 'white-space:normal' }, t.links.length ? linkChips(t.links) : h('span', { class: 'muted' }, 'General')), h('td', {}, t.assignedTo || '—'), h('td', {}, t.startDate || '—'),
+      h('tbody', {}, rows.map((t) => h('tr', {}, h('td', {}, h('input', { type: 'checkbox', checked: t.status === 'Done' ? true : null, onchange: guard(err, async (e) => { await api('PUT', '/todos/' + t.id, { status: e.target.checked ? 'Done' : 'Open' }); render(); }) })), h('td', { style: 'white-space:normal' }, h('a', { href: 'javascript:void(0)', style: 'text-decoration:none;color:inherit;font-weight:600', onclick: () => todoDetail(t, render) }, t.title), t.isNew ? h('span', { class: 'pill Pending', style: 'margin-left:.4rem' }, 'New') : '', t.notes ? h('div', { class: 'muted', style: 'font-size:13px' }, t.notes) : '', t.photos?.length ? h('div', { class: 'muted', style: 'font-size:12px' }, `${t.photos.length} photo${t.photos.length === 1 ? '' : 's'}`) : ''), h('td', {}, priorityPill(t.priority) || h('span', { class: 'muted' }, 'Normal')), h('td', { style: 'white-space:normal' }, t.links.length ? linkChips(t.links) : h('span', { class: 'muted' }, 'General')), h('td', {}, t.assignedTo || '—'), h('td', {}, t.startDate || '—'),
         h('td', {}, t.dueDate || '—', t.overdue ? h('span', { class: 'pill Expired', style: 'margin-left:.4rem' }, 'Overdue') : ''), h('td', {}, h('button', { class: 'small', onclick: () => todoForm(t, null, render) }, 'Edit'), ' ', h('button', { class: 'small danger', onclick: guard(err, async () => { if (confirm('Delete this to-do?')) { await api('DELETE', '/todos/' + t.id); render(); } }) }, 'Delete'))))))) : h('p', { class: 'muted', style: 'margin-top:.8rem' }, view.status === 'Open' ? 'Nothing open. Add a to-do for yourself or anyone on the team.' : 'Nothing completed yet.'));
 }
 

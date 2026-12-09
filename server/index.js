@@ -513,6 +513,11 @@ route('GET', '/api/threads/:id', async ({ user, params }) => ms.getThread(staff(
 route('POST', '/api/threads/:id/messages', async ({ user, params, body }) => ms.reply(staff(user), uuid(params.id), body));
 route('POST', '/api/threads/:id/members', async ({ user, params, body }) => { await ms.addMember(staff(user), uuid(params.id), body.userId); return { ok: true }; });
 route('GET', '/api/messages/badge', async ({ user }) => ms.badge(staff(user)));
+// photos on messages, to-dos and comments: uploaded first, attached when sent (see messaging.js)
+route('POST', '/api/message-photos', async ({ req, user }) => ms.uploadPhoto(staff(user), fname(req), await readRaw(req, ms.PHOTO_MAX_BYTES + 1024 * 1024)), { raw: true });
+route('GET', '/api/message-photos/:id', async ({ res, user, params }) => { const f = await ms.photoFile(staff(user), uuid(params.id)); await fs.promises.access(f.file).catch(() => { throw new HttpError(404, 'Photo not found.'); });
+  res.writeHead(200, fileHead(f)); fs.createReadStream(f.file).on('error', () => res.destroy()).pipe(res); return 'sent'; });
+route('DELETE', '/api/message-photos/:id', async ({ user, params }) => ms.removePhoto(staff(user), uuid(params.id)));
 route('POST', '/api/todos/seen', async ({ user }) => { await ms.markSeen(staff(user)); return { ok: true }; });
 route('GET', '/api/todos/:id/comments', async ({ user, params }) => ms.listComments(staff(user), uuid(params.id)));
 route('POST', '/api/todos/:id/comments', async ({ user, params, body }) => ms.addComment(staff(user), uuid(params.id), body));

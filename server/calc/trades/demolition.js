@@ -34,6 +34,7 @@ export default {
     { key: 'actPerDay', label: 'ACT ceiling removal SF per day', read: below(S, /^act ceiling removal$/i) },
     { key: 'gwbPerDay', label: 'Drywall ceiling removal SF per day', read: below(S, /^drywall ceiling removal$/i) },
     { key: 'carpetPerDay', label: 'Carpet and base removal SF per day', read: inRow(S, /^carpet \+ base removal$/i, /([\d,]+)\s*SF\s*\/\s*day/i) },
+    { key: 'carpetRate', label: 'Carpet and base removal per day', read: inRow(S, /^carpet \+ base removal$/i, /\$\s?([\d,]+)\s*\/\s*day/i) },
     { key: 'floor', label: 'Floor removal per SF', read: below(S, /^floor removal$/i) },
     { key: 'scraper', label: 'Floor scraper per day (Floor Removal Equipment)', read: below(S, /^floor removal equipment$/i) },
     { key: 'wall', label: 'Wall removal per SF', read: below(S, /^wall removal$/i) },
@@ -47,14 +48,14 @@ export default {
     const out = []; let days = 0;
     let deck = n0(x.deck); if (!deck) { deck = 20; flag('Height to deck not entered: 20 ft is assumed, as the sheet says. Check the plans.'); }
     // a crew-day task: SF ÷ SF per day, rounded up to whole days
-    const task = (what, sf, perDay) => {
+    const task = (what, sf, perDay, rate = r.crew) => {
       if (!sf) return; if (perDay === null) { out.push(line('Labor', `${what}: ${fmt(sf)} SF (SF per day not on the sheet)`, 0, 'day', null, src)); return; }
-      const d = ceil(sf / perDay); days += d; out.push(line('Labor', `${what}: ${fmt(sf)} SF ÷ ${fmt(perDay)} SF/day, rounded up`, d, 'day', r.crew, src));
+      const d = ceil(sf / perDay); days += d; out.push(line('Labor', `${what}: ${fmt(sf)} SF ÷ ${fmt(perDay)} SF/day, rounded up`, d, 'day', rate, src));
     };
     const dayTask = (what, d) => { if (!d) return; days += d; out.push(line('Labor', what, d, 'day', r.crew, src)); };
     task('ACT ceiling removal', n0(x.actSf), r.actPerDay);
     if (n0(x.gwbDays)) dayTask(`Drywall ceiling removal${n0(x.gwbSf) ? ` (${fmt(n0(x.gwbSf))} SF)` : ''}`, n0(x.gwbDays)); else task('Drywall ceiling removal', n0(x.gwbSf), r.gwbPerDay);
-    task('Carpet and base removal', n0(x.carpetSf), r.carpetPerDay);
+    task('Carpet and base removal', n0(x.carpetSf), r.carpetPerDay, r.carpetRate);   // the carpet row has its own day rate
     dayTask('Storefront removal', n0(x.storefrontDays));
     if (x.conduit) dayTask('Wiring and conduit to the panel', 1);
     if (x.duct) dayTask('Ductwork removal allowance (quantity not known; say so on the proposal)', 1);

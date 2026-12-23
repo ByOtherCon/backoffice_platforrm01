@@ -3,7 +3,7 @@
 // corner guards, fire extinguishers, mirrors, doors, lockers, kitchenette, solid surface, plastic laminate, truck unload, and fixture-plan
 // days at the daily rate).
 import { below, right, inRow, grab } from '../sheet.js';
-import { line, n0, fmt } from '../common.js';
+import { line, n0, fmt, per, known } from '../common.js';
 
 const S = 'Carpentry';
 const days = (label) => right(S, /^fixture-plan install durations/i, label);
@@ -60,8 +60,10 @@ export default {
     const out = [], L = (g, d, q, u, rate) => { if (q) out.push(line(g, d, q, u, rate, src)); };
     L('Material', 'Rubber base and glue', n0(x.rubberBaseLf), 'LF', r.rubberMat); L('Labor', 'Install rubber base', n0(x.rubberBaseLf), 'LF', r.rubberLab);
     L('Material', 'Wood base', n0(x.woodBaseLf), 'LF', r.woodMat); L('Labor', 'Install wood base', n0(x.woodBaseLf), 'LF', r.woodLab);
-    if (n0(x.frpSf)) { const per = r.frpSf ?? 32, waste = r.frpWaste ?? 2, panels = Math.ceil(Math.round((n0(x.frpSf) / per) * 100) / 100) + waste;
-      L('Material', `FRP panels: ${fmt(n0(x.frpSf))} SF ÷ ${fmt(per)} SF, rounded up, + ${fmt(waste)} waste panels (trim and adhesive included)`, panels, 'panel', r.frpMat); L('Labor', 'Install FRP', panels, 'panel', r.frpLab); }
+    // FRP panels by the sheet's formula: SF ÷ SF per panel, rounded up, + the waste panels; either number missing leaves FRP unpriced
+    if (n0(x.frpSf)) { const n = per(n0(x.frpSf), r.frpSf), panels = n === null || r.frpWaste === null ? null : n + r.frpWaste;
+      const P = (g, d, rate) => out.push(line(g, d, panels, 'panel', rate, src));
+      P('Material', `FRP panels: ${fmt(n0(x.frpSf))} SF ÷ ${known(r.frpSf)} SF, rounded up, + ${known(r.frpWaste)} waste panels (trim and adhesive included)`, r.frpMat); P('Labor', 'Install FRP', r.frpLab); }
     L('Labor', 'Restroom accessories install (client-provided)', n0(x.restrooms), 'RR', r.rr);
     L('Labor', 'Toilet partitions install', n0(x.partitionRR), 'RR', r.partitions);
     L('Labor', 'Corner guards install', n0(x.cornerGuards), 'EA', r.cornerGuard);

@@ -58,7 +58,7 @@ export async function loadAll(where = '', params = []) {
       followup = { caseId: kase?.id ?? null, status: kase?.status ?? 'Active', nextCheck: kase?.next_check ?? null, stage: kase?.status && kase.status !== 'Active' ? kase.status : plan.stage, due: kase?.status === 'Active' ? kase.next_check ?? plan.due : kase?.next_check ?? null, overdue: kase?.status === 'Active' && (kase.next_check ?? plan.due) < today, needsReview: plan.needsReview && kase?.status === 'Active', cutoff: plan.cutoff };
     }
     const gcAddr = { street: r.gc_street, city: r.gc_city, state: r.gc_state, zip: r.gc_zip, verified: r.gc_address_verified };
-    return { id: r.id, name: r.name, client: r.client_name, gc: r.gc_name, gcId: r.gc_id, additionalGcs: r.additional_gcs, gcs: R.gcNames(r.gc_name, r.invitations), folderPerGc: r.folder_per_gc, gcAddr, tierNote: r.tier_note, city: r.city, address: r.address, zip: r.zip, addrVerified: r.address_verified, state: r.state, tier: r.tier, mall: r.mall, type: r.project_type, due: r.due_date, dueTime: r.due_time,
+    return { id: r.id, name: r.name, client: r.client_name, gc: r.gc_name, gcId: r.gc_id, additionalGcs: r.additional_gcs, gcs: R.gcNames(r.gc_name, r.invitations), folderPerGc: r.folder_per_gc, gcAddr, tierNote: r.tier_note, city: r.city, address: r.address, zip: r.zip, addrVerified: r.address_verified, state: r.state, tier: r.tier, mall: r.mall, type: r.project_type, sizeSf: r.size_sf ?? null, sizeFrom: r.size_from ?? null, due: r.due_date, dueTime: r.due_time,
       contact: r.contact_name, email: r.contact_email, phone: r.contact_phone, link: r.invitation_link, sourceType: r.source_type, origin: r.source, addedBy: r.added_by, plannedStart: r.planned_start,
       status: r.status, statusLabel: W.statusName(r.status), next: W.nextStatuses(r.status), lastSeenAt: r.last_seen_at, emailLink: r.email_link, invitations: r.invitations ?? [], autoDeclined: r.auto_declined, progress: r.progress, result: r.result,
       spPath: r.sp_path, spError: r.sp_error, estimatorId: r.estimator_id, estimator: r.estimator, proposalId: r.proposal_id, acceptedDate: r.accepted_date, awardedDate: r.awarded_date, splitGroup: r.split_group, startDate: r.start_date, declinedReason: r.declined_reason, declinedAt: r.declined_at, lostReason: r.lost_reason, folderUrl: r.folder_url, proposalUrl: r.proposal_url, projectId: r.project_id,
@@ -136,7 +136,7 @@ async function rememberGc(t, o) {
 
 // ------------------------------------------------------------------ the one form
 const TRACKED = [['name', 'Project name'], ['client_name', 'Client'], ['gc_name', 'GC'], ['gc_street', 'GC street'], ['gc_city', 'GC city'], ['gc_state', 'GC state'], ['gc_zip', 'GC ZIP'], ['address', 'Project street'], ['city', 'Project city'], ['zip', 'Project ZIP'],
-  ['contact_name', 'GC contact'], ['contact_email', 'GC email'], ['contact_phone', 'GC phone'], ['source_type', 'Source'], ['invitation_link', 'Invitation link'], ['due_date', 'Bid due date'], ['due_time', 'Bid due time'], ['project_type', 'Project type'], ['mall', 'Shopping center'], ['planned_start', 'Planned start']];
+  ['contact_name', 'GC contact'], ['contact_email', 'GC email'], ['contact_phone', 'GC phone'], ['source_type', 'Source'], ['invitation_link', 'Invitation link'], ['due_date', 'Bid due date'], ['due_time', 'Bid due time'], ['project_type', 'Project type'], ['size_sf', 'Square feet'], ['mall', 'Shopping center'], ['planned_start', 'Planned start']];
 const show = (v) => (v === null || v === undefined || v === '' ? '—' : v === true ? 'yes' : v === false ? 'no' : String(v));
 
 // Turns what the form sent into columns. `old` is the stored record when editing. Required rules apply to the merged result.
@@ -171,6 +171,12 @@ async function readForm(b, old, user, creating) {
   if (b.link !== undefined) put('invitation_link', httpsUrl(b.link, 'Invitation link'));
   if (b.type !== undefined || creating) { if (!W.PROJECT_TYPES.includes(b.type)) throw bad('Choose the project type: Retail, Restaurant, Medical / Office, or Other.'); put('project_type', b.type); }
   if (b.mall !== undefined) put('mall', !!b.mall);
+  // the job's size, for the past jobs check: a whole number of square feet; an estimator's entry replaces one read from the plans
+  if (b.sizeSf !== undefined) {
+    const raw = String(b.sizeSf ?? '').replace(/[,\s]/g, '').replace(/sf$/i, ''), n = raw === '' ? null : Number(raw);
+    if (n !== null && !(Number.isFinite(n) && n >= 1 && n <= 5000000)) throw bad('Square Feet is the size of the space, a whole number such as 2400.');
+    const sf = n === null ? null : Math.round(n); if (sf !== (old?.size_sf ?? null)) { put('size_sf', sf); put('size_from', sf === null ? null : 'Estimator'); }
+  }
   if (b.due !== undefined || creating) {
     const d = dateStr(b.due, 'Bid due date'); if (!d && (creating || old?.due_date)) throw bad('Bid due date is required.'); put('due_date', d);
   }
@@ -387,8 +393,10 @@ const PROPOSAL_TOOL = { name: 'record_proposal', description: 'Record the trades
   trades: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['trade', 'amount'], properties: { trade: { type: 'string', description: 'The trade or scope name as printed.' }, amount: { type: 'number', description: 'The price printed for that trade (base bid, before alternates).' },
     items: { type: 'array', items: { type: 'string' }, description: 'The scope lines printed under that trade, word for word, one per line, without bullets. Empty when none are printed.' } } } },
   total: { type: ['number', 'null'], description: 'The proposal total exactly as printed. Null if no total is printed. Never calculate it.' }, warnings: { type: 'array', items: { type: 'string' } } } } };
-export async function matchTrades(rows) {
-  const trades = await q('SELECT id, name FROM trades WHERE NOT archived ORDER BY sort, name'), n = (s) => norm(String(s).toLowerCase().replace(/&/g, ' ').replace(/\band\b/g, ' '));
+export async function matchTrades(rows) { return matchTradesWith(await q('SELECT id, name FROM trades WHERE NOT archived ORDER BY sort, name'), rows); }
+// the same, with the trade list already loaded
+export function matchTradesWith(trades, rows) {
+  const n = (s) => norm(String(s).toLowerCase().replace(/&/g, ' ').replace(/\band\b/g, ' '));
   return rows.map((r) => {
     const k = n(r.trade), hits = trades.filter((t) => n(t.name) === k); const near = hits.length ? hits : trades.filter((t) => k && (n(t.name).includes(k) || k.includes(n(t.name))));
     return { trade: r.trade, tradeId: near.length === 1 ? near[0].id : null, amount: r2(Number(r.amount) || 0) };

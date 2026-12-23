@@ -124,7 +124,7 @@ function buildOpportunityForm(full, op, known, { readonly = false, canFix = fals
     source: h('select', { required: true, disabled: ro }, h('option', { value: '' }, 'Choose…'), op.sources.map((s) => h('option', { value: s }, s))), link: h('input', { type: 'url', value: full?.link ?? '', placeholder: 'https://app.buildingconnected.com/…', disabled: ro }),
     est: h('select', { required: true, disabled: ro }, h('option', { value: '' }, 'Choose…'), op.estimators.map((u) => h('option', { value: u.id }, u.name || u.email))),
     due: dash(readonly, full?.due, { type: 'date', required: isNew || !!full?.due }), time: dash(readonly, full?.dueTime, { type: 'time' }), start: dash(readonly, full?.plannedStart, { type: 'date' }),
-    mall: h('input', { type: 'checkbox', checked: full?.mall ? true : null, disabled: ro }), note: h('textarea', { rows: 2, placeholder: 'Anything worth remembering' }) };
+    mall: h('input', { type: 'checkbox', checked: full?.mall ? true : null, disabled: ro }), sf: h('input', { value: full?.sizeSf ? Number(full.sizeSf).toLocaleString('en-US') : '', inputmode: 'numeric', placeholder: 'e.g. 2,400', disabled: ro }), note: h('textarea', { rows: 2, placeholder: 'Anything worth remembering' }) };
   f.source.value = full?.sourceType ?? ''; f.est.value = full?.estimatorId ?? (isNew && op.estimators.some((u) => u.id === me.id) ? me.id : '');
   let type = full?.type ?? ''; const typeBox = h('div', { class: 'seg' }); const drawType = () => typeBox.replaceChildren(...op.projectTypes.map((t) => h('button', { type: 'button', class: t === type ? 'on' : '', disabled: ro, onclick: () => { type = t; drawType(); } }, t === 'Office / Medical / Other' ? 'Medical / Office' : t))); drawType();
   const gcb = addressBlock({ kind: 'gc', init: full?.gcAddr, label: 'GC address (optional)', readonly }), proj = addressBlock({ kind: 'project', init: full ? { street: full.address, city: full.city, state: 'FL', zip: full.zip, verified: full.addrVerified } : null, label: 'Project address (Florida)', readonly });
@@ -170,13 +170,14 @@ function buildOpportunityForm(full, op, known, { readonly = false, canFix = fals
     field(req('Source'), show(f.source)), h('div', readonly ? { class: 'wide' } : {}, linkLabel, show(f.link, 'url')), field(req('Estimator'), show(f.est)),
     field(req('Bid due date'), f.due), field('Due time (ET)', f.time), field('Planned start', f.start),
     h('div', { class: 'wide' }, h('label', {}, req('Project type')), typeBox, h('label', { style: 'text-transform:none;letter-spacing:0;font-size:15px;font-weight:400;margin-top:.5rem;display:block' }, f.mall, ' In a shopping center / mall')),
+    h('div', {}, h('label', {}, 'Square feet'), show(f.sf), h('div', { class: 'muted', style: 'font-size:13px' }, full?.sizeFrom === 'Plans' ? 'Read from the plans by the AI. Change it if it is wrong.' : 'The size of the space. Used to compare prices with past jobs.')),
     h('div', { class: 'wide' }, h('label', {}, 'Trades being considered'), readonly && !(full?.consideredTrades || []).length ? h('span', { class: 'muted' }, 'Chosen by the estimator') : picker.el),
     isNew ? h('div', { class: 'wide' }, h('label', {}, 'Note'), f.note, h('div', { class: 'muted', style: 'font-size:13px' }, 'A note with your name and the date and time is added automatically.')) : ''].filter((x) => x !== '');
   const body = () => {
     if (!type) throw new Error('Choose the project type.');
     if (!proj.ok()) throw new Error('The project address is not verified yet. Fill in street, city and ZIP; it checks itself and shows a green check.');
     if (!gcb.empty() && !gcb.ok()) throw new Error('The GC address is not verified yet, or clear its fields.');
-    const b = { name: f.name.value, client: f.client.value, gc: f.gc.value, addr: proj.get(), gcAddr: gcb.empty() ? { street: '', city: '', state: '', zip: '' } : gcb.get(), contact: f.contact.value, email: f.email.value, phone: f.phone.value, sourceType: f.source.value, link: f.link.value, estimatorId: f.est.value || null, due: f.due.value || null, dueTime: f.time.value || null, plannedStart: f.start.value || null, type, mall: f.mall.checked, tradeIds: picker.get() };
+    const b = { name: f.name.value, client: f.client.value, gc: f.gc.value, addr: proj.get(), gcAddr: gcb.empty() ? { street: '', city: '', state: '', zip: '' } : gcb.get(), contact: f.contact.value, email: f.email.value, phone: f.phone.value, sourceType: f.source.value, link: f.link.value, estimatorId: f.est.value || null, due: f.due.value || null, sizeSf: f.sf.value, dueTime: f.time.value || null, plannedStart: f.start.value || null, type, mall: f.mall.checked, tradeIds: picker.get() };
     if (isNew) b.note = f.note.value; return b;
   };
   return { nodes, body, wrap: () => h('div', { class: 'form oform' + (readonly ? ' ro' : '') }, nodes) };

@@ -80,3 +80,52 @@ test('a PlanSwift takeoff is read with or without a header row (Name and Quantit
   assert.deepEqual(guess({ name: 'Demo ACT ceiling', unit: 'SF' }), { trade: 'demolition', input: 'actSf' });
   assert.equal(guess({ name: 'ACT 2x2', unit: 'LF' }), null);   // the unit does not fit
 });
+
+test('the sheet is read as written: a % is a percent (1% is 0.01), small numbers in Excel\'s E form, a grid row of N/A, tabs by their own files, empty shared strings', async () => {
+  const { num } = await import('../server/calc/sheet.js'), JSZip = (await import('jszip')).default;
+  assert.deepEqual([num('5.0000000000000003E-2'), num('$1,234/Day'), num('1E-3')], [0.05, 1234, 0.001]);
+  const s = SHEETS(); s['OVERALL RULES'][1] = ['1% Overhead & Insurance applies to every trade EXCEPT Demolition (priced at cost).'];
+  s['Metal Framing'].splice(9, 0, ['25', 'N/A', 'N/A', 'N/A', 'N/A', 'N/A', 'N/A', 'N/A']);   // first row of the Metal Track grid
+  const wb = await wbOf(s);
+  assert.equal(readRates(wb, COMMON_RATES).v.overhead, 0.01);
+  assert.equal(readRates(wb, TRADES.find((t) => t.key === 'framing').rates).v.track['20']['3-5/8"'], 0.7);
+  // a chart sheet listed first, and an empty <si/>: each tab still gets its own rows
+  const z = await JSZip.loadAsync(await book({ A: [['Labor Rate']], B: [['x']] }));   // the links point tab A at the second file and tab B at the first
+  z.file('xl/workbook.xml', '<workbook><sheets><sheet name="Chart1" sheetId="9" r:id="rC"/><sheet name="A" sheetId="1" r:id="r1"/><sheet name="B" sheetId="2" r:id="r2"/></sheets></workbook>');
+  z.file('xl/_rels/workbook.xml.rels', '<Relationships><Relationship Id="rC" Target="chartsheets/sheet1.xml"/><Relationship Id="r1" Target="worksheets/sheet2.xml"/><Relationship Id="r2" Target="worksheets/sheet1.xml"/></Relationships>');
+  z.file('xl/chartsheets/sheet1.xml', '<chartsheet/>');
+  z.file('xl/sharedStrings.xml', '<sst><si/><si><t>shared</t></si></sst>');
+  z.file('xl/worksheets/sheet1.xml', '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>1</v></c><c r="B1" t="s"><v>0</v></c></row></sheetData></worksheet>');
+  assert.deepEqual((await xlsxGrid(await z.generateAsync({ type: 'nodebuffer' }))).map((x) => [x.name, x.rows]), [['A', [['x']]], ['B', [['shared', '']]]]);
+});
+
+test('review fixes: hat channel takes no track, cement board is not taped, a soffit is not a tall wall, carpet has its own day rate, and a factor not on the sheet leaves its line unpriced', async () => {
+  const s = SHEETS(); s.Demolition[17] = ['Carpet + base removal', '2,500 SF/day', '$800/day'];
+  let wb = await wbOf(s);
+  const f = priceJob(wb, { on: ['framing'], trades: { framing: { bridging: false, walls: [{ tag: 'F', lf: 50, height: 9, top: 'Ceiling', size: '7/8" Hat Ch.', sides: '1' }, { tag: 'C', lf: 30, height: 10, top: 'Ceiling', sides: '1', board: 'Cement board 1/2"' }], soffits: [{ lf: 20, rise: 2, run: 11 }] } } }).trades[0];
+  assert.ok(!f.lines.some((l) => /Wall F: .*track/.test(l.description)), 'no track on hat channel');
+  assert.match(lineOf(f, /Joint tape/).description, /^Joint tape: 15 sheets/);   // 450 SF + 260 SF of 5/8" = 710 SF ÷ 48 on 4x12; the 10 cement sheets are not taped
+  assert.ok(!lineOf(f, /^Lift/), 'a soffit of rise 2 + run 11 is not a wall over 12 ft'); assert.equal(f.complete, true);
+  assert.deepEqual(lineOf(priceJob(wb, { on: ['demolition'], trades: { demolition: { deck: 10, carpetSf: 2600 } } }).trades[0], /Carpet/).amount, 1600);
+  // coverage, FRP formula and seismic divisor not on the sheet: those lines are unpriced, nothing is made up
+  const t = SHEETS(); t.Paint[4] = ['$40/gal', 'see spec']; t.Carpentry[14] = ['material', '$70/Panel (incl. trim + adhesive)', 'Panels: see the takeoff']; t.ACT[5] = ['Seismic', 'per the engineer × $40'];
+  wb = await wbOf(t);
+  const r = priceJob(wb, { on: ['painting', 'carpentry', 'act'], trades: { painting: { wallSf: 1000 }, carpentry: { frpSf: 100 }, act: { sf: 100, gridRate: 2, tileName: 'x', seismic: true } } });
+  for (const [k, re] of [[0, /^Paint/], [1, /^FRP panels/], [2, /^Seismic/]]) { assert.equal(lineOf(r.trades[k], re).amount, null, String(re)); assert.equal(r.trades[k].complete, false); }
+  assert.match(r.trades[0].flags.join(' '), /coverage per gallon was not found/);
+  // the amount is the quantity shown times the rate
+  const { line } = await import('../server/calc/common.js'); assert.deepEqual([line('Extras', 'x', 3.999, 'EA', 100, '').quantity, line('Extras', 'x', 3.999, 'EA', 100, '').amount], [4, 400]);
+});
+
+test('review fixes: CSV and tab exports, cost columns, odd units, trade keys, blank trades and too many rows', async () => {
+  const { csvRows } = await import('../server/calc/index.js');
+  assert.deepEqual(takeoffRows([csvRows('Name\tQuantity\tUnit\nWall Type A\t1,200\tLF\nDoors, hollow metal\t6\tEA')]), [{ name: 'Wall Type A', quantity: 1200, unit: 'LF' }, { name: 'Doors, hollow metal', quantity: 6, unit: 'EA' }]);
+  assert.deepEqual(takeoffRows([csvRows('Name,Quantity,Unit\n3-5/8" Stud Wall,120,LF\nACT Ceiling,300,SF\n"Wall, 5/8"" GWB",200,SF')]).map((r) => [r.name, r.quantity]), [['3-5/8" Stud Wall', 120], ['ACT Ceiling', 300], ['Wall, 5/8" GWB', 200]]);
+  assert.deepEqual(takeoffRows([csvRows('Name,Length,Area,Count,Total Cost\nWall A,120,0,0,"$1,500"\nACT,0,900,0,"$2,700"')]), [{ name: 'Wall A', quantity: 120, unit: 'LF' }, { name: 'ACT', quantity: 900, unit: 'SF' }]);
+  assert.equal(guess({ name: 'Wall A', unit: 'toString' }), null);
+  const wb = await wbOf();
+  assert.deepEqual(priceJob(wb, { on: ['constructor', '__proto__', 'act', 'act'], trades: { act: { sf: 100, gridRate: 2, tileName: 'x' } } }).trades.map((t) => t.key), ['act']);
+  assert.equal(priceJob(wb, { on: ['framing'], trades: { framing: null } }).trades[0].total, 0);
+  const many = priceJob(wb, { on: ['framing'], trades: { framing: { walls: Array.from({ length: 301 }, () => ({ lf: 10, height: 10, top: 'Ceiling' })) } } }).trades[0];
+  assert.equal(many.complete, false); assert.match(many.flags.join(' '), /only the first 300 rows are priced; the other 1 are not/);
+});

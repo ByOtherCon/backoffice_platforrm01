@@ -47,6 +47,7 @@ import * as sms from './sms.js';
 import * as esign from './esign.js';
 import * as ec from './estimateChat.js';
 import * as calc from './calc/index.js';
+import * as pastJobs from './priceHistory.js';
 import * as avs from './aiVsSubmitted.js';
 import * as qbi from './qbImport.js';
 import * as acc from './access.js';
@@ -463,6 +464,7 @@ route('PUT', '/api/opportunities/:id/estimate-chat/trades', async ({ user, param
 route('GET', '/api/opportunities/:id/calc', async ({ user, params }) => { estRead(user); return calc.getCalc(uuid(params.id)); });
 route('POST', '/api/opportunities/:id/calc', async ({ user, params, body }) => calc.saveCalc(estWrite(user), uuid(params.id), body.inputs || {}));
 route('POST', '/api/opportunities/:id/calc/takeoff', async ({ req, user, params }) => { estWrite(user); return calc.readTakeoff(uuid(params.id), fname(req), await readRaw(req, 10 * 1024 * 1024)); }, { raw: true });
+route('GET', '/api/opportunities/:id/past-jobs', async ({ user, params }) => { estRead(user); const p = await pastJobs.pageFor(uuid(params.id)); if (!p) throw new HttpError(404, 'Opportunity not found.'); return p; });
 route('PUT', '/api/estimating/calc-matches', async ({ user, body }) => calc.saveMatch(estWrite(user), String(body.name || ''), String(body.trade || ''), String(body.input || '')));
 route('DELETE', '/api/estimate-attachments/:id', async ({ user, params }) => ec.removeAttachment(estWrite(user), uuid(params.id)));
 route('GET', '/api/estimate-attachments/:id', async ({ res, user, params }) => { estRead(user); const f = await ec.attachmentFile(uuid(params.id)); res.writeHead(200, fileHead(f)); fs.createReadStream(f.file).on('error', () => res.destroy()).pipe(res); return 'sent'; });

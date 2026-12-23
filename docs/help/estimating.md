@@ -66,6 +66,7 @@ Moving a Submitted lead to **Awarded — Create Project in JC** creates the proj
 - **Planned Start** — The construction start, if known. It shortens the follow-up schedule.
 - **Project Type** — Retail, Restaurant, Medical / Office or Other. Required.
 - **In A Shopping Center / Mall** — Tick it for mall and plaza jobs. They rank higher.
+- **Square Feet** — The size of the space, for example 2,400. Optional. It is used to compare prices with past jobs. If you leave it empty, the AI fills it in from the plans with its first preview; a number you enter is never replaced.
 - **Trades Being Considered** — Click each trade we may price.
 - **Note** — Optional. Your name and the time are added.
 
@@ -153,6 +154,7 @@ The **Send Bid Date** bookmark does the same in one click: drag it to your bookm
 3. Type a question or ask for the proposal, and click **Send**. Use **Attach…** for a PlanSwift takeoff, photos or documents, a proposal to check, or revised plans.
 4. Each proposal shows as a preview first. Check **How It Was Priced**, the flagged items and **Needs Update**. Click **Open Preview** to see the PDF.
    - **Math Check** under the prices is the platform's own check, with no AI: every line's quantity times its rate, the lines against each trade's price, and every rate the AI says came from the estimating sheet against the numbers on the sheet. What does not match is listed in yellow, and the AI is told so it can send a corrected preview.
+   - **Past Jobs Check** under that compares each trade's price per square foot with byOther's past submitted proposals. A price lower than 9 in 10 of those jobs, or higher than 9 in 10 of them, is listed in yellow with what most of them were. It needs the lead's **Square Feet**.
 5. Click **Create Final Proposal** to save the Word and PDF on the lead as the next version.
 
 - **New Conversation** starts a fresh chat; the old one stays on the lead.
@@ -163,6 +165,15 @@ The **Send Bid Date** bookmark does the same in one click: drag it to your bookm
 - What an estimator types in the chat ("use $2.40 for drywall on this job") counts for that conversation only. To change a price for every job, change the estimating sheet in SharePoint or the **Estimating Instructions**.
 - **New Conversation** starts with the instructions as they are now.
 
+### See past jobs and a rough price
+
+Click **Past Jobs** in the estimating chat. It needs the lead's **Square Feet**.
+
+- For each trade on the lead: how many past jobs there are to compare with, what most of them were per square foot, the middle one, the middle for this GC and for jobs we were awarded, and a **Rough Price** for this job with its range.
+- The rough price is the middle price per square foot of the past jobs times this job's size. Use it to check a price or to answer a GC before the takeoff is done. It is not a price to send.
+- Past jobs are each lead's latest submitted proposal from the last 24 months, on leads with **Square Feet** entered. Jobs of the same building type, in a mall or not, are used when there are at least 5; otherwise the same building type; otherwise every past job. A trade needs at least 5 past jobs.
+- The window says how many submitted leads have no **Square Feet**. Entering it on those leads (open the lead, **Edit**) adds them.
+
 ### Price a takeoff with the Price Calculator
 
 The **Price Calculator** prices a job by the estimating sheet with no AI and no AI cost. It reads every rate from the Excel estimating sheet in SharePoint (ByOther, Estimating Sheet), so a new version of the sheet with new prices is used as soon as it is in the folder. The AI still reads the plans and writes the scope.
@@ -170,19 +181,21 @@ The **Price Calculator** prices a job by the estimating sheet with no AI and no 
 1. In the estimating chat, click **Price Calculator**. The lead's trades are ticked to start with.
 2. Tick **Enclosed Mall Or Night Work** and **More Than 60 Miles From Davenport, FL 33897** when they apply.
 3. Enter the quantities for each trade, or click **Load PlanSwift Takeoff** and choose the Excel or CSV export.
-   - Each takeoff line shows what it fills in. Change it in **Fills In** if it is wrong, or choose **Nothing**. Your choice is remembered for the whole company, so the next takeoff with the same names fills in by itself. A line marked **Guess** was matched by its words and unit and has not been kept yet.
+   - Each takeoff line shows what it fills in. Change it in **Fills In** if it is wrong, or choose **Nothing**. Your choice is remembered for the whole company, so the next takeoff with the same names fills in by itself. A line marked **Guess** was matched by its words and unit and has not been kept yet: click **Keep** when the guess is right, so it is remembered like a choice. A takeoff can have up to 2,000 lines; export a bigger one by trade or by sheet.
    - Click **Fill In From The Takeoff** to put the quantities in the boxes. Check them.
 4. For Framing & Drywall, add a row for each wall type on the partition schedule: length, height, what it goes to (deck, ceiling or free-standing), gauge, stud, spacing, openings, corners and ends, board sides, board and finish.
 5. Enter the live prices the sheet asks for (ACT grid, plumbing fixtures and piping, liner panel). A live price left blank is flagged and not priced.
-6. Click **Work Out Prices**. Each trade shows its lines, as on a preview: quantity, unit, rate, amount and the tab the rate came from, with what is flagged in yellow. The prices are saved on the lead.
+6. Click **Work Out Prices**. Each trade shows its lines, as on a preview: quantity, unit, rate, amount and the tab the rate came from, with what is flagged in yellow. The prices are saved on the lead. The **Past Jobs Check** is under the prices, as on a preview.
 7. Click **Put In The Chat**. The prices go in the chat box; add anything else and click **Send**. The AI uses those prices as they are and writes the scope around them.
 
 How it prices, by the sheet:
 
-- **Demolition** is at cost, with no Overhead & Insurance: crew days (each task rounded up to whole days) times the crew day rate, floor removal and walls per SF, fixtures and signs each, the floor scraper when tile or VCT is over 500 SF, and the lift by working week when there is any ACT removal or the deck is over 14 feet. No deck height means 20 feet, flagged.
-- **Framing & Drywall**: studs by count (spacing, plus 2 per opening and 1 per corner or end) at the length bought (the next size up; a wall to the ceiling buys the size above the ceiling height), track in 10 foot pieces (slip track at the deck when the wall goes to deck), labor per LF by height, the bridging allowance, board by sheets, mud, tape, corner beads and screws, hang and finish, the lift by wall height and framing total, 10% extra material and the procurement add-on, each on its own line.
-- Every trade but Demolition gets Overhead & Insurance at the end. The mall or night differential and the hotel (two rooms a day, for the days you enter) are added per trade.
+- **Demolition** is at cost, with no Overhead & Insurance: crew days (each task rounded up to whole days) times the crew day rate (carpet and base removal at its own day rate on the sheet), floor removal and walls per SF, fixtures and signs each, the floor scraper when tile or VCT is over 500 SF, and the lift by working week when there is any ACT removal or the deck is over 14 feet. No deck height means 20 feet, flagged.
+- **Framing & Drywall**: studs by count (spacing, plus 2 per opening and 1 per corner or end) at the length bought (the next size up; a wall to the ceiling buys the size above the ceiling height), track in 10 foot pieces (slip track at the deck when the wall goes to deck; hat channel takes no track), labor per LF by height, the bridging allowance, board by sheets, mud, tape (cement board is not taped or finished), corner beads and screws, hang and finish, the lift by wall height and framing total (a soffit does not count as a tall wall), the extra material and the procurement add-on at the sheet's percentages, each on its own line. A list such as wall types takes up to 300 rows; more are flagged and the trade is not complete.
+- Every trade but Demolition gets Overhead & Insurance at the end. The mall or night differential and the hotel (the rooms a day the sheet says, for the days you enter) are added per trade.
 - A rate the platform cannot find on the sheet is listed as **Not Found On The Estimating Sheet**, and its line is not priced. Nothing is guessed.
+- The same goes for the counts the sheet gives, such as SF per gallon of paint, LF per roll of tape or SF per FRP panel: if one is not on the sheet, that line is not priced and the trade is marked not complete.
+- A percentage is read as written on the sheet: 1% is one percent.
 
 ### Bid dates on your calendar
 
@@ -219,3 +232,6 @@ How it prices, by the sheet:
 - Every preview gets the Math Check, and it never changes a price by itself. Why: the AI can make an arithmetic slip or use a rate that is not on the sheet; the estimator decides, with the numbers in front of them.
 - The Price Calculator takes every rate from the Excel estimating sheet in SharePoint and never a number of its own. Why: the sheet is the only pricing authority; a rate it cannot find is flagged, not guessed.
 - Takeoff matches are kept for the whole company. Why: PlanSwift names repeat from job to job, so each one is matched once.
+- The Past Jobs Check compares prices per square foot with byOther's own submitted proposals and never changes a price. Why: a price far from what we usually send is worth a second look, but the job may really be different; the estimator decides.
+- Square feet the AI read from the plans fills only an empty box, and the estimator's number always wins. Why: the AI's reading is a help, not a record; the estimator knows the job.
+- Past jobs are the last 24 months, and a trade needs 5 of them to be compared. Why: older prices are out of date, and fewer jobs are not enough to say what is usual.

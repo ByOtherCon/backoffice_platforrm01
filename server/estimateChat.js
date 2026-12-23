@@ -22,6 +22,7 @@ import { proposalSpec, proposalDocx, proposalPdf, priceText, defaultTemplate, ch
 import { saveFile, checkFile, sha256 as shaOf, UPLOAD_DIR } from './documents.js';
 import { matchTrades } from './estimating.js';
 import { learnedNotes } from './aiVsSubmitted.js';
+import * as H from './priceHistory.js';
 import { arithmetic, sheetRates, checkNote } from './mathCheck.js';
 import { xlsxText, xlsxGrid, gridText, tOf } from './xlsx.js';
 export { xlsxText };
@@ -149,6 +150,7 @@ export const PREVIEW_TOOL = { name: 'preview_proposal', eager_input_streaming: t
   input_schema: { type: 'object', required: ['projectName', 'trades', 'needsUpdate'], properties: {
     createdFor: { type: 'string', description: 'The GC the proposal is for.' }, projectName: { type: 'string' }, projectAddress: { type: 'string', description: 'The project site: full address from the cover sheet. Printed after the project name.' },
     permitSet: { type: 'string', description: 'Architect name, project number and issue date of the permit set (kept with the proposal; not printed).' },
+    areaSf: { type: 'number', description: 'The size of the space in square feet, as the plans give it (cover sheet, code plan or life safety plan). Leave it out when the plans do not say. Kept with the lead to compare prices with past jobs; not printed.' },
     trades: { type: 'array', description: 'One entry per trade, in proposal order. Each trade is its own row in the proposal.', items: { type: 'object', required: ['name', 'items', 'total', 'methodology'], properties: {
       name: { type: 'string', description: 'Trade name, e.g. DEMOLITION.' },
       items: { type: 'array', items: LINE, description: 'The scope lines, short and in byOther style.' },
@@ -177,11 +179,12 @@ export async function getChat(user, opportunityId, chatId = null) {
   const proposals = await q(`SELECT id, name, version, created_at FROM opportunity_files WHERE opportunity_id=$1 AND version IS NOT NULL AND sp_removed_at IS NULL ORDER BY version DESC, name`, [opportunityId]);
   const ins = await getInstructions();
   const drafts = cur ? await q('SELECT id, seq, message_id, input, created_at, final_version, final_files, final_at FROM estimate_drafts WHERE chat_id=$1 ORDER BY seq', [cur.id]) : [];
+  const past = await pastFor(opportunityId).catch(() => null);
   const waiting = await q('SELECT id, name, purpose, size FROM estimate_attachments WHERE opportunity_id=$1 AND message_id IS NULL AND created_by=$2 ORDER BY created_at', [opportunityId, user.id]);
   return { opportunity: { id: o.id, name: o.name, gc: o.gc_name, proposalId: o.proposal_id }, aiConnected: aiConnected(), model: chatModel(), effort: ESTIMATE_EFFORT, chatId: cur?.id ?? null,
     tradeList: await q('SELECT id, name FROM trades WHERE NOT archived ORDER BY sort, name'), chosenTrades: (await chosenTrades(opportunityId)).map((t) => t.id),
     sheet: await estimatingSheet().then((x) => ({ connected: x.connected, folderUrl: x.folderUrl ?? null, files: x.files, problems: x.problems })).catch(() => null),
-    drafts: drafts.map((d) => draftView(o, d)), attachments: waiting.map((a) => ({ id: a.id, name: a.name, purpose: a.purpose, size: Number(a.size) })), instructions: { label: ins.label, updatedAt: ins.updatedAt, updatedBy: ins.updatedBy, custom: ins.custom }, template: await templateInfo(),
+    drafts: drafts.map((d) => draftView(o, d, past)), size: past?.lead ? { sf: past.lead.sf, from: past.lead.size_from } : null, attachments: waiting.map((a) => ({ id: a.id, name: a.name, purpose: a.purpose, size: Number(a.size) })), instructions: { label: ins.label, updatedAt: ins.updatedAt, updatedBy: ins.updatedBy, custom: ins.custom }, template: await templateInfo(),
     chats: chats.map((c) => ({ id: c.id, startedAt: c.created_at, messages: c.n })), plans, proposals: proposals.map((p) => ({ id: p.id, name: p.name, version: p.version, at: p.created_at })),
     messages: msgs.map((m) => ({ id: m.id, role: m.role, text: m.body, status: m.status, error: m.error, files: m.files || [], at: m.created_at, who: m.who, ...(owner ? { cost: m.cost_usd == null ? null : Number(m.cost_usd) } : {}) })),
     ...(owner ? { chatCost: Math.round(msgs.reduce((n, m) => n + Number(m.cost_usd || 0), 0) * 100) / 100 } : {}), working: msgs.some((m) => m.status === 'working') };
@@ -212,6 +215,12 @@ export async function postMessage(user, opportunityId, b = {}) {
   return ids;
 }
 
+// the past jobs check of the lead's previews: the past jobs and the trade list are read once for the whole page
+async function pastFor(opportunityId) {
+  const lead = await H.leadOf(opportunityId); if (!lead) return null;
+  return { lead, jobs: lead.sf ? await H.pastJobs() : [], tradeList: await H.tradeListNow() };
+}
+const pastView = (c) => ({ needsSf: c.needsSf, sf: c.sf, flags: c.trades.filter((t) => t.flag).map((t) => t.message), compared: c.trades.filter((t) => t.enough).map((t) => t.trade), summary: H.summaryLine(c) });
 const chosenTrades = async (id) => q('SELECT t.id, t.name FROM opportunity_considered_trades c JOIN trades t ON t.id=c.trade_id WHERE c.opportunity_id=$1 ORDER BY t.sort, t.name', [id]);
 // The trades to estimate, said with every message (the estimator can change them at any time on the chat page)
 const tradesLine = (list) => (list.length ? `[Trades to estimate: ${list.map((t) => t.name).join(', ')}. Only these: no scope, price or preview for any other trade.]` : '[No trades are chosen to estimate. Ask the estimator which trades to include before going through the plans in detail.]');
@@ -360,11 +369,12 @@ const nextRevision = async (oppId, gc) => (await q(`SELECT COALESCE(MAX(NULLIF(m
 const sumWhole = (spec) => (spec.trades.every((t) => t.total !== null) ? spec.trades.reduce((n, t) => n + t.total, 0) : null);
 
 // What the screen shows of a preview: trades, prices and how they were worked out, flagged items, needs-update items, and the final once made.
-function draftView(o, d) {
+function draftView(o, d, past = null) {
   let spec; try { spec = proposalSpec(d.input, defaultsFor(o)); } catch { return { id: d.id, seq: d.seq, at: d.created_at, broken: true }; }
   return { id: d.id, seq: d.seq, at: d.created_at, messageId: d.message_id, createdFor: spec.createdFor, revision: spec.revision, basedOn: String(d.input?.basedOn || '').slice(0, 200) || null,
     trades: spec.trades.map((t) => ({ name: t.title, total: t.total, method: t.method, lines: t.lines.length })), total: sumWhole(spec), flagged: spec.flagged, needsUpdate: spec.needsUpdate,
     checks: { problems: [...arithmetic(spec.trades), ...(d.checks?.sheet || [])], lines: spec.trades.reduce((n, t) => n + (t.method?.lines?.length || 0), 0) },
+    pastJobs: past ? pastView(H.check(past.jobs, past.lead, H.byAppTrade(past.tradeList, spec.trades.map((t) => ({ trade: t.title, amount: t.total }))))) : null,
     final: d.final_version > 0 ? { version: d.final_version, files: d.final_files || [], at: d.final_at } : null };
 }
 // A preview from the AI: checked like a final one, numbered, kept with the conversation. Its needs-update items join the company list.
@@ -376,6 +386,8 @@ export async function createDraft(user, o, chatId, messageId, input) {
     await t('SELECT id FROM opportunities WHERE id=$1 FOR UPDATE', [o.id]);
     const [{ n }] = await t('SELECT COALESCE(MAX(seq),0)+1 AS n FROM estimate_drafts WHERE opportunity_id=$1', [o.id]);
     const [r] = await t('INSERT INTO estimate_drafts(opportunity_id,chat_id,message_id,seq,input,created_by,checks) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, seq', [o.id, chatId, messageId, n, JSON.stringify(input), user.id, JSON.stringify({ sheet: sheetProblems })]);
+    // the size of the space as the AI read it from the plans: kept on a lead that has none yet (an estimator's entry is never replaced)
+    const area = Math.round(Number(input?.areaSf)); if (area >= 1 && area <= 5000000) await t(`UPDATE opportunities SET size_sf=$2, size_from='Plans' WHERE id=$1 AND size_sf IS NULL`, [o.id, area]);
     for (const u of spec.needsUpdate) await t(`INSERT INTO estimator_updates(trade,item,note,opportunity_id,draft_id,created_by) VALUES ($1,$2,$3,$4,$5,$6)
       ON CONFLICT (lower(trade), lower(item)) WHERE done_at IS NULL DO UPDATE SET seen=estimator_updates.seen+1, last_seen_at=now(), note=EXCLUDED.note, opportunity_id=EXCLUDED.opportunity_id, draft_id=EXCLUDED.draft_id`, [u.trade, u.item, u.note, o.id, r.id, user.id]);
     return r;

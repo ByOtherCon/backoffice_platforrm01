@@ -5,6 +5,7 @@
 // Text is inserted with textContent only.
 import { h, notice, guard, modal } from '/ui.js';
 import { learningModal } from '/aiVsSubmitted.js';
+import * as past from '/pastjobs.js';
 import * as calc from '/calc.js';
 let C;
 export const init = (c) => { C = c; calc.init(c); };
@@ -83,6 +84,7 @@ function previewCard(d, canWrite, onFinal, err) {
     d.checks && d.checks.problems.length ? h('div', { class: 'notice warn', style: 'margin-top:.5rem' }, h('strong', {}, `Math Check: ${d.checks.problems.length} thing${d.checks.problems.length === 1 ? '' : 's'} to look at`),
       list(d.checks.problems, (p) => [h('strong', {}, p.trade + ': '), p.message]))
       : d.checks && d.checks.lines ? h('p', { class: 'muted', style: 'margin:.4rem 0 0' }, 'Math Check: every line and every price adds up.') : '',
+    past.checkBlock(d.pastJobs),
     d.flagged.length ? h('details', { style: 'margin-top:.4rem' }, h('summary', { style: 'cursor:pointer' }, `Flagged for review before sending (${d.flagged.length})`), list(d.flagged, (f) => [h('strong', {}, f.item), f.note ? ` – ${f.note}` : ''])) : '',
     d.needsUpdate.length ? h('details', { open: true, style: 'margin-top:.4rem' }, h('summary', { style: 'cursor:pointer;font-weight:600' }, `Needs Update: ${d.needsUpdate.length} item${d.needsUpdate.length === 1 ? '' : 's'} not in the estimating sheet`),
       list(d.needsUpdate, (u) => [u.trade ? h('strong', {}, u.trade + ': ') : '', u.item, u.note ? h('span', { class: 'muted' }, ` – ${u.note}`) : ''])) : h('p', { class: 'muted', style: 'margin:.4rem 0 0' }, 'Needs Update: none. Everything was found in the estimating sheet.'),
@@ -194,11 +196,12 @@ export async function estimateChatView(oppId, canWrite) {
   // the Price Calculator (no AI): its prices go in the chat box for the estimator to send
   const toBox = (t) => { box.value = box.value.trim() ? `${box.value.trim()}\n\n${t}` : t; box.focus(); box.dispatchEvent(new Event('input')); };
   const calcBtn = h('button', { class: 'small', type: 'button', title: 'Prices a takeoff by the estimating sheet with no AI', onclick: () => calc.calcModal(oppId, { canWrite, onSend: toBox }).catch((e) => notice(err, e.message)) }, 'Price Calculator');
+  const pastBtn = h('button', { class: 'small', type: 'button', title: 'A rough price for this job from byOther\'s past submitted proposals, per square foot', onclick: () => past.pastJobsModal(api, oppId).catch((e) => notice(err, e.message)) }, 'Past Jobs');
   const learned = h('button', { class: 'small', type: 'button', title: 'What the estimators changed in past AI proposals before submitting them', onclick: () => learningModal(api).catch((e) => notice(err, e.message)) }, 'What The AI Learned');
   drawSide(); draw(false); drawChips(); loadLatest(); if (data.working) poll(); setTimeout(() => { if (data.messages.length) toBottom(); }, 50);
   return C.shell('estimating', [h('div', { class: 'chat-page' },
     h('div', { class: 'row spread', style: 'flex-wrap:wrap;gap:.5rem' }, h('div', {}, h('a', { href: '#/estimating/' + oppId }, '← Back to the lead'), h('h1', { style: 'margin:.2rem 0 0' }, 'Estimate With AI'), h('p', { class: 'sub', style: 'margin:0' }, [data.opportunity.proposalId, data.opportunity.name, data.opportunity.gc].filter(Boolean).join(' · '))),
-      h('div', { class: 'row', style: 'gap:.4rem;flex-wrap:wrap' }, pick, canWrite ? h('button', { class: 'small', type: 'button', onclick: newChat }, 'New Conversation') : '', calcBtn, instr, needs, learned)),
+      h('div', { class: 'row', style: 'gap:.4rem;flex-wrap:wrap' }, pick, canWrite ? h('button', { class: 'small', type: 'button', onclick: newChat }, 'New Conversation') : '', calcBtn, pastBtn, instr, needs, learned)),
     data.aiConnected ? '' : h('p', { class: 'err' }, 'AI is not connected yet. The owner adds the Anthropic API key on the server; then this works.'),
     sheetLine(data.sheet),
     modelLine,

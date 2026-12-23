@@ -12,10 +12,18 @@ const colIndex = (ref) => { if (!ref) return null; let n = 0; for (const ch of r
 // Every sheet: { name, rows }, each row an array of cell texts by column (missing cells are ''). A number is its stored value.
 export async function xlsxGrid(bytes) {
   let zip; try { zip = await JSZip.loadAsync(bytes); } catch { throw new HttpError(400, 'That Excel file could not be read.'); }
-  const ss = await zip.file('xl/sharedStrings.xml')?.async('string'), strings = ss ? [...ss.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map((m) => tOf(m[1])) : [];
-  const names = [...((await zip.file('xl/workbook.xml')?.async('string')) || '').matchAll(/<sheet\b[^>]*\bname="([^"]*)"/g)].map((m) => unx(m[1]));
-  const sheets = Object.keys(zip.files).filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort((a, b) => Number(a.match(/(\d+)\.xml$/)[1]) - Number(b.match(/(\d+)\.xml$/)[1])), out = [];
-  for (const [k, n] of sheets.entries()) {
+  // shared strings, an empty one written <si/> included (it keeps its place in the list)
+  const ss = await zip.file('xl/sharedStrings.xml')?.async('string'), strings = ss ? [...ss.matchAll(/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g)].map((m) => tOf(m[1] || '')) : [];
+  // each tab's own worksheet file, through the workbook's links (a chart sheet has no worksheet and is skipped); files by number when there are no links
+  const wbx = (await zip.file('xl/workbook.xml')?.async('string')) || '', rels = (await zip.file('xl/_rels/workbook.xml.rels')?.async('string')) || '';
+  const target = new Map([...rels.matchAll(/<Relationship\b[^>]*>/g)].map((m) => [(m[0].match(/\bId="([^"]+)"/) || [])[1], (m[0].match(/\bTarget="([^"]+)"/) || [])[1]]).filter(([id, t]) => id && t));
+  const files = (t) => { const f = t.startsWith('/') ? t.slice(1) : 'xl/' + t.replace(/^\.\//, ''); return path.posix.normalize(f); };
+  const tabs = [...wbx.matchAll(/<sheet\b[^>]*>/g)].map((m) => ({ name: unx((m[0].match(/\bname="([^"]*)"/) || [])[1] || ''), rid: (m[0].match(/\br:id="([^"]+)"/) || [])[1] }));
+  let sheets;
+  if (tabs.length && tabs.every((t) => t.rid && target.has(t.rid))) sheets = tabs.map((t) => ({ name: t.name, file: files(target.get(t.rid)) })).filter((t) => /^xl\/worksheets\//.test(t.file) && zip.file(t.file));
+  else sheets = Object.keys(zip.files).filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort((a, b) => Number(a.match(/(\d+)\.xml$/)[1]) - Number(b.match(/(\d+)\.xml$/)[1])).map((file, k) => ({ name: tabs[k]?.name, file }));
+  const out = [];
+  for (const { name, file: n } of sheets) {
     const x = await zip.file(n).async('string'), rows = [];
     for (const r of x.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
       const cells = [];
@@ -26,7 +34,7 @@ export async function xlsxGrid(bytes) {
       }
       const line = Array.from(cells, (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ').trim()); if (line.some(Boolean)) rows.push(line);
     }
-    out.push({ name: names[k] || path.basename(n, '.xml'), rows });
+    out.push({ name: name || path.basename(n, '.xml'), rows });
   }
   return out;
 }

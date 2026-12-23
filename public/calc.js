@@ -2,6 +2,7 @@
 // by the estimating sheet's rules, with every rate read from the sheet in SharePoint. The prices can then be put in the chat so the
 // AI writes the scope around them.
 import { h, notice, guard, modal } from '/ui.js';
+import { checkBlock } from '/pastjobs.js';
 let C;
 export const init = (c) => { C = c; };
 const api = (...a) => C.api(...a);
@@ -47,13 +48,16 @@ export async function calcModal(oppId, { canWrite, onSend }) {
   const targets = defs.trades.flatMap((t) => t.inputs.filter((i) => i.takeoff).map((i) => ({ v: `${t.key}.${i.key}`, label: `${t.title}: ${withUnit(i.label, i.unit)}` })));
   const drawTakeoff = (tk) => {
     if (!tk?.rows?.length) { takeoffBox.replaceChildren(); return; }
-    takeoffBox.replaceChildren(h('p', { class: 'muted', style: 'margin:.4rem 0' }, `Takeoff: ${tk.name}. Choose what each line fills in; your choice is remembered for the next takeoff with the same names. A guess is marked until you keep it.`),
+    takeoffBox.replaceChildren(h('p', { class: 'muted', style: 'margin:.4rem 0' }, `Takeoff: ${tk.name}. Choose what each line fills in; your choice is remembered for the next takeoff with the same names. A guess is marked Guess until you press Keep or choose another box.`),
       h('div', { class: 'scroll' }, h('table', { class: 'nostack' }, h('thead', {}, h('tr', {}, ['Takeoff Item', 'Quantity', 'Unit', 'Fills In'].map((x) => h('th', {}, x)))),
-        h('tbody', {}, tk.rows.map((r) => h('tr', {}, h('td', { style: 'white-space:normal' }, r.name), h('td', { class: 'n' }, qty(r.quantity)), h('td', {}, r.unit || ''),
-          h('td', {}, h('select', { disabled: canWrite ? null : true, onchange: guard(msg, async (e) => { const [trade, input] = e.target.value ? e.target.value.split('.') : ['', ''];
-            await api('PUT', '/estimating/calc-matches', { name: r.name, trade, input }); r.match = input ? { trade, input, saved: true } : null; drawTakeoff(tk); }) },
-            h('option', { value: '' }, '— Nothing —'), targets.map((o) => h('option', { value: o.v, selected: r.match && `${r.match.trade}.${r.match.input}` === o.v ? true : null }, o.label))),
-            r.match && !r.match.saved ? h('span', { class: 'pill Pending', style: 'margin-left:.3rem' }, 'Guess') : '')))))),
+        h('tbody', {}, tk.rows.map((r) => {
+          // a choice is saved for the company: picking a box, picking Nothing, or Keep on a guess that is right
+          const keep = guard(msg, async (trade, input) => { await api('PUT', '/estimating/calc-matches', { name: r.name, trade, input }); r.match = input ? { trade, input, saved: true } : null; r.nothing = !input; drawTakeoff(tk); });
+          return h('tr', {}, h('td', { style: 'white-space:normal' }, r.name), h('td', { class: 'n' }, qty(r.quantity)), h('td', {}, r.unit || ''),
+            h('td', {}, h('select', { disabled: canWrite ? null : true, onchange: (e) => { const [trade, input] = e.target.value ? e.target.value.split('.') : ['', '']; keep(trade, input); } },
+              h('option', { value: '' }, '— Nothing —'), targets.map((o) => h('option', { value: o.v, selected: r.match && `${r.match.trade}.${r.match.input}` === o.v ? true : null }, o.label))),
+              r.match && !r.match.saved ? [h('span', { class: 'pill Pending', style: 'margin-left:.3rem' }, 'Guess'), canWrite ? h('button', { class: 'small', type: 'button', style: 'margin-left:.3rem', title: 'The guess is right: remember it for the next takeoff', onclick: () => keep(r.match.trade, r.match.input) }, 'Keep') : ''] : ''));
+        })))),
       canWrite ? h('button', { class: 'small', type: 'button', style: 'margin-top:.4rem', onclick: () => fillFromTakeoff(tk) }, 'Fill In From The Takeoff') : '');
   };
   const fillFromTakeoff = (tk) => {
@@ -71,7 +75,7 @@ export async function calcModal(oppId, { canWrite, onSend }) {
   document.body.append(pick);
   // the prices: each trade's lines like the preview's pricing method, what is flagged, and rates the sheet did not have
   let lastText = '';
-  const drawResult = (res) => {
+  const drawResult = (res, pastJobs = null) => {
     if (!res) { out.replaceChildren(); return; }
     out.replaceChildren(h('h3', { style: 'margin:.8rem 0 .3rem' }, `Prices: ${money(res.total, 0)}${res.complete ? '' : ' (not complete)'}`),
       ...res.trades.map((t) => h('div', { class: 'card', style: 'margin:.4rem 0;padding:.6rem .8rem' },
@@ -79,11 +83,12 @@ export async function calcModal(oppId, { canWrite, onSend }) {
         t.lines.length ? h('div', { class: 'scroll' }, h('table', { class: 'nostack' }, h('thead', {}, h('tr', {}, ['Line', 'Qty', 'Unit', 'Rate', 'Amount', 'From'].map((x) => h('th', {}, x)))),
           h('tbody', {}, t.lines.map((l) => h('tr', {}, h('td', { style: 'white-space:normal' }, l.description), h('td', { class: 'n' }, qty(l.quantity)), h('td', {}, l.unit), h('td', { class: 'n' }, l.rate === null ? '—' : l.unit === '%' ? `${l.rate}%` : money(l.rate, 4)),
             h('td', { class: 'n' }, l.amount === null ? h('span', { class: 'bad' }, 'Not priced') : money(l.amount)), h('td', { style: 'white-space:normal' }, l.source)))))) : h('p', { class: 'muted' }, 'Nothing entered for this trade.'),
-        t.flags.length || t.missing.length ? h('div', { class: 'notice warn', style: 'margin-top:.4rem' }, h('ul', { style: 'margin:0 0 0 1.1rem' }, [...t.flags, ...t.missing.map((m) => `Not found on the estimating sheet: ${m}`)].map((f) => h('li', {}, f)))) : '')));
+        t.flags.length || t.missing.length ? h('div', { class: 'notice warn', style: 'margin-top:.4rem' }, h('ul', { style: 'margin:0 0 0 1.1rem' }, [...t.flags, ...t.missing.map((m) => `Not found on the estimating sheet: ${m}`)].map((f) => h('li', {}, f)))) : '')),
+      checkBlock(pastJobs));
   };
   const work = guard(msg, async () => {
     const r = await api('POST', `/opportunities/${oppId}/calc`, { inputs: { job: st.job, on: [...st.on], trades: Object.fromEntries([...st.on].map((k) => [k, st.trades[k]])) } });
-    lastText = r.text; drawResult(r.result); sendBtn.disabled = false; notice(msg, 'Prices worked out and saved on the lead.', 'ok'); out.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    lastText = r.text; drawResult(r.result, r.pastJobs); sendBtn.disabled = false; notice(msg, 'Prices worked out and saved on the lead.', 'ok'); out.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   const sendBtn = h('button', { type: 'button', disabled: true, title: 'Puts these prices in the chat box, so the AI writes the scope around them. Nothing is sent until you press Send.', onclick: () => { onSend(lastText); bg.remove(); pick.remove(); } }, 'Put In The Chat');
   const tradesBox = h('div', {}, defs.trades.map(tradeBox));
@@ -98,6 +103,6 @@ export async function calcModal(oppId, { canWrite, onSend }) {
     h('div', { class: 'row', style: 'gap:.5rem;justify-content:flex-end;margin-top:.6rem' }, canWrite ? h('button', { type: 'button', class: 'primary', onclick: work }, 'Work Out Prices') : '', canWrite ? sendBtn : ''),
     out));
   bg.querySelector('.modal').style.maxWidth = '1100px';
-  drawTakeoff(d.saved?.takeoff); if (d.saved?.result) { drawResult(d.saved.result); }
+  drawTakeoff(d.saved?.takeoff); if (d.saved?.result) { drawResult(d.saved.result, d.saved.pastJobs); }
   if (d.saved?.updatedAt) notice(msg, `Last worked out ${when(d.saved.updatedAt)}${d.saved.updatedBy ? ' by ' + d.saved.updatedBy : ''}. Press Work Out Prices again after any change.`, 'ok');
 }

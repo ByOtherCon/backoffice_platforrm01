@@ -158,6 +158,9 @@ The **Send Bid Date** bookmark does the same in one click: drag it to your bookm
 - **Estimating Instructions**, **Needs Update List** and **What The AI Learned** show what the AI follows and has learned.
 - The chat always runs on Claude Opus 5.6 at high effort. The line under the title says so.
 - The owner also sees what each answer cost, next to its time, and what the whole conversation has cost so far.
+- A conversation keeps the instructions it started with: the estimating sheet, the **Estimating Instructions** and **What The AI Learned** as they were at its first message. If any of them changes while the conversation is going, the AI is given the new version once, with the next message, and says what changed and whether a price it already gave would change. It does not reprice on its own; ask it to.
+- What an estimator types in the chat ("use $2.40 for drywall on this job") counts for that conversation only. To change a price for every job, change the estimating sheet in SharePoint or the **Estimating Instructions**.
+- **New Conversation** starts with the instructions as they are now.
 
 ### Bid dates on your calendar
 
@@ -190,3 +193,4 @@ The **Send Bid Date** bookmark does the same in one click: drag it to your bookm
 - Keep your calendar link private. Why: anyone with the link can see the bid list.
 - The estimating chat always runs on Claude Opus 5.6 at high effort, with no setting to change it. Why: the owner chose the strongest model for pricing, and every estimate should come from the same one.
 - Only the owner sees what an answer cost. Why: AI spending is the owner's to watch.
+- A conversation keeps the instructions it started with, and a later change reaches it as a note with the next message. Why: the plans stay in the AI's short-term memory, which keeps each answer cheap, and the AI's earlier reasoning stays valid, so a price change in the middle of an estimate is announced, not missed.

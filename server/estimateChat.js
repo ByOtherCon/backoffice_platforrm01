@@ -118,12 +118,25 @@ export async function estimatingSheet({ fresh = false } = {}) {
   const v = { connected: true, folderUrl: dir.webUrl, files, problems, text }; sheetSeen = { at: Date.now(), v }; return v;
 }
 const MAX_SHEET = 600000;
-export async function systemPrompt(sheet = null) {
+// The AI's instructions in their parts. A conversation keeps the whole text it started with; a part that changes later reaches it as a note.
+export async function promptParts(sheet = null) {
   const sh = sheet ?? await estimatingSheet();
-  const fromSp = sh.files.length ? `\n\n---\n\n# The current estimating sheet (from the "${SHEET_FOLDER}" folder in SharePoint)\n\nThese are byOther's current prices and rates. Where they differ from the instructions above, use these. When you price, say which file the rate came from.\n\n${sh.text}` : '';
+  const fromSp = sh.files.length ? `# The current estimating sheet (from the "${SHEET_FOLDER}" folder in SharePoint)\n\nThese are byOther's current prices and rates. Where they differ from the instructions above, use these. When you price, say which file the rate came from.\n\n${sh.text}` : '';
   // what the estimators changed in past AI proposals before submitting them (computed from the comparisons, not by the AI)
-  const learned = (await learnedNotes().catch(() => null))?.text, fromSubmitted = learned ? `\n\n---\n\n${learned}` : '';
-  return `${APP_RULES}\n\n# byOther estimating instructions (the estimating sheet)\n\n${(await getInstructions()).text}${fromSp}${fromSubmitted}\n\n---\n\n${STYLE()}`;
+  const learned = (await learnedNotes().catch(() => null))?.text || '';
+  return { rules: APP_RULES, instructions: (await getInstructions()).text, sheet: fromSp, learned, style: STYLE() };
+}
+const composeSystem = (p) => `${p.rules}\n\n# byOther estimating instructions (the estimating sheet)\n\n${p.instructions}${p.sheet ? `\n\n---\n\n${p.sheet}` : ''}${p.learned ? `\n\n---\n\n${p.learned}` : ''}\n\n---\n\n${p.style}`;
+export async function systemPrompt(sheet = null) { return composeSystem(await promptParts(sheet)); }
+const PART_LABEL = { instructions: 'Estimating Instructions', sheet: 'The estimating sheet (SharePoint)', learned: 'What the estimators changed before submitting', rules: 'The platform rules', style: 'How byOther proposals are written' };
+// The note for the parts that changed since the AI was last given them; null when nothing changed. Sent to the AI as an operator (system)
+// message right after the estimator's message, so it cannot be mistaken for something the estimator typed.
+function changeNote(told, now) {
+  const changed = Object.keys(PART_LABEL).filter((k) => (told?.[k] ?? '') !== (now[k] ?? ''));
+  if (!changed.length) return null;
+  return [`This is the byOther platform, not the estimator. Since earlier in this conversation, ${changed.map((k) => PART_LABEL[k]).join(', ')} ${changed.length === 1 ? 'was' : 'were'} updated. The current version is below and replaces the earlier one in your instructions from now on.`,
+    'Before you answer, tell the estimator in a sentence or two what changed that matters for this job, and whether any price you already gave in this conversation would change. Do not reprice what you already gave unless the estimator asks.',
+    ...changed.map((k) => `# ${PART_LABEL[k]} (current version)\n\n${now[k] || '(none in use now)'}`)].join('\n\n');
 }
 
 const LINE = { type: 'object', required: ['text'], properties: { text: { type: 'string', description: 'The words of the line, no bullet character.' },
@@ -247,12 +260,12 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
   const note = (s) => { shown = s; show(true); };
   let spent = 0;   // what this answer has cost so far, kept even if a later step fails
   try {
-    const [chat] = await q('SELECT docs FROM estimate_chats WHERE id=$1', [chatId]), [um] = await q('SELECT body FROM estimate_messages WHERE id=$1', [userMessageId]);
+    const [chat] = await q('SELECT docs, frozen_system, told FROM estimate_chats WHERE id=$1', [chatId]), [um] = await q('SELECT body FROM estimate_messages WHERE id=$1', [userMessageId]);
     // plans: everything on the lead, sent to the AI service once. New ones since the last message are attached to this message.
     note('Getting the plans ready…');
     const sheet = await estimatingSheet({ fresh: true });   // the estimating sheet as it is in SharePoint right now
     const prep = await preparePlans(o.id, (s) => note(s)), already = new Set((chat.docs || []).map((d) => d.sha256)), fresh = prep.docs.filter((d) => !already.has(d.sha256));
-    const history = await q(`SELECT role, blocks FROM estimate_messages WHERE chat_id=$1 AND status='done' AND blocks IS NOT NULL AND id <> $2 ORDER BY seq`, [chatId, userMessageId]);
+    const history = await q(`SELECT role, blocks, system_note FROM estimate_messages WHERE chat_id=$1 AND status='done' AND blocks IS NOT NULL AND id <> $2 ORDER BY seq`, [chatId, userMessageId]);
     const first = !history.length, parts = [], label = (d) => `${d.name}${d.revision ? ` (revised plans${d.at ? ', added ' + todayEastern(new Date(d.at)) : ''})` : ''}`;
     for (const d of fresh) parts.push({ type: 'document', source: { type: 'file', file_id: d.fileId }, title: label(d).slice(0, 250) });
     // files the estimator attached to this message: PDFs and pictures go to the AI service once; spreadsheets, text and Word files as text
@@ -276,17 +289,22 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
     await q('UPDATE estimate_messages SET blocks=$2 WHERE id=$1', [userMessageId, JSON.stringify(parts)]);
     if (fresh.length) await q('UPDATE estimate_chats SET docs=$2 WHERE id=$1', [chatId, JSON.stringify([...(chat.docs || []), ...fresh.map((d) => ({ sha256: d.sha256, name: d.name }))])]);
 
-    let msgs = []; for (const m of history) { if (m.role === 'user') msgs.push({ role: 'user', content: m.blocks }); else msgs.push(...m.blocks); }
-    msgs.push({ role: 'user', content: parts }); msgs = await scrub(msgs);
+    // the instructions this conversation started with, sent word for word every time; a later change goes in a note (changeNote)
+    const now = await promptParts(sheet), system = chat.frozen_system || composeSystem(now);
+    if (!chat.frozen_system) await q('UPDATE estimate_chats SET frozen_system=$2, told=$3 WHERE id=$1', [chatId, system, JSON.stringify(now)]);
+    const sysNote = chat.frozen_system ? changeNote(chat.told, now) : null;
+    if (sysNote) await q('UPDATE estimate_messages SET system_note=$2 WHERE id=$1', [userMessageId, sysNote]);
+    let msgs = []; history.forEach((m, i) => { if (m.role !== 'user') return msgs.push(...m.blocks); msgs.push({ role: 'user', content: m.blocks }); if (m.system_note && history[i + 1]?.role === 'assistant') msgs.push({ role: 'system', content: m.system_note }); });   // a note goes in only where it was answered
+    msgs.push({ role: 'user', content: parts }); if (sysNote) msgs.push({ role: 'system', content: sysNote }); msgs = await scrub(msgs);
     let checked = false;
-    const system = await systemPrompt(sheet), turn = []; let texts = [];
+    const turn = []; let texts = [];
     note(prep.docs.length ? 'Reading the plans…' : 'Thinking…');
     for (let step = 0; step < 6; step++) {
       // two cache marks: after the first set of plans (the big, unchanging part) and at the very end of what is sent
       const out = [...msgs, ...turn].map((m) => ({ role: m.role, content: Array.isArray(m.content) ? m.content.map((c) => ({ ...c })) : m.content }));
       const firstDocs = out.find((m) => m.role === 'user' && Array.isArray(m.content) && m.content.some((c) => c.type === 'document'));
       if (firstDocs) { const i = firstDocs.content.map((c) => c.type).lastIndexOf('document'); firstDocs.content[i].cache_control = { type: 'ephemeral' }; }
-      const tail = out[out.length - 1]; if (Array.isArray(tail.content) && tail.content.length) { const lastBlock = tail.content[tail.content.length - 1]; if (!lastBlock.cache_control && ['text', 'tool_result', 'document'].includes(lastBlock.type)) lastBlock.cache_control = { type: 'ephemeral' }; }
+      const tail = out.findLast((m) => m.role !== 'system'); if (Array.isArray(tail.content) && tail.content.length) { const lastBlock = tail.content[tail.content.length - 1]; if (!lastBlock.cache_control && ['text', 'tool_result', 'document'].includes(lastBlock.type)) lastBlock.cache_control = { type: 'ephemeral' }; }
       const before = texts.join('\n\n'); let live = '';
       let r;
       try { r = await streamClaude({ userId: user.id, kind: 'estimate', label: o.name, system, messages: out, tools: [PREVIEW_TOOL], onThinking: () => { if (!live) note([before, 'Working it through…'].filter(Boolean).join('\n\n')); }, onText: (t) => { live += t; shown = [before, live].filter(Boolean).join('\n\n'); show(); } }); }
@@ -318,10 +336,12 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
     }
     await saving;
     await q(`UPDATE estimate_messages SET body=$2, blocks=$3, files=$4, status='done', error=NULL, cost_usd=$5, updated_at=now() WHERE id=$1`, [assistantMessageId, texts.join('\n\n') || (files.length ? 'The preview is ready.' : '(no answer)'), JSON.stringify(turn), JSON.stringify(files), spent || null]);
+    if (sysNote) await q('UPDATE estimate_chats SET told=$2 WHERE id=$1', [chatId, JSON.stringify(now)]);   // the AI has the current version now
   } catch (e) {
     await saving;
     const msg = e instanceof HttpError ? e.message : 'Something went wrong while answering. Send your message again.'; if (!(e instanceof HttpError)) console.error('estimate chat', e);
     if (/file/i.test(msg) && /(not found|expired|deleted|invalid)/i.test(msg)) await forgetPlans(o.id).catch(() => {});   // the service lost a plan file: it is sent again next time
+    await q('UPDATE estimate_messages SET system_note=NULL WHERE id=$1', [userMessageId]).catch(() => {});   // not answered: the next message carries the note
     await q(`UPDATE estimate_messages SET status='error', error=$2, files=$3, cost_usd=$4, updated_at=now() WHERE id=$1`, [assistantMessageId, msg, JSON.stringify(files), spent || null]).catch(() => {});
   }
 }

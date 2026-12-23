@@ -403,3 +403,26 @@ test('a large set keeps page 1 through the last architectural or structural shee
   script = [textAnswer('Noted.')]; const x = await call('POST', `/api/opportunities/${lead}/estimate-chat`, { text: 'Read the plans.' }, est); assert.equal(x.status, 200); await settle();
   assert.match(requests.at(-1).body.messages[0].content.at(-1).text, /\[Large plan sets: CK Combined\.pdf: pages 1-83 were sent .* Mention this to the estimator once\.\]/);
 });
+
+test('a conversation keeps the instructions it started with; a change made later reaches it once, as a platform note after the estimator\'s message, and nothing earlier is resent differently', async () => {
+  script = [textAnswer('Drywall is $2.10 per SF here.')]; await say('Price the drywall.', { newChat: true });
+  const sys1 = requests.at(-1).body.system[0].text;
+  script = [textAnswer('Added the ceilings.')]; await say('Add the restroom ceilings.');
+  let rq = requests.at(-1).body; assert.equal(rq.system[0].text, sys1); assert.ok(!rq.messages.some((m) => m.role === 'system'));   // nothing changed: no note
+  // the owner changes the Estimating Instructions in the middle of the estimate
+  assert.equal((await call('PUT', '/api/estimating/instructions', { text: 'Version 2.43: drywall is now $2.25 per SF.' }, owner)).status, 200);
+  script = [textAnswer('The instructions changed: drywall is now $2.25. Your earlier price used $2.10.')]; await say('Anything else?');
+  rq = requests.at(-1).body; assert.equal(rq.system[0].text, sys1);   // the instructions this conversation started with, word for word
+  const n = rq.messages.at(-1); assert.equal(n.role, 'system'); assert.equal(rq.messages.at(-2).role, 'user');
+  assert.match(n.content, /^This is the byOther platform, not the estimator\. Since earlier in this conversation, Estimating Instructions was updated\./);
+  assert.match(n.content, /# Estimating Instructions \(current version\)\n\nVersion 2\.43: drywall is now \$2\.25 per SF\./); assert.match(n.content, /Do not reprice what you already gave unless the estimator asks\./);
+  assert.deepEqual(rq.messages.at(-2).content.at(-1).cache_control, { type: 'ephemeral' });   // the cache mark stays on the estimator's message
+  // the next answer: the note stays where it was (the conversation is only added to), and it is not given again
+  script = [textAnswer('Done.')]; await say('Thanks.');
+  const later = requests.at(-1).body.messages, notes = later.filter((m) => m.role === 'system');
+  assert.equal(notes.length, 1); assert.equal(notes[0].content, n.content); assert.equal(later[later.indexOf(notes[0]) + 1].role, 'assistant'); assert.equal(later.at(-1).role, 'user');
+  // a new conversation starts with the instructions as they are now, and no note
+  script = [textAnswer('Fresh.')]; await say('Estimate B.', { newChat: true });
+  rq = requests.at(-1).body; assert.notEqual(rq.system[0].text, sys1); assert.match(rq.system[0].text, /Version 2\.43: drywall is now \$2\.25 per SF\./); assert.ok(!rq.messages.some((m) => m.role === 'system'));
+  await call('PUT', '/api/estimating/instructions', { reset: true }, owner);
+});

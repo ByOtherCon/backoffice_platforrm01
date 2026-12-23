@@ -1304,11 +1304,11 @@ async function overheadCard() {
     o.actualSpendThisYear.length ? h('p', { class: 'muted', style: 'margin-top:.8rem' }, 'Overhead actually bought this year (from receipts): ' + o.actualSpendThisYear.map((x) => `${x.category} ${usd(x.amount)}`).join(' · ')) : '');
 }
 async function aiCard() {
-  const u = await api('GET', '/ai/usage'); const err = h('div'); const cap = num(u.cap, { step: '1000', disabled: !isSuper() });
-  return h('div', { class: 'card' }, h('h2', {}, 'AI reading (receipts, invoices, plans)'), err,
+  const u = await api('GET', '/ai/usage');
+  return h('div', { class: 'card' }, h('h2', {}, 'AI reading (receipts, invoices, plans)'),
     h('p', { class: u.connected ? 'ok' : 'err' }, u.connected ? 'Connected.' : 'Not connected. Add the ANTHROPIC_API_KEY on the server to turn on reading. Everything still works by hand.'),
     h('div', { class: 'grid kpis' }, h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Used this month'), h('div', { class: 'v' }, u.tokens.toLocaleString())), h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Documents read'), h('div', { class: 'v' }, u.calls))),
-    h('div', { class: 'row', style: 'margin-top:.8rem' }, h('label', { style: 'margin:0' }, 'Monthly cap (tokens)'), cap, isSuper() && h('button', { onclick: guard(err, async () => { await api('PUT', '/settings/ai', { monthlyTokenCap: cap.value }); notice(err, 'Saved.', 'ok'); }) }, 'Save cap')));
+    h('p', { class: 'muted', style: 'font-size:13px;margin-top:.6rem' }, 'There is no monthly limit on AI use.'));
 }
 
 // Super Admin: is the shared SharePoint folder connection working?
@@ -1625,26 +1625,48 @@ async function sharepointCard() {
     h('div', {}, h('p', { class: 'err' }, 'Could not connect: ' + (s.error || 'unknown problem')), h('p', { class: 'muted' }, 'Check the four Microsoft settings on the server, that admin consent was granted for Sites.ReadWrite.All, and that the secret has not expired.')));
 }
 
-// Super Admin only: where the AI usage goes, by person, task and day.
+// Super Admin only: where the AI usage goes, by person, task and day, in dollars worked out as each call is made.
 async function aiReportCard() {
-  const days = state.aiDays || 30, r = await api('GET', `/ai/report?days=${days}`), err = h('div'); const th = (t, n) => h('th', { class: n ? 'n' : '' }, t); const fmt = (n) => Number(n).toLocaleString(); const money = (v) => (v == null ? '—' : '$' + v.toFixed(2));
+  const days = state.aiDays || 30, r = await api('GET', `/ai/report?days=${days}`), err = h('div'); const th = (t, n) => h('th', { class: n ? 'n' : '' }, t); const fmt = (n) => Number(n).toLocaleString();
+  const money = (v) => (v == null ? '—' : v > 0 && v < 0.01 ? 'under $0.01' : '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   const kpi = (l, v, sub2) => h('div', { class: 'kpi' }, h('div', { class: 'l' }, l), h('div', { class: 'v' }, v), sub2 ? h('div', { class: 'muted', style: 'font-size:12px' }, sub2) : '');
-  const maxDay = Math.max(1, ...r.byDay.map((d) => d.tokens)), maxUser = Math.max(1, ...r.byUser.map((d) => d.tokens)), maxTask = Math.max(1, ...r.byTask.map((d) => d.tokens));
-  const bar = (v, max, tone = 'var(--navy)') => h('div', { style: `background:var(--surface-3);border-radius:6px;height:10px;min-width:120px` }, h('div', { style: `width:${Math.max(2, Math.round((v / max) * 100))}%;background:${tone};height:10px;border-radius:6px` }));
+  const maxDay = Math.max(0.01, ...r.byDay.map((d) => d.cost || 0)), maxUser = Math.max(0.01, ...r.byUser.map((d) => d.cost || 0)), maxTask = Math.max(0.01, ...r.byTask.map((d) => d.cost || 0));
+  const bar = (v, max, tone = 'var(--navy)') => h('div', { style: `background:var(--surface-3);border-radius:6px;height:10px;min-width:120px` }, h('div', { style: `width:${Math.max(2, Math.round(((v || 0) / max) * 100))}%;background:${tone};height:10px;border-radius:6px` }));
   const days2 = h('div', { class: 'seg' }, [7, 30, 90, 365].map((d) => h('button', { type: 'button', class: d === days ? 'on' : '', onclick: () => { state.aiDays = d; render(); } }, d === 365 ? '1 year' : d + ' days')));
-  const inP = num(r.rates.inputPerM ?? '', { step: '0.01', placeholder: 'e.g. 3.00' }), outP = num(r.rates.outputPerM ?? '', { step: '0.01', placeholder: 'e.g. 15.00' });
   const table = (head, rows) => rows.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, head.map(([t, n]) => th(t, n)))), h('tbody', {}, rows))) : h('p', { class: 'muted' }, 'No AI use in this period.');
-  return h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'AI usage and spending'), days2), err,
-    h('div', { class: 'grid kpis' }, kpi('AI calls', fmt(r.total.calls), `avg ${fmt(r.total.avgTokensPerCall)} tokens each`), kpi('Tokens in', fmt(r.total.input)), kpi('Tokens out', fmt(r.total.output)), kpi('Estimated cost', r.priced ? money(r.total.cost) : 'Set prices', r.priced ? 'from your prices below' : 'enter prices to see dollars'),
-      kpi('This month vs cap', r.month.pctOfCap == null ? '—' : r.month.pctOfCap + '%', `${fmt(r.month.tokens)} of ${fmt(r.month.cap)} tokens`)),
-    h('h3', { style: 'margin:1rem 0 .3rem' }, 'By person'), table([['Person'], ['Calls', 1], ['Tokens', 1], ['Est. cost', 1], ['']], r.byUser.map((u) => h('tr', {}, h('td', {}, u.who), h('td', { class: 'n' }, fmt(u.calls)), h('td', { class: 'n' }, fmt(u.tokens)), h('td', { class: 'n' }, money(u.cost)), h('td', {}, bar(u.tokens, maxUser))))),
-    h('h3', { style: 'margin:1rem 0 .3rem' }, 'By task'), table([['Task'], ['Calls', 1], ['Tokens', 1], ['Avg per call', 1], ['Est. cost', 1], ['']], r.byTask.map((t) => h('tr', {}, h('td', {}, t.task), h('td', { class: 'n' }, fmt(t.calls)), h('td', { class: 'n' }, fmt(t.tokens)), h('td', { class: 'n' }, fmt(Math.round(t.tokens / Math.max(1, t.calls)))), h('td', { class: 'n' }, money(t.cost)), h('td', {}, bar(t.tokens, maxTask, 'var(--brand-fill)'))))),
-    h('h3', { style: 'margin:1rem 0 .3rem' }, 'Who does what'), table([['Person'], ['Task'], ['Calls', 1], ['Tokens', 1], ['Est. cost', 1]], r.byUserTask.map((x) => h('tr', {}, h('td', {}, x.who), h('td', {}, x.task), h('td', { class: 'n' }, fmt(x.calls)), h('td', { class: 'n' }, fmt(x.tokens)), h('td', { class: 'n' }, money(x.cost))))),
-    h('h3', { style: 'margin:1rem 0 .3rem' }, 'By day'), r.byDay.length ? h('div', {}, r.byDay.map((d) => h('div', { class: 'row', style: 'gap:.6rem;margin:.15rem 0' }, h('span', { class: 'muted', style: 'width:84px;font-size:13px' }, d.day), h('div', { style: 'flex:1' }, bar(d.tokens, maxDay)), h('span', { style: 'width:150px;text-align:right;font-size:13px' }, `${fmt(d.tokens)} · ${d.calls} call${d.calls === 1 ? '' : 's'}`)))) : h('p', { class: 'muted' }, 'No AI use in this period.'),
-    r.byMonth.length > 1 ? h('div', {}, h('h3', { style: 'margin:1rem 0 .3rem' }, 'By month'), table([['Month'], ['Calls', 1], ['Tokens', 1], ['Est. cost', 1]], r.byMonth.map((m) => h('tr', {}, h('td', {}, m.month), h('td', { class: 'n' }, fmt(m.calls)), h('td', { class: 'n' }, fmt(m.tokens)), h('td', { class: 'n' }, money(m.cost)))))) : '',
-    h('h3', { style: 'margin:1rem 0 .3rem' }, 'Latest calls'), table([['When'], ['Person'], ['Task'], ['What it read'], ['In', 1], ['Out', 1], ['Est. cost', 1]], r.recent.map((c) => h('tr', {}, h('td', {}, new Date(c.at).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })), h('td', {}, c.who), h('td', {}, c.task), h('td', { class: 'muted' }, c.label || ''), h('td', { class: 'n' }, fmt(c.input)), h('td', { class: 'n' }, fmt(c.output)), h('td', { class: 'n' }, money(c.cost))))),
-    h('div', { style: 'margin-top:1rem;border-top:1px solid var(--line);padding-top:.8rem' }, h('label', {}, 'Prices for the dollar estimate (US$ per million tokens)'), h('div', { class: 'row' }, h('label', { style: 'margin:0' }, 'Input'), inP, h('label', { style: 'margin:0' }, 'Output'), outP, h('button', { onclick: guard(err, async () => { await api('PUT', '/settings/ai', { inputPerM: inP.value, outputPerM: outP.value }); render(); }) }, 'Save prices')),
-      h('p', { class: 'muted', style: 'font-size:13px' }, 'Take the two prices from Anthropic\'s pricing page for the model in use. These are estimates; your Anthropic Console bill is the real number. Failed calls are not counted. The full list can be exported from Reports → AI usage.')));
+  const shown = new Set(r.recent.map((c) => c.model).concat(['claude-opus-5-6', 'claude-sonnet-5-5']));
+  return h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'AI Usage And Spending'), days2), err,
+    h('div', { class: 'grid kpis' }, kpi('AI calls', fmt(r.total.calls), `avg ${fmt(r.total.avgTokensPerCall)} tokens each`), kpi('Tokens in', fmt(r.total.input)), kpi('Tokens out', fmt(r.total.output)),
+      kpi('Cost', money(r.total.cost), `in the last ${days === 365 ? 'year' : days + ' days'}`), kpi('This Month So Far', money(r.month.cost), `${fmt(r.month.calls)} calls · ${fmt(r.month.tokens)} tokens`)),
+    r.total.unpriced ? h('p', { class: 'muted', style: 'font-size:13px' }, `${r.total.unpriced} call${r.total.unpriced === 1 ? '' : 's'} used a model with no price on file and ${r.total.unpriced === 1 ? 'is' : 'are'} not in the dollars.`) : '',
+    h('h3', { style: 'margin:1rem 0 .3rem' }, 'By person'), table([['Person'], ['Calls', 1], ['Tokens', 1], ['Cost', 1], ['']], r.byUser.map((u) => h('tr', {}, h('td', {}, u.who), h('td', { class: 'n' }, fmt(u.calls)), h('td', { class: 'n' }, fmt(u.tokens)), h('td', { class: 'n' }, money(u.cost)), h('td', {}, bar(u.cost, maxUser))))),
+    h('h3', { style: 'margin:1rem 0 .3rem' }, 'By task'), table([['Task'], ['Calls', 1], ['Tokens', 1], ['Cost per call', 1], ['Cost', 1], ['']], r.byTask.map((t) => h('tr', {}, h('td', {}, t.task), h('td', { class: 'n' }, fmt(t.calls)), h('td', { class: 'n' }, fmt(t.tokens)), h('td', { class: 'n' }, money(t.calls ? t.cost / t.calls : null)), h('td', { class: 'n' }, money(t.cost)), h('td', {}, bar(t.cost, maxTask, 'var(--brand-fill)'))))),
+    h('h3', { style: 'margin:1rem 0 .3rem' }, 'Who does what'), table([['Person'], ['Task'], ['Calls', 1], ['Tokens', 1], ['Cost', 1]], r.byUserTask.map((x) => h('tr', {}, h('td', {}, x.who), h('td', {}, x.task), h('td', { class: 'n' }, fmt(x.calls)), h('td', { class: 'n' }, fmt(x.tokens)), h('td', { class: 'n' }, money(x.cost))))),
+    h('h3', { style: 'margin:1rem 0 .3rem' }, 'By day'), r.byDay.length ? h('div', {}, r.byDay.map((d) => h('div', { class: 'row', style: 'gap:.6rem;margin:.15rem 0' }, h('span', { class: 'muted', style: 'width:84px;font-size:13px' }, d.day), h('div', { style: 'flex:1' }, bar(d.cost, maxDay)), h('span', { style: 'width:170px;text-align:right;font-size:13px' }, `${money(d.cost)} · ${d.calls} call${d.calls === 1 ? '' : 's'}`)))) : h('p', { class: 'muted' }, 'No AI use in this period.'),
+    r.byMonth.length ? h('div', {}, h('h3', { style: 'margin:1rem 0 .3rem' }, 'By month'), table([['Month'], ['Calls', 1], ['Tokens', 1], ['Cost', 1]], r.byMonth.map((m) => h('tr', {}, h('td', {}, m.month), h('td', { class: 'n' }, fmt(m.calls)), h('td', { class: 'n' }, fmt(m.tokens)), h('td', { class: 'n' }, money(m.cost)))))) : '',
+    h('h3', { style: 'margin:1rem 0 .3rem' }, 'Latest calls'), table([['When'], ['Person'], ['Task'], ['What it read'], ['Model'], ['In', 1], ['Out', 1], ['Cost', 1]], r.recent.map((c) => h('tr', {}, h('td', {}, new Date(c.at).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })), h('td', {}, c.who), h('td', {}, c.task), h('td', { class: 'muted' }, c.label || ''), h('td', { class: 'muted' }, c.model || ''), h('td', { class: 'n' }, fmt(c.input)), h('td', { class: 'n' }, fmt(c.output)), h('td', { class: 'n' }, money(c.cost))))),
+    h('details', { style: 'margin-top:1rem;border-top:1px solid var(--line);padding-top:.8rem' }, h('summary', {}, 'Prices Used (US$ per million tokens)'),
+      h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, th('Model'), th('Input', 1), th('Output', 1), th('Cache read', 1), th('Cache write', 1))), h('tbody', {}, r.prices.filter((p) => shown.has(p.model)).map((p) => h('tr', {}, h('td', {}, p.model), h('td', { class: 'n' }, p.input.toFixed(2)), h('td', { class: 'n' }, p.output.toFixed(2)), h('td', { class: 'n' }, p.cacheRead.toFixed(2)), h('td', { class: 'n' }, p.cacheWrite.toFixed(2))))))),
+      h('p', { class: 'muted', style: 'font-size:13px' }, 'Each call is priced the moment it finishes, from Anthropic\'s list prices, counting cached plan pages at the cache price. Failed calls are not counted. The full list can be exported from Reports → AI usage.')));
+}
+// Super Admin only: one month, what the platform worked out next to what Anthropic billed.
+async function aiBilledCard() {
+  const nowM = new Date().toISOString().slice(0, 7), month = state.aiBillMonth || nowM, r = await api('GET', `/ai/billed?month=${month}`); const th = (t, n) => h('th', { class: n ? 'n' : '' }, t);
+  const money = (v) => (v == null ? '—' : '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const months = Array.from({ length: 12 }, (_, i) => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - i); return d.toISOString().slice(0, 7); });
+  const pick = h('select', { onchange: (e) => { state.aiBillMonth = e.target.value; render(); } }, months.map((m) => h('option', { value: m, selected: m === month }, new Date(m + '-15').toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }))));
+  const kpi = (l, v, sub2) => h('div', { class: 'kpi' }, h('div', { class: 'l' }, l), h('div', { class: 'v' }, v), sub2 ? h('div', { class: 'muted', style: 'font-size:12px' }, sub2) : '');
+  const diff = r.billed != null ? Math.round((r.billed - r.estimate.total) * 100) / 100 : null;
+  return h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Monthly AI Bill'), pick),
+    h('div', { class: 'grid kpis' }, kpi('Platform Figure', money(r.estimate.total), `${r.estimate.calls} calls, priced as they happened`),
+      kpi('Billed By Anthropic', r.connected ? money(r.billed) : 'Not connected', r.refreshedAt ? 'through ' + new Date(r.refreshedAt).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : r.connected ? 'no billed amounts yet' : 'add the Admin API key'),
+      r.connected && diff != null ? kpi('Difference', (diff > 0 ? '+' : diff < 0 ? '-' : '') + money(Math.abs(diff)), r.scope === 'workspace' ? 'this platform\'s workspace only' : 'whole Anthropic account') : ''),
+    r.error ? h('p', { class: 'err' }, r.error) : '',
+    r.connected ? '' : h('p', { class: 'muted', style: 'font-size:13px' }, 'To see what Anthropic actually billed, the owner creates an Admin API key in the Anthropic Console (Settings, Admin Keys) and adds it on Render as ANTHROPIC_ADMIN_KEY. Never paste the key anywhere else.'),
+    r.byModel.length ? h('p', { class: 'muted', style: 'font-size:13px' }, 'Billed by model: ' + r.byModel.map((m) => `${m.model} ${money(m.billed)}`).join(' · ')) : '',
+    r.days.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, th('Day (UTC)'), th('Platform Figure', 1), th('Billed By Anthropic', 1))),
+      h('tbody', {}, r.days.map((d) => h('tr', {}, h('td', {}, d.day), h('td', { class: 'n' }, money(d.estimate)), h('td', { class: 'n' }, r.connected ? money(d.billed) : '—')))))) : h('p', { class: 'muted' }, 'No AI use this month.'),
+    h('p', { class: 'muted', style: 'font-size:12px;margin-top:.5rem' }, 'Anthropic\'s billed amounts arrive 4 to 24 hours after the calls and can still change a little, so today and yesterday usually show less than the platform figure. Days and months are UTC, as Anthropic bills. Credits and auto-reload charges are not part of this report; they are in the Anthropic Console under Billing.'));
 }
 
 
@@ -1964,7 +1986,7 @@ const ADMIN_GROUPS = [
   ['lists', 'Lists', 'Create vendors, subcontractors, employees, trades and GCs here. Projects pick from these lists. Archive instead of delete once a record has history.'],
   ['company', 'Company', 'People and access, time clock rules, company overhead, and login time.'],
   ['connections', 'Connections', 'Gmail bid invitations, SharePoint folders, QuickBooks, DocuSign and text messages.'],
-  ['ai', 'AI', 'The AI reading limits, and who has used how much.'],
+  ['ai', 'AI', 'What the AI costs, as it is used and as Anthropic bills it, and who has used how much.'],
   ['help', 'Help', 'How each tab works and how to fill it out, and the monthly release notes: what changed and why.'],
 ];
 // Admin, Help: the pages in docs/help and docs/releases, shown with a small Markdown reader (# to #### headings, paragraphs, - and 1. lists, **bold**).
@@ -1994,7 +2016,7 @@ async function adminCards(group) {
   else if (group === 'company') { if (isSuper()) { parts.push(await usersSection()); parts.push(await deletedProjectsCard()); parts.push(await jobs2026Card()); parts.push(await vendorBills2026Card()); } parts.push(await clockSettingsCard()); if (top) { parts.push(await estimating.rulesCard()); parts.push(await overheadCard()); } if (top) parts.push(await loginTimeCard()); }
   else if (group === 'connections') { if (isSuper()) parts.push(await googleSigninCard()); if (top) parts.push(await bidFeedCard()); if (isSuper()) { parts.push(await sharepointCard()); parts.push(await quickbooksCard()); parts.push(await docusignCard()); parts.push(await smsCard()); } }
   else if (group === 'help') parts.push(...(await helpCards()));
-  else if (group === 'ai') { parts.push(await aiCard()); if (isSuper()) parts.push(await aiReportCard()); }
+  else if (group === 'ai') { parts.push(await aiCard()); if (isSuper()) parts.push(await aiBilledCard(), await aiReportCard()); }
   return parts;
 }
 async function adminView(group) {

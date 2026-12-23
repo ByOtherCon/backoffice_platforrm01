@@ -1,4 +1,4 @@
-// Estimate With AI: the conversation between an estimator and the AI (Claude Opus 5.5, high effort) on one lead. It reads the lead's
+// Estimate With AI: the conversation between an estimator and the AI (Claude Opus 5.6, high effort) on one lead. It reads the lead's
 // plans and any file attached here (PlanSwift takeoff, photos, documents, a proposal to check, revised plans), follows byOther's own
 // estimating instructions, and shows each proposal as a PREVIEW first: the pricing method of each trade, flagged items, items the
 // estimating sheet does not cover, and a Create Final Proposal button that saves the Word and PDF as a new version on the lead.
@@ -107,7 +107,7 @@ export async function estimateChatView(oppId, canWrite) {
     const body = h('div', { class: 'chat-bubble' }, m.text ? markdown(m.text) : '', m.status === 'working' ? h('div', { class: 'chat-dots' }, h('i'), h('i'), h('i')) : '',
       m.status === 'error' ? h('div', { class: 'err' }, m.error || 'This answer failed. Send your message again.') : '', other.length ? h('div', { class: 'chat-files' }, other.map(fileChip)) : '',
       previews.map((f) => previewCard((data.drafts || []).find((d) => d.id === f.preview), canWrite, afterFinal, err)));
-    return h('div', { class: 'chat-msg ai' }, h('div', { class: 'chat-who' }, `AI Estimator · ${when(m.at)}`), body);
+    return h('div', { class: 'chat-msg ai' }, h('div', { class: 'chat-who' }, `AI Estimator · ${when(m.at)}${m.cost != null ? ' · cost $' + m.cost.toFixed(2) : ''}`), body);
   };
   const drawSide = () => {
     const plans = data.plans.length ? h('div', {}, data.plans.map((p) => h('div', { class: 'chat-plan' }, p.name, h('span', { class: 'muted' }, `${mb(p.size)}${p.zip ? ' · the PDFs inside are read' : ''}${p.missing ? ' · not found in SharePoint' : ''}`))))
@@ -127,7 +127,11 @@ export async function estimateChatView(oppId, canWrite) {
         [['PDF', latest.latestPdf], ['Word', latest.latestWord]].filter((x) => x[1]).map(([l, f]) => h('div', { class: 'chat-plan' }, h('strong', {}, l), ' ', h('a', { href: f.href, target: '_blank', rel: 'noopener' }, f.name), h('span', { class: 'muted' }, f.at ? ` · ${when(f.at)}` : ''))),
         (latest.gcs || []).map((g) => h('div', { class: 'chat-plan' }, h('strong', {}, g.gc + ': '), g.latestPdf ? h('a', { href: g.latestPdf.href, target: '_blank', rel: 'noopener' }, g.latestPdf.name) : h('span', { class: 'muted' }, 'no proposal yet. Ask: "make the proposal for ' + g.gc + '".')))) : '', template));
   };
+  // the line under the title: the model, what this conversation has cost so far (owner only) and the instructions it follows; redrawn with every answer
+  const modelLine = h('p', { class: 'muted', style: 'font-size:13px;margin:.4rem 0 0' });
+  const drawModel = () => { modelLine.textContent = `AI: Claude Opus 5.6, ${data.effort || 'high'} effort${data.chatCost != null ? ` · this conversation cost $${Number(data.chatCost).toFixed(2)}` : ''} · Following: ${data.instructions.label}${data.instructions.updatedAt ? ' · updated ' + when(data.instructions.updatedAt) + (data.instructions.updatedBy ? ' by ' + data.instructions.updatedBy : '') : ''}.`; };
   const draw = (stick) => {
+    drawModel();
     list.replaceChildren(...(data.messages.length ? data.messages.map(bubble) : [h('div', { class: 'chat-empty' }, h('h2', {}, 'Estimate this job with the AI'),
       h('p', { class: 'muted' }, 'It reads the plans on this lead and follows the byOther estimating sheet. Ask it anything, attach a PlanSwift takeoff or photos, or a proposal for it to check. Each proposal shows as a preview with the pricing method of every trade; press Create Final Proposal to save the Word and PDF on the lead as a new version. This conversation stays with the lead.'),
       canWrite ? h('div', { class: 'chat-starters' }, STARTERS.map((s) => h('button', { type: 'button', class: 'small', onclick: () => { box.value = s; box.focus(); } }, s))) : '')]));
@@ -178,7 +182,7 @@ export async function estimateChatView(oppId, canWrite) {
   async function afterFinal() { data = await load(); draw(false); drawSide(); loadLatest(); }
   send.onclick = submit; box.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } };
   // a new conversation starts with the next message; the one on screen stays saved on the lead
-  const newChat = () => { if (data.messages.length && !confirm('Start a new conversation? This one stays saved on the lead and you can come back to it.')) return; startNew = true; data = { ...data, messages: [], working: false }; draw(false); box.focus(); };
+  const newChat = () => { if (data.messages.length && !confirm('Start a new conversation? This one stays saved on the lead and you can come back to it.')) return; startNew = true; data = { ...data, messages: [], working: false, chatCost: data.chatCost != null ? 0 : undefined }; draw(false); box.focus(); };
   const pick = data.chats.length > 1 ? h('select', { onchange: (e) => { C.state.estChatId = e.target.value; C.render(); } }, data.chats.map((c, k) => h('option', { value: c.id }, `${k === 0 ? 'Latest conversation' : 'Conversation'} · started ${when(c.startedAt)} · ${c.messages} messages`))) : ''; if (pick) pick.value = data.chatId;
   const instr = h('button', { class: 'small', type: 'button', onclick: () => instructionsModal().catch((e) => notice(err, e.message)) }, 'Estimating Instructions');
   const needs = h('button', { class: 'small', type: 'button', title: 'Items the AI could not find in the estimating sheet, from every job', onclick: () => needsUpdateModal().catch((e) => notice(err, e.message)) }, 'Needs Update List');
@@ -189,7 +193,7 @@ export async function estimateChatView(oppId, canWrite) {
       h('div', { class: 'row', style: 'gap:.4rem;flex-wrap:wrap' }, pick, canWrite ? h('button', { class: 'small', type: 'button', onclick: newChat }, 'New Conversation') : '', instr, needs, learned)),
     data.aiConnected ? '' : h('p', { class: 'err' }, 'AI is not connected yet. The owner adds the Anthropic API key on the server; then this works.'),
     sheetLine(data.sheet),
-    h('p', { class: 'muted', style: 'font-size:13px;margin:.4rem 0 0' }, `AI: Claude Opus 5.5, ${data.effort || 'high'} effort · Following: ${data.instructions.label}${data.instructions.updatedAt ? ' · updated ' + when(data.instructions.updatedAt) + (data.instructions.updatedBy ? ' by ' + data.instructions.updatedBy : '') : ''}.`),
+    modelLine,
     tradesCard(), side, list, err,
     chips, h('div', { class: 'chat-compose' }, attach, box, send), h('p', { class: 'muted', style: 'font-size:12px;margin:.3rem 0 0' }, 'Enter sends, Shift+Enter starts a new line. Attach a PlanSwift takeoff, photos, a proposal to check, or revised plans. Every proposal shows as a preview first; the Word and PDF are made when you press Create Final Proposal. The first answer on a full plan set can take a few minutes.'))]);
 }

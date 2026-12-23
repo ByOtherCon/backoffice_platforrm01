@@ -47,7 +47,9 @@ test('alerts and deadlines: overdue notice first, then what is due soon; each li
 });
 
 test('the list is editable: start date, active flag and the notice to owner status (a sent notice needs its date); a project manager sees only theirs and cannot edit', async () => {
-  assert.equal((await call('PUT', `/api/projects/${C}`, { startDate: shift(today, 9) }, owner)).status, 200); assert.equal((await home()).rows.find((r) => r.id === C).startDate, shift(today, 9));
+  // a new start date that stays in this year (9 days ahead runs into next year in late December, and the counts below are this year's)
+  const moved = shift(today, 9).startsWith(String(year)) ? shift(today, 9) : shift(today, -9);
+  assert.equal((await call('PUT', `/api/projects/${C}`, { startDate: moved }, owner)).status, 200); assert.equal((await home()).rows.find((r) => r.id === C).startDate, moved);
   assert.equal((await call('PUT', `/api/projects/${C}`, { startDate: 'soon' }, owner)).status, 400);
   assert.equal((await call('PUT', `/api/projects/${A}/nto`, { status: 'Sent' }, owner)).status, 400); assert.equal((await call('PUT', `/api/projects/${A}/nto`, { status: 'Sent', sentDate: today }, owner)).status, 200);
   let d = await home(); assert.equal(d.rows.find((r) => r.id === A).nto.status, 'Sent'); assert.deepEqual([d.summary.ntoNeeded, d.summary.ntoOverdue], [2, 0]); assert.ok(!d.alerts.some((x) => /Overdue: Alpha/.test(x.title)));

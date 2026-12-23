@@ -98,13 +98,6 @@ test('receipt parsing with AI: structured lines, project guess, supplier match, 
   ai.setFetch(mockClaude(HD, [])); assert.equal((await upload('/api/receipts/parse', Buffer.from('a,b\n1,2'), 'x.csv', asst)).body.aiError.includes('PDF, PNG or JPG'), true);
 });
 
-test('usage cap: when the monthly budget is used up, reading stops but entry by hand still works', async () => {
-  assert.equal((await call('PUT', '/api/settings/ai', { monthlyTokenCap: 1000 }, sub)).status, 403);
-  assert.equal((await call('PUT', '/api/settings/ai', { monthlyTokenCap: 1000 }, owner)).status, 200);
-  const r = await upload('/api/receipts/parse', mkPdf(), 'hd3.pdf', asst); assert.match(r.body.aiError, /cap/);
-  await call('PUT', '/api/settings/ai', { monthlyTokenCap: 2000000 }, owner);
-});
-
 test('a Home Depot receipt is split: materials to a project trade, tools to company overhead; tax is shared to the cent', async () => {
   const doc = (await q(`SELECT id FROM documents WHERE category='Receipt' LIMIT 1`))[0].id;
   const body = (o = {}) => ({ supplierName: 'The Home Depot', reference: '8573 00412 91837', date: '2026-10-28', tax: 15, paid: true, documentId: doc, source: 'AI', total: 165,

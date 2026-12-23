@@ -1,6 +1,6 @@
 # Admin
 
-Admin holds the lists every other tab picks from, the company settings, the outside connections, the AI limits, and these help pages. The Super Admin and Sub Admins see it, and so does anyone with the Admin Lists area (Exec Assistants have it by default).
+Admin holds the lists every other tab picks from, the company settings, the outside connections, what the AI costs, and these help pages. The Super Admin and Sub Admins see it, and so does anyone with the Admin Lists area (Exec Assistants have it by default).
 
 ## How It Works
 
@@ -9,7 +9,7 @@ Admin has five groups. Click a name under the **Admin** heading to switch.
 - **Lists**: vendors, subcontractors, employees, trades and GCs.
 - **Company**: people and access, deleted projects, past records brought in from QuickBooks, time clock rules, lead clean-up rules, company overhead and login time.
 - **Connections**: Google sign-in, the Gmail bid feed, SharePoint, QuickBooks, DocuSign and text messages. Only the Super Admin and Sub Admins see this group.
-- **AI**: the monthly AI limit and who used how much.
+- **AI**: what the AI costs, as it is used and as Anthropic bills it, and who has used how much.
 - **Help**: a page for each tab on how it works and how to fill it out, then the monthly release notes (what changed and why).
 
 Each section folds away under its own title. Click the title to open or close it. **Open All** and **Close All** do every section at once, and the **Find a section…** box hides the ones whose title does not match what you type. This browser remembers which sections you left open.
@@ -237,17 +237,27 @@ Times are Eastern. To check, type a 10-digit U.S. mobile number and click **Send
 
 ### AI Reading (AI)
 
-Shows whether AI reading is connected, the tokens used this month and the documents read.
+Shows whether AI reading is connected, the tokens used this month and the documents read. There is no monthly limit on AI use.
 
-1. The owner types the **Monthly Cap (Tokens)**, a whole number. The default is 2,000,000.
-2. Click **Save Cap**.
+### Monthly AI Bill (AI, Owner Only)
+
+One month at a time: what the platform worked out next to what Anthropic actually billed.
+
+1. Pick the month at the top right. This month is shown first.
+2. **Platform Figure** is the total of every AI call that month, priced the moment each call finished.
+3. **Billed By Anthropic** is Anthropic's own number, with the time it is current through, and **Difference** is the gap. The table below shows each day both ways.
+
+- Anthropic's numbers arrive 4 to 24 hours after the calls, so today and yesterday usually show less than the platform figure. The gap closes on its own.
+- Days and months are UTC, as Anthropic bills.
+- Credits and auto-reload charges are not part of this report. They are in the Anthropic Console under Billing.
+- To turn on **Billed By Anthropic**, the owner creates an Admin API key in the Anthropic Console (Settings, Admin Keys) and adds it on Render as **ANTHROPIC_ADMIN_KEY**. Never paste the key anywhere else. When **ANTHROPIC_WORKSPACE_ID** is also set on Render, only this platform's workspace is counted; otherwise the whole Anthropic account is.
 
 ### AI Usage And Spending (AI, Owner Only)
 
-Calls and tokens by person, by task, by person and task, by day, by month, and the latest calls. Pick 7 days, 30 days, 90 days or 1 year at the top.
+Calls, tokens and dollars by person, by task, by person and task, by day, by month, and the latest calls with the model used. Pick 7 days, 30 days, 90 days or 1 year at the top. **This Month So Far** is the running total for the month, updated with every call.
 
-1. Type the **Input** and **Output** prices, in US dollars per million tokens, from Anthropic's pricing page.
-2. Click **Save Prices**. The tables then show estimated dollars.
+- Each call is priced from Anthropic's list prices when it finishes. Plan pages the AI already has in its short-term memory (the cache) are counted at the lower cache price. **Prices Used** at the bottom lists them.
+- A call to a model with no price on file is counted in calls and tokens but not in dollars, and the page says how many.
 
 ## Rules And Why
 
@@ -267,6 +277,7 @@ Calls and tokens by person, by task, by person and task, by day, by month, and t
 - Past bills and 2026 jobs are never added twice. Payments for those bills waiting on QuickBooks Costs are set aside, and you are told to remove any already in Job Costing. Why: the same cost must not count twice.
 - Changing the overtime rules or a rate does not change labor cost already on projects until **Recalculate Past Labor** is clicked. Lunch and rounding apply only to days clocked out after the change. Why: past job costs should not move by surprise.
 - Each text alert goes once a day per person, only to people with a phone number. Anyone can reply STOP. Why: texts must be wanted and few.
-- When the monthly AI cap is reached, AI reading stops until next month or until the owner raises it. Everything still works by hand. Why: it keeps the AI bill in check.
-- AI dollar amounts are estimates from the prices typed in. Why: the Anthropic bill is the real number.
+- There is no monthly limit on AI use; the owner watches the spending on **Monthly AI Bill** and **AI Usage And Spending** instead. Why: the owner asked for no limit, so AI work is never stopped part way.
+- Each AI call keeps the dollar amount worked out when it was made, from Anthropic's list prices. A later price change does not change past calls. Why: the spending should be known as it happens and stay the same afterwards.
+- Anthropic's billed amount is the real number. The platform figure is shown next to it so a gap is easy to see. Why: Anthropic can apply discounts or change a figure later.
 - Connections is shown only to the Super Admin and Sub Admins. Why: these are company-wide settings.

@@ -21,7 +21,7 @@ const today = todayEastern();
 // ---- a stand-in for the AI service: it keeps every request, takes file uploads, and answers a conversation with whatever `script` holds next
 let uploads = [], requests = [], script = [], fileSeq = 0; const unreadable = new Set(), counted = [];
 const sse = (events) => events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
-const startMsg = (usage = { input_tokens: 120, cache_creation_input_tokens: 9000, cache_read_input_tokens: 0, output_tokens: 1 }) => ({ type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], usage } });
+const startMsg = (usage = { input_tokens: 120, cache_creation_input_tokens: 9000, cache_read_input_tokens: 0, output_tokens: 1 }) => ({ type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-6', content: [], usage } });
 const endMsg = (reason, out = 50) => [{ type: 'message_delta', delta: { stop_reason: reason }, usage: { output_tokens: out } }, { type: 'message_stop' }];
 const textAnswer = (...pieces) => sse([startMsg(), { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } }, { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig-abc' } }, { type: 'content_block_stop', index: 0 },
   { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } }, ...pieces.map((t) => ({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: t } })), { type: 'content_block_stop', index: 1 }, ...endMsg('end_turn')]);
@@ -121,15 +121,16 @@ test('the plans already on the lead are used: nothing is asked for again, each f
   assert.equal((await call('POST', `/api/opportunities/${oid}/plans`, pdf('cover sheet'), est, 'G-0.0 Cover.pdf')).status, 200);
   assert.equal((await call('POST', `/api/opportunities/${oid}/plans`, zipOf([['A-1.0 Floor Plan.pdf', pdf('a1'), false], ['A-2.0 RCP.pdf', pdf('a2'), true]]), est, 'Bid Set.zip')).status, 200);
   let c = await chat(); assert.deepEqual(c.plans.map((p) => [p.name, p.zip]), [['G-0.0 Cover.pdf', false], ['Bid Set.zip', true]]); assert.equal(c.chatId, null); assert.equal(c.aiConnected, true);
-  assert.deepEqual([c.model, c.effort], ['claude-opus-5-5', 'high']);
+  assert.deepEqual([c.model, c.effort], ['claude-opus-5-6', 'high']);
   assert.equal((await call('POST', `/api/opportunities/${oid}/estimate-chat`, { text: 'hi' }, pm)).status, 403);
   script = [textAnswer('Here is the ', 'demolition scope.')];
   const ids = await say('Read these plans and list the demolition scope.');
   assert.deepEqual(uploads.map((u) => [u.name, u.head]), [['G-0.0 Cover.pdf', '%PDF-'], ['A-1.0 Floor Plan.pdf', '%PDF-'], ['A-2.0 RCP.pdf', '%PDF-']]);
   const rq = requests[0].body, first = rq.messages[0].content;
-  // always Claude Opus 5.5 at high effort, thinking as much as it needs; never another model
-  assert.equal(rq.stream, true); assert.equal(rq.model, 'claude-opus-5-5'); assert.deepEqual(rq.output_config, { effort: 'high' }); assert.deepEqual(rq.thinking, { type: 'adaptive' }); assert.equal(rq.fallbacks, undefined); assert.equal(requests[0].headers['anthropic-beta'], undefined);
-  process.env.ANTHROPIC_ESTIMATE_MODEL = 'claude-sonnet-5-5'; assert.equal(ai.chatModel(), 'claude-opus-5-5'); delete process.env.ANTHROPIC_ESTIMATE_MODEL;
+  // always Claude Opus 5.6 at high effort, thinking as much as it needs; never another model. Earlier thinking that no longer matches the
+  // conversation (the sheet or instructions changed, or the chat began on Opus 5.5) is left out instead of the answer being refused.
+  assert.equal(rq.stream, true); assert.equal(rq.model, 'claude-opus-5-6'); assert.deepEqual(rq.output_config, { effort: 'high' }); assert.deepEqual(rq.thinking, { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } }); assert.equal(rq.fallbacks, undefined); assert.equal(requests[0].headers['anthropic-beta'], 'thinking-binding-controls-2026-08-01');
+  process.env.ANTHROPIC_ESTIMATE_MODEL = 'claude-sonnet-5-5'; assert.equal(ai.chatModel(), 'claude-opus-5-6'); delete process.env.ANTHROPIC_ESTIMATE_MODEL;
   assert.match(rq.system[0].text, /byOther Construction — Estimating Skill/); assert.match(rq.system[0].text, /How byOther proposals are written/); assert.deepEqual(rq.system[0].cache_control, { type: 'ephemeral' });
   assert.deepEqual(first.filter((b) => b.type === 'document').map((b) => [b.source.type, b.source.file_id, b.title]), [['file', 'file_1', 'G-0.0 Cover.pdf'], ['file', 'file_2', 'A-1.0 Floor Plan.pdf'], ['file', 'file_3', 'A-2.0 RCP.pdf']]);
   assert.deepEqual(first[2].cache_control, { type: 'ephemeral' });   // the plans are cached for the turns that follow
@@ -137,7 +138,10 @@ test('the plans already on the lead are used: nothing is asked for again, each f
   assert.deepEqual(rq.tools.map((t) => t.name), ['preview_proposal']); assert.equal(rq.tool_choice, undefined);
   c = await chat(); assert.equal(c.chatId, ids.chatId); assert.deepEqual(c.messages.map((m) => [m.role, m.status, m.text]), [['user', 'done', 'Read these plans and list the demolition scope.'], ['assistant', 'done', 'Here is the demolition scope.']]);
   assert.equal(c.messages[0].who, 'Juliana'); assert.equal(c.working, false);
-  const [use] = await q(`SELECT kind, model, input_tokens, output_tokens, cache_write_tokens FROM ai_usage WHERE kind='estimate'`); assert.deepEqual([use.model, use.input_tokens, use.output_tokens, use.cache_write_tokens], ['claude-opus-5-5', 9120, 50, 9000]);
+  const [use] = await q(`SELECT kind, model, input_tokens, output_tokens, cache_write_tokens FROM ai_usage WHERE kind='estimate'`); assert.deepEqual([use.model, use.input_tokens, use.output_tokens, use.cache_write_tokens], ['claude-opus-5-6', 9120, 50, 9000]);
+  // the answer's cost (120 plain input at $4, 9,000 cache write at $5, 50 out at $20 per million) is kept; only the owner is shown it
+  assert.equal(Number((await q(`SELECT cost_usd FROM estimate_messages WHERE id=$1`, [c.messages[1].id]))[0].cost_usd), 0.04648); assert.equal(c.messages[1].cost, undefined); assert.equal(c.chatCost, undefined);
+  const oc = (await call('GET', `/api/opportunities/${oid}/estimate-chat`, null, owner)).body; assert.equal(oc.messages[1].cost, 0.04648); assert.equal(oc.messages[0].cost, null); assert.equal(oc.chatCost, 0.05);
 });
 
 test('a proposal shows as a preview first (nothing saved); Create Final Proposal makes the .pdf and .docx as version 1 in the template, prices in whole dollars rounded up', async () => {

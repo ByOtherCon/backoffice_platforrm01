@@ -1,21 +1,22 @@
 // Claude calls: receipts and invoices now; plan takeoff next. Needs ANTHROPIC_API_KEY on the server.
 import { q } from './db.js';
 import { bad, HttpError } from './http.js';
+import { costUsd } from './aiPrices.js';
 
 const MODEL = () => process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
 let fetchImpl = (...a) => fetch(...a);
 export const setFetch = (f) => { fetchImpl = f; };
+export const aiFetch = (...a) => fetchImpl(...a);
 export const aiConnected = () => !!process.env.ANTHROPIC_API_KEY;
 
+// There is no monthly cap (the owner's rule, Dec 23): this only reports what was used this month.
 export async function usageThisMonth() {
-  const [r] = await q(`SELECT COALESCE(SUM(COALESCE(input_tokens,0)+COALESCE(output_tokens,0)),0)::int AS tokens, COUNT(*)::int AS calls FROM ai_usage WHERE created_at >= date_trunc('month', now())`);
-  const [s] = await q(`SELECT value FROM app_settings WHERE key='ai'`);
-  return { ...r, cap: s?.value?.monthlyTokenCap ?? 2000000 };
+  const [r] = await q(`SELECT COALESCE(SUM(COALESCE(input_tokens,0)+COALESCE(output_tokens,0)),0)::bigint AS tokens, COUNT(*)::int AS calls, COALESCE(SUM(cost_usd),0)::float AS cost FROM ai_usage WHERE created_at >= date_trunc('month', now())`);
+  return { tokens: Number(r.tokens), calls: r.calls, cost: Math.round(r.cost * 100) / 100 };
 }
 // One structured call: the model must answer through `tool`, so results always match the schema.
 export async function callClaude({ userId, kind, label = null, system, bytes, mime, prompt, tool, maxTokens = 4000 }) {
   if (!aiConnected()) throw new HttpError(503, 'AI is not connected yet. The file is saved; enter the details by hand, or connect the Anthropic API key on the server.');
-  const u = await usageThisMonth(); if (u.tokens >= u.cap) throw new HttpError(429, 'The monthly AI usage cap has been reached. A Super Admin can raise it in Settings.');
   const content = [];
   if (bytes) { // a PDF or image goes in with the question; text-only calls (email reading) pass no file
     const isPdf = mime === 'application/pdf', isImg = /^image\/(png|jpeg)$/.test(mime);
@@ -41,7 +42,7 @@ export async function callClaude({ userId, kind, label = null, system, bytes, mi
     call = (out.content || []).find((c) => c.type === 'tool_use' && c.name === tool.name) ?? null;
     if (!call) messages = [...messages, { role: 'assistant', content: (out.content || []).filter((c) => c.type === 'text').map((c) => ({ type: 'text', text: c.text })).concat(out.content?.some((c) => c.type === 'text') ? [] : [{ type: 'text', text: '(no result)' }]) }, { role: 'user', content: [{ type: 'text', text: `Call the ${tool.name} tool now with the result. Do not write anything else.` }] }];
   }
-  await q('INSERT INTO ai_usage(user_id,kind,label,model,input_tokens,output_tokens) VALUES ($1,$2,$3,$4,$5,$6)', [userId, kind, label ? String(label).slice(0, 200) : null, MODEL(), inTok || null, outTok || null]);
+  await q('INSERT INTO ai_usage(user_id,kind,label,model,input_tokens,output_tokens,cost_usd) VALUES ($1,$2,$3,$4,$5,$6,$7)', [userId, kind, label ? String(label).slice(0, 200) : null, MODEL(), inTok || null, outTok || null, costUsd({ model: MODEL(), input: inTok, output: outTok })]);
   if (!call) throw new HttpError(502, 'The AI returned no readable result. Try again or enter the details by hand.');
   return call.input;
 }
@@ -49,8 +50,9 @@ export async function callClaude({ userId, kind, label = null, system, bytes, mi
 // ------------------------------------------------------------------ conversations (the estimating chat)
 const baseHeaders = () => ({ 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', ...(process.env.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': process.env.ANTHROPIC_WORKSPACE_ID } : {}) });
 const said = async (res) => res.json().then((j) => String(j?.error?.message || j?.error?.type || '').replace(/\s+/g, ' ').slice(0, 300)).catch(() => '');
-// Estimate With AI always runs on Claude Opus 5.5 at high effort (the owner's rule): no setting or fallback swaps it for another model.
-export const ESTIMATE_MODEL = 'claude-opus-5-5', ESTIMATE_EFFORT = 'high';
+// Estimate With AI always runs on Claude Opus 5.6 at high effort (the owner's rule; Opus 5.5 until Dec 23): no setting or fallback swaps it
+// for another model. Opus 5.6 needs the Anthropic organization to keep data 30 days (no zero data retention); the service says so if not.
+export const ESTIMATE_MODEL = 'claude-opus-5-6', ESTIMATE_EFFORT = 'high';
 export const chatModel = () => ESTIMATE_MODEL;
 // Sends a file to the AI service once, so a long conversation can keep referring to it instead of sending it again every time.
 export async function uploadAiFile(filePath, name, mime = 'application/pdf') {
@@ -63,14 +65,15 @@ export async function uploadAiFile(filePath, name, mime = 'application/pdf') {
 // One answer in a conversation, streamed. `onText` gets each piece of text as it arrives; `onThinking` is called while the model is
 // working something through before it writes. Returns the full content blocks exactly as the service sent them (thinking included: they go
 // back unchanged on the next request), why it stopped, and what it used. The model thinks as much as the task needs (adaptive) at the
-// effort given; Opus 5.5 cannot turn thinking off.
+// effort given; Opus 5.6 cannot turn thinking off. Earlier thinking is checked against the conversation it came from: when the instructions
+// or the estimating sheet changed since (they are read fresh for every answer), or a chat began on Opus 5.5, that earlier thinking is left out
+// instead of the request being refused ("drop_block"). The answer still sees every message and file.
 export async function streamClaude({ userId, kind, label = null, system, messages, tools = [], maxTokens = 64000, effort = ESTIMATE_EFFORT, onText = () => {}, onThinking = () => {} }) {
   if (!aiConnected()) throw new HttpError(503, 'AI is not connected yet. Connect the Anthropic API key on the server.');
-  const u = await usageThisMonth(); if (u.tokens >= u.cap) throw new HttpError(429, 'The monthly AI usage cap has been reached. A Super Admin can raise it in Settings.');
-  const model = chatModel(), body = { model, max_tokens: maxTokens, stream: true, thinking: { type: 'adaptive' }, output_config: { effort }, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages, ...(tools.length ? { tools } : {}) };
+  const model = chatModel(), body = { model, max_tokens: maxTokens, stream: true, thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } }, output_config: { effort }, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages, ...(tools.length ? { tools } : {}) };
   const ctl = new AbortController(); let idle; const alive = () => { clearTimeout(idle); idle = setTimeout(() => ctl.abort(), 5 * 60000); }; alive();
-  const send = () => fetchImpl('https://api.anthropic.com/v1/messages', { method: 'POST', signal: ctl.signal, headers: { ...baseHeaders(), 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }; const blocks = []; let stop = null, served = model;
+  const send = () => fetchImpl('https://api.anthropic.com/v1/messages', { method: 'POST', signal: ctl.signal, headers: { ...baseHeaders(), 'content-type': 'application/json', 'anthropic-beta': 'thinking-binding-controls-2026-08-01' }, body: JSON.stringify(body) });
+  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: null }; const blocks = []; let stop = null, served = model;
   try {
     const res = await send();
     if (!res.ok) { const why = await said(res), e = new HttpError(res.status === 429 || res.status === 529 ? 503 : 502, res.status === 429 || res.status === 529 ? `The AI service is busy right now (${res.status}). Wait a minute and send it again.` : `The AI service refused the request (${res.status}${why ? ': ' + why : ''}).`); e.api = { status: res.status, message: why }; throw e; }
@@ -91,7 +94,8 @@ export async function streamClaude({ userId, kind, label = null, system, message
     else lines((await res.text()) + '\n');
   } catch (e) { if (e?.name === 'AbortError') throw new HttpError(504, 'The AI service went quiet for too long. Send it again.'); throw e; }
   finally { clearTimeout(idle);
-    await q('INSERT INTO ai_usage(user_id,kind,label,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [userId, kind, label ? String(label).slice(0, 200) : null, served, (usage.input + usage.cacheWrite) || null, usage.output || null, usage.cacheRead || null, usage.cacheWrite || null]).catch(() => {}); }
+    usage.cost = costUsd({ model: served, input: usage.input + usage.cacheWrite, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite });
+    await q('INSERT INTO ai_usage(user_id,kind,label,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost_usd) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [userId, kind, label ? String(label).slice(0, 200) : null, served, (usage.input + usage.cacheWrite) || null, usage.output || null, usage.cacheRead || null, usage.cacheWrite || null, usage.cost]).catch(() => {}); }
   const content = blocks.filter(Boolean).map((b) => { const { _invalid, ...rest } = b; return rest; });
   return { content, invalidTools: blocks.filter((b) => b?._invalid).map((b) => b.id), stopReason: stop, usage, model: served };
 }

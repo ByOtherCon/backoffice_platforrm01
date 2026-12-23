@@ -552,9 +552,9 @@ route('DELETE', '/api/documents/:id', async ({ user, params }) => { manage(user)
 route('POST', '/api/receipts/parse', async ({ req, user }) => { manage(user); return rc.parseUpload(user, await readRaw(req), fname(req)); }, { raw: true });
 route('POST', '/api/receipts', async ({ user, body }) => { manage(user); const r = await rc.createReceipt(user, body); await va.creditAfter({ invoiceId: r.id }); return r; });   // a credit on the vendor's account pays it down
 route('GET', '/api/receipts', async ({ user }) => { manage(user); return rc.listReceipts(); });
-route('GET', '/api/ai/usage', async ({ user }) => { manage(user); return { connected: ai.aiConnected(), ...(await ai.usageThisMonth()) }; });
-route('PUT', '/api/settings/ai', async ({ user, body }) => { auth.requireRole(user, auth.SUPER); await aiu.saveSettings(body); return { ok: true }; });
+route('GET', '/api/ai/usage', async ({ user }) => { manage(user); const u = await ai.usageThisMonth(); if (!auth.SUPER.includes(user.role)) delete u.cost; return { connected: ai.aiConnected(), ...u }; });   // AI dollars are the owner's to see
 route('GET', '/api/ai/report', async ({ req, user }) => { auth.requireRole(user, auth.SUPER); return aiu.report(q1(req, 'days')); });
+route('GET', '/api/ai/billed', async ({ req, user }) => { auth.requireRole(user, auth.SUPER); return aiu.billed(q1(req, 'month')); });
 route('GET', '/api/overhead', async ({ user }) => { auth.requireRole(user, auth.APPROVERS); return oh.overview(user); });
 route('POST', '/api/overhead', async ({ user, body }) => { auth.requireRole(user, auth.SUPER); return oh.create(body); });
 route('PUT', '/api/overhead/:id', async ({ user, params, body }) => { auth.requireRole(user, auth.SUPER); return oh.update(uuid(params.id), body); });

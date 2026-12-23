@@ -78,7 +78,7 @@ For office staff and Estimators.
 
 ### Company
 
-- **AI usage (tokens and estimated cost)**: Super Admin only.
+- **AI usage (tokens and cost)**: one line per AI call, with the cost worked out when it was made. Super Admin only.
 - **Overhead spread by project**: overhead share and profit after overhead. Super Admin and Sub Admin only.
 
 ## How To Fill It Out

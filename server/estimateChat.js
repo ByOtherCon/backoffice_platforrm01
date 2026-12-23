@@ -1,4 +1,4 @@
-// Estimating with AI: a conversation on a lead, between an estimator and Claude (always Opus 5.5 at high effort), that reads the lead's
+// Estimating with AI: a conversation on a lead, between an estimator and Claude (always Opus 5.6 at high effort), that reads the lead's
 // plans and any files the estimator attaches (PlanSwift takeoffs, photos, documents, a proposal to check, revised plans) and follows
 // byOther's own estimating instructions (the estimating sheet) and the way byOther proposals are written. The conversation is kept on
 // the lead. When a proposal is ready, Claude hands the content to the app as a PREVIEW: the estimator sees it (PDF marked PREVIEW, the
@@ -152,11 +152,11 @@ const oppFor = async (id) => { const [o] = await q('SELECT * FROM opportunities 
 // ------------------------------------------------------------------ reading a conversation
 const STALE = `status='working' AND updated_at < now() - interval '12 minutes'`;
 export async function getChat(user, opportunityId, chatId = null) {
-  const o = await oppFor(opportunityId);
+  const o = await oppFor(opportunityId), owner = user?.role === 'Super Admin';   // what each answer cost: shown to the owner only
   await q(`UPDATE estimate_messages SET status='error', error='This answer was interrupted (the server restarted or the AI service stopped). Send your message again.' WHERE ${STALE}`);
   const chats = await q('SELECT c.id, c.created_at, (SELECT count(*)::int FROM estimate_messages m WHERE m.chat_id=c.id) AS n FROM estimate_chats c WHERE c.opportunity_id=$1 ORDER BY c.created_at DESC', [opportunityId]);
   const cur = chatId ? chats.find((c) => c.id === chatId) : chats[0];
-  const msgs = cur ? await q(`SELECT m.id, m.role, m.body, m.status, m.error, m.files, m.created_at, u.name AS who FROM estimate_messages m LEFT JOIN app_users u ON u.id=m.user_id WHERE m.chat_id=$1 ORDER BY m.seq`, [cur.id]) : [];
+  const msgs = cur ? await q(`SELECT m.id, m.role, m.body, m.status, m.error, m.files, m.created_at, m.cost_usd, u.name AS who FROM estimate_messages m LEFT JOIN app_users u ON u.id=m.user_id WHERE m.chat_id=$1 ORDER BY m.seq`, [cur.id]) : [];
   let plans = []; try { plans = (await planSources(opportunityId)).map((p) => ({ name: p.name, size: p.size, where: p.where, zip: p.zip, missing: !!p.missing })); } catch { /* shown without the list */ }
   const proposals = await q(`SELECT id, name, version, created_at FROM opportunity_files WHERE opportunity_id=$1 AND version IS NOT NULL AND sp_removed_at IS NULL ORDER BY version DESC, name`, [opportunityId]);
   const ins = await getInstructions();
@@ -167,7 +167,8 @@ export async function getChat(user, opportunityId, chatId = null) {
     sheet: await estimatingSheet().then((x) => ({ connected: x.connected, folderUrl: x.folderUrl ?? null, files: x.files, problems: x.problems })).catch(() => null),
     drafts: drafts.map((d) => draftView(o, d)), attachments: waiting.map((a) => ({ id: a.id, name: a.name, purpose: a.purpose, size: Number(a.size) })), instructions: { label: ins.label, updatedAt: ins.updatedAt, updatedBy: ins.updatedBy, custom: ins.custom }, template: await templateInfo(),
     chats: chats.map((c) => ({ id: c.id, startedAt: c.created_at, messages: c.n })), plans, proposals: proposals.map((p) => ({ id: p.id, name: p.name, version: p.version, at: p.created_at })),
-    messages: msgs.map((m) => ({ id: m.id, role: m.role, text: m.body, status: m.status, error: m.error, files: m.files || [], at: m.created_at, who: m.who })), working: msgs.some((m) => m.status === 'working') };
+    messages: msgs.map((m) => ({ id: m.id, role: m.role, text: m.body, status: m.status, error: m.error, files: m.files || [], at: m.created_at, who: m.who, ...(owner ? { cost: m.cost_usd == null ? null : Number(m.cost_usd) } : {}) })),
+    ...(owner ? { chatCost: Math.round(msgs.reduce((n, m) => n + Number(m.cost_usd || 0), 0) * 100) / 100 } : {}), working: msgs.some((m) => m.status === 'working') };
 }
 
 // ------------------------------------------------------------------ sending a message
@@ -244,6 +245,7 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
   let shown = '', last = 0, saving = Promise.resolve(); const files = [];
   const show = (force = false) => { const now = Date.now(); if (!force && now - last < 700) return; last = now; const body = shown; saving = saving.then(() => q(`UPDATE estimate_messages SET body=$2, updated_at=now() WHERE id=$1 AND status='working'`, [assistantMessageId, body])).catch(() => {}); };
   const note = (s) => { shown = s; show(true); };
+  let spent = 0;   // what this answer has cost so far, kept even if a later step fails
   try {
     const [chat] = await q('SELECT docs FROM estimate_chats WHERE id=$1', [chatId]), [um] = await q('SELECT body FROM estimate_messages WHERE id=$1', [userMessageId]);
     // plans: everything on the lead, sent to the AI service once. New ones since the last message are attached to this message.
@@ -296,6 +298,7 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
         texts.unshift(bad.map((b) => `_${b.name} was left out of this answer: ${fixFor(b.name, b.size)}_`).join('\n\n'));
         msgs = await scrub(msgs); turn.splice(0, turn.length, ...(await scrub(turn))); step--; continue;
       }
+      spent += r.usage?.cost || 0;
       const said = r.content.filter((c) => c.type === 'text').map((c) => c.text).join('').trim(); if (said) texts.push(said);
       turn.push({ role: 'assistant', content: r.content });
       if (r.stopReason === 'tool_use') {
@@ -314,12 +317,12 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
       break;
     }
     await saving;
-    await q(`UPDATE estimate_messages SET body=$2, blocks=$3, files=$4, status='done', error=NULL, updated_at=now() WHERE id=$1`, [assistantMessageId, texts.join('\n\n') || (files.length ? 'The preview is ready.' : '(no answer)'), JSON.stringify(turn), JSON.stringify(files)]);
+    await q(`UPDATE estimate_messages SET body=$2, blocks=$3, files=$4, status='done', error=NULL, cost_usd=$5, updated_at=now() WHERE id=$1`, [assistantMessageId, texts.join('\n\n') || (files.length ? 'The preview is ready.' : '(no answer)'), JSON.stringify(turn), JSON.stringify(files), spent || null]);
   } catch (e) {
     await saving;
     const msg = e instanceof HttpError ? e.message : 'Something went wrong while answering. Send your message again.'; if (!(e instanceof HttpError)) console.error('estimate chat', e);
     if (/file/i.test(msg) && /(not found|expired|deleted|invalid)/i.test(msg)) await forgetPlans(o.id).catch(() => {});   // the service lost a plan file: it is sent again next time
-    await q(`UPDATE estimate_messages SET status='error', error=$2, files=$3, updated_at=now() WHERE id=$1`, [assistantMessageId, msg, JSON.stringify(files)]).catch(() => {});
+    await q(`UPDATE estimate_messages SET status='error', error=$2, files=$3, cost_usd=$4, updated_at=now() WHERE id=$1`, [assistantMessageId, msg, JSON.stringify(files), spent || null]).catch(() => {});
   }
 }
 

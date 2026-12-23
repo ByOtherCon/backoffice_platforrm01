@@ -156,6 +156,8 @@ The **Send Bid Date** bookmark does the same in one click: drag it to your bookm
 
 - **New Conversation** starts a fresh chat; the old one stays on the lead.
 - **Estimating Instructions**, **Needs Update List** and **What The AI Learned** show what the AI follows and has learned.
+- The chat always runs on Claude Opus 5.6 at high effort. The line under the title says so.
+- The owner also sees what each answer cost, next to its time, and what the whole conversation has cost so far.
 
 ### Bid dates on your calendar
 
@@ -186,3 +188,5 @@ The **Send Bid Date** bookmark does the same in one click: drag it to your bookm
 - The clean-up never moves a lead with no due date, a lead brought back or taken on by hand after its bid date, or anything submitted. Why: those were done on purpose.
 - Only the owner and Sub Admins change the clean-up rules and the target margin. Only the owner changes the AI instructions and the proposal template. Why: these affect every estimator's work.
 - Keep your calendar link private. Why: anyone with the link can see the bid list.
+- The estimating chat always runs on Claude Opus 5.6 at high effort, with no setting to change it. Why: the owner chose the strongest model for pricing, and every estimate should come from the same one.
+- Only the owner sees what an answer cost. Why: AI spending is the owner's to watch.

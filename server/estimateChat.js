@@ -22,6 +22,7 @@ import { proposalSpec, proposalDocx, proposalPdf, priceText, defaultTemplate, ch
 import { saveFile, checkFile, sha256 as shaOf, UPLOAD_DIR } from './documents.js';
 import { matchTrades } from './estimating.js';
 import { learnedNotes } from './aiVsSubmitted.js';
+import { arithmetic, sheetRates, checkNote } from './mathCheck.js';
 import * as folders from './folders.js';
 import * as SP from './sharepoint.js';
 import { cleanName, todayEastern } from '../src/lib/estimating.ts';
@@ -324,7 +325,7 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
         for (const c of r.content.filter((x) => x.type === 'tool_use')) {
           if (c.name !== PREVIEW_TOOL.name || r.invalidTools.includes(c.id)) { results.push({ type: 'tool_result', tool_use_id: c.id, is_error: true, content: r.invalidTools.includes(c.id) ? 'The proposal content did not arrive complete. Send preview_proposal again with the full content.' : 'That tool is not available here.' }); continue; }
           try { note([texts.join('\n\n'), 'Making the preview…'].filter(Boolean).join('\n\n')); const d = await createDraft(user, o, chatId, assistantMessageId, c.input); files.push({ preview: d.id, seq: d.seq, kind: 'Preview', name: `Preview ${d.seq}` });
-            results.push({ type: 'tool_result', tool_use_id: c.id, content: `Preview ${d.seq} is on the estimator's screen, marked PREVIEW, with a Create Final Proposal button: ${d.spec.trades.map((t) => `${t.title} ${priceText(t.total)}`).join('; ')}.${d.blank.length ? ` No price yet: ${d.blank.join(', ')}.` : ''}${d.spec.needsUpdate.length ? ` ${d.spec.needsUpdate.length} needs-update item${d.spec.needsUpdate.length === 1 ? ' was' : 's were'} added to the company list.` : ''} The final files are made only when the estimator presses the button. Do not repeat the proposal text; say in a sentence or two what still needs their attention.` }); }
+            results.push({ type: 'tool_result', tool_use_id: c.id, content: `Preview ${d.seq} is on the estimator's screen, marked PREVIEW, with a Create Final Proposal button: ${d.spec.trades.map((t) => `${t.title} ${priceText(t.total)}`).join('; ')}.${d.blank.length ? ` No price yet: ${d.blank.join(', ')}.` : ''}${d.spec.needsUpdate.length ? ` ${d.spec.needsUpdate.length} needs-update item${d.spec.needsUpdate.length === 1 ? ' was' : 's were'} added to the company list.` : ''} The final files are made only when the estimator presses the button.${checkNote(d.problems)} Do not repeat the proposal text; say in a sentence or two what still needs their attention.` }); }
           catch (e) { results.push({ type: 'tool_result', tool_use_id: c.id, is_error: true, content: `No preview made: ${String(e?.message || e).slice(0, 300)}` }); }
         }
         turn.push({ role: 'user', content: results }); continue;
@@ -361,20 +362,23 @@ function draftView(o, d) {
   let spec; try { spec = proposalSpec(d.input, defaultsFor(o)); } catch { return { id: d.id, seq: d.seq, at: d.created_at, broken: true }; }
   return { id: d.id, seq: d.seq, at: d.created_at, messageId: d.message_id, createdFor: spec.createdFor, revision: spec.revision, basedOn: String(d.input?.basedOn || '').slice(0, 200) || null,
     trades: spec.trades.map((t) => ({ name: t.title, total: t.total, method: t.method, lines: t.lines.length })), total: sumWhole(spec), flagged: spec.flagged, needsUpdate: spec.needsUpdate,
+    checks: { problems: [...arithmetic(spec.trades), ...(d.checks?.sheet || [])], lines: spec.trades.reduce((n, t) => n + (t.method?.lines?.length || 0), 0) },
     final: d.final_version > 0 ? { version: d.final_version, files: d.final_files || [], at: d.final_at } : null };
 }
 // A preview from the AI: checked like a final one, numbered, kept with the conversation. Its needs-update items join the company list.
 export async function createDraft(user, o, chatId, messageId, input) {
   const spec = specFor(o, input);
+  const sheet = await estimatingSheet().catch(() => null), sheetProblems = sheetRates(spec.trades, sheet?.text || '');   // rates checked against the sheet in use now
+  const problems = [...arithmetic(spec.trades), ...sheetProblems];
   const row = await tx(async (t) => {
     await t('SELECT id FROM opportunities WHERE id=$1 FOR UPDATE', [o.id]);
     const [{ n }] = await t('SELECT COALESCE(MAX(seq),0)+1 AS n FROM estimate_drafts WHERE opportunity_id=$1', [o.id]);
-    const [r] = await t('INSERT INTO estimate_drafts(opportunity_id,chat_id,message_id,seq,input,created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, seq', [o.id, chatId, messageId, n, JSON.stringify(input), user.id]);
+    const [r] = await t('INSERT INTO estimate_drafts(opportunity_id,chat_id,message_id,seq,input,created_by,checks) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, seq', [o.id, chatId, messageId, n, JSON.stringify(input), user.id, JSON.stringify({ sheet: sheetProblems })]);
     for (const u of spec.needsUpdate) await t(`INSERT INTO estimator_updates(trade,item,note,opportunity_id,draft_id,created_by) VALUES ($1,$2,$3,$4,$5,$6)
       ON CONFLICT (lower(trade), lower(item)) WHERE done_at IS NULL DO UPDATE SET seen=estimator_updates.seen+1, last_seen_at=now(), note=EXCLUDED.note, opportunity_id=EXCLUDED.opportunity_id, draft_id=EXCLUDED.draft_id`, [u.trade, u.item, u.note, o.id, r.id, user.id]);
     return r;
   });
-  return { id: row.id, seq: row.seq, spec, blank: spec.trades.filter((x) => x.total === null).map((x) => x.title) };
+  return { id: row.id, seq: row.seq, spec, blank: spec.trades.filter((x) => x.total === null).map((x) => x.title), problems };
 }
 const draftFor = async (id) => { const [d] = await q('SELECT * FROM estimate_drafts WHERE id=$1', [id]); if (!d) throw new HttpError(404, 'Preview not found.'); return { d, o: await oppFor(d.opportunity_id) }; };
 // The preview PDF: the proposal exactly as it will be made, every page marked PREVIEW.

@@ -78,6 +78,10 @@ function previewCard(d, canWrite, onFinal, err) {
     h('div', { class: 'scroll', style: 'margin-top:.5rem' }, h('table', { class: 'nostack' }, h('thead', {}, h('tr', {}, h('th', {}, 'Trade'), h('th', {}, 'How It Was Priced'), h('th', { class: 'n' }, 'Price'))),
       h('tbody', {}, d.trades.map((t) => h('tr', {}, h('td', { style: 'white-space:normal;font-weight:600' }, t.name), h('td', { style: 'white-space:normal;min-width:16rem' }, method(t.method)), h('td', { class: 'n', style: 'font-weight:700' }, usd0(t.total)))),
         h('tr', {}, h('td', { colspan: '2', class: 'muted' }, 'All trades (not printed on the proposal)'), h('td', { class: 'n', style: 'font-weight:700' }, d.total === null ? '—' : usd0(d.total)))))),
+    // the platform's own math check (no AI): quantity × rate on every line, the lines against each price, and rates said to be from the sheet
+    d.checks && d.checks.problems.length ? h('div', { class: 'notice warn', style: 'margin-top:.5rem' }, h('strong', {}, `Math Check: ${d.checks.problems.length} thing${d.checks.problems.length === 1 ? '' : 's'} to look at`),
+      list(d.checks.problems, (p) => [h('strong', {}, p.trade + ': '), p.message]))
+      : d.checks && d.checks.lines ? h('p', { class: 'muted', style: 'margin:.4rem 0 0' }, 'Math Check: every line and every price adds up.') : '',
     d.flagged.length ? h('details', { style: 'margin-top:.4rem' }, h('summary', { style: 'cursor:pointer' }, `Flagged for review before sending (${d.flagged.length})`), list(d.flagged, (f) => [h('strong', {}, f.item), f.note ? ` – ${f.note}` : ''])) : '',
     d.needsUpdate.length ? h('details', { open: true, style: 'margin-top:.4rem' }, h('summary', { style: 'cursor:pointer;font-weight:600' }, `Needs Update: ${d.needsUpdate.length} item${d.needsUpdate.length === 1 ? '' : 's'} not in the estimating sheet`),
       list(d.needsUpdate, (u) => [u.trade ? h('strong', {}, u.trade + ': ') : '', u.item, u.note ? h('span', { class: 'muted' }, ` – ${u.note}`) : ''])) : h('p', { class: 'muted', style: 'margin:.4rem 0 0' }, 'Needs Update: none. Everything was found in the estimating sheet.'),

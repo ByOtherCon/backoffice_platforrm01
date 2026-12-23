@@ -152,6 +152,7 @@ The **Send Bid Date** bookmark does the same in one click: drag it to your bookm
 2. Tap the trades under **Trades To Estimate**. The AI estimates only those.
 3. Type a question or ask for the proposal, and click **Send**. Use **Attach…** for a PlanSwift takeoff, photos or documents, a proposal to check, or revised plans.
 4. Each proposal shows as a preview first. Check **How It Was Priced**, the flagged items and **Needs Update**. Click **Open Preview** to see the PDF.
+   - **Math Check** under the prices is the platform's own check, with no AI: every line's quantity times its rate, the lines against each trade's price, and every rate the AI says came from the estimating sheet against the numbers on the sheet. What does not match is listed in yellow, and the AI is told so it can send a corrected preview.
 5. Click **Create Final Proposal** to save the Word and PDF on the lead as the next version.
 
 - **New Conversation** starts a fresh chat; the old one stays on the lead.
@@ -194,3 +195,4 @@ The **Send Bid Date** bookmark does the same in one click: drag it to your bookm
 - The estimating chat always runs on Claude Opus 5.6 at high effort, with no setting to change it. Why: the owner chose the strongest model for pricing, and every estimate should come from the same one.
 - Only the owner sees what an answer cost. Why: AI spending is the owner's to watch.
 - A conversation keeps the instructions it started with, and a later change reaches it as a note with the next message. Why: the plans stay in the AI's short-term memory, which keeps each answer cheap, and the AI's earlier reasoning stays valid, so a price change in the middle of an estimate is announced, not missed.
+- Every preview gets the Math Check, and it never changes a price by itself. Why: the AI can make an arithmetic slip or use a rate that is not on the sheet; the estimator decides, with the numbers in front of them.

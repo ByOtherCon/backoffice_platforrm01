@@ -154,6 +154,9 @@ test('a proposal shows as a preview first (nothing saved); Create Final Proposal
   assert.equal(result.type, 'tool_result'); assert.match(result.content, /^Preview 1 is on the estimator's screen, marked PREVIEW, with a Create Final Proposal button: DEMOLITION \$12,500; FRAMING \$_____\. No price yet: FRAMING\. 1 needs-update item was added to the company list\./);
   let c = await chat(), last = c.messages.at(-1); assert.equal(last.text, 'Saving it now.\n\nPreview 1 is ready. Framing still needs a price.'); assert.deepEqual(last.files.map((f) => [f.kind, f.name]), [['Preview', 'Preview 1']]);
   assert.equal(c.proposals.length, 0);   // nothing is saved until the estimator says so
+  // the platform's math check: Demolition's two lines come to $3,950, not the $12,500 price; the AI is told and so is the estimator
+  assert.deepEqual(c.drafts[0].checks, { problems: [{ trade: 'DEMOLITION', message: 'The lines add up to $3,950, but the price is $12,500.' }], lines: 2 });
+  assert.match(result.content, /The platform checked the math and found 1 problem: DEMOLITION: The lines add up to \$3,950, but the price is \$12,500\. Correct them and send preview_proposal again, or tell the estimator why the numbers are right\./);
   const d = c.drafts[0]; assert.deepEqual([d.seq, d.final, d.total, d.trades.map((t) => [t.name, t.total])], [1, null, null, [['DEMOLITION', 12500], ['FRAMING', null]]]);
   assert.deepEqual(d.trades[0].method, { basis: 'Unit rates from the estimating sheet.', lines: [{ description: 'ACT ceiling removal', quantity: 2400, unit: 'SF', rate: 1.25, amount: 3000, source: 'Sheet: Demo ACT' }, { description: 'Dumpster, 30-yard', quantity: 1, unit: 'EA', rate: 950, amount: 950, source: 'Estimator' }] });
   assert.deepEqual(d.needsUpdate, [{ trade: 'Demolition', item: 'Compactor door removal', note: 'Priced at $450 lump sum from the estimator.' }]); assert.deepEqual(d.flagged, [{ item: 'Slab cutting', note: 'P-1.0 keynote 4' }]);

@@ -129,3 +129,13 @@ test('review fixes: CSV and tab exports, cost columns, odd units, trade keys, bl
   const many = priceJob(wb, { on: ['framing'], trades: { framing: { walls: Array.from({ length: 301 }, () => ({ lf: 10, height: 10, top: 'Ceiling' })) } } }).trades[0];
   assert.equal(many.complete, false); assert.match(many.flags.join(' '), /only the first 300 rows are priced; the other 1 are not/);
 });
+
+test('review fixes: PlanSwift "Qty 1" columns are quantities and a bare Total (the cost) never is; a quantity the sheet cannot give shows as unknown, not 0', async () => {
+  assert.deepEqual(takeoffRows([[['Name', 'Qty 1', 'Units', 'Total'], ['Wall A', '120', 'LF', '$1,500']]]), [{ name: 'Wall A', quantity: 120, unit: 'LF' }]);
+  assert.deepEqual(takeoffRows([[['Name', 'Height', 'Quantity1', 'Units'], ['Wall A', '10', '120', 'LF']]]), [{ name: 'Wall A', quantity: 120, unit: 'LF' }]);
+  assert.deepEqual(takeoffRows([[['Name', 'Quantity (LF)', 'Price'], ['Wall A', '80', '$9']]]).map((r) => r.quantity), [80]);
+  const { line } = await import('../server/calc/common.js'); assert.deepEqual([line('Material', 'x', null, 'box', 120, '').quantity, line('Material', 'x', null, 'box', 120, '').amount], [null, null]);
+  const s = SHEETS(); s.Paint[4] = ['$40/gal', 'see spec'];
+  const r = priceJob(await wbOf(s), { on: ['painting'], trades: { painting: { wallSf: 1000 } } });
+  assert.equal(lineOf(r.trades[0], /^Paint/).quantity, null); assert.match(chatText(r), /SF per gallon[^\n]*: \? gal ×/);
+});

@@ -54,7 +54,7 @@ test('ranges: the middle half and the 10th and 90th percentiles; past jobs most 
   const c = H.check(jobs, { id: 'x', type: 'Retail', mall: false, sf: 2000, gc: 'A' }, [{ trade: 'Paint', tradeId: 't', amount: 12000 }, { trade: 'Paint', tradeId: 't', amount: 6000 }, { trade: 'Other', tradeId: 'u', amount: 500 }]);
   assert.deepEqual(c.trades.map((t) => [t.perSf, t.flag, t.enough]), [[6, 'high', true], [3, null, true], [0.25, null, false]]);
   assert.equal(c.trades[0].message, 'Paint: $6.00 per SF is higher than 9 in 10 of 5 past Retail jobs not in a mall (most were $2.00 to $4.00 per SF).');
-  assert.deepEqual(H.check(jobs, { id: 'x', sf: null }, []), { sf: null, needsSf: true, trades: [] });
+  assert.deepEqual(H.check(jobs, { id: 'x', sf: null }, []), { sf: null, needsSf: true, trades: [], notCompared: [] });
   const r = H.rough(jobs, { id: 'x', type: 'Retail', mall: false, sf: 2000 }, [{ trade: 'Paint', tradeId: 't' }]);
   assert.deepEqual([r.trades[0].low, r.trades[0].price, r.trades[0].high, r.total.complete], [4000, 6000, 8000, true]);
 });
@@ -110,4 +110,38 @@ test('the Past Jobs window: a rough price for the lead\'s trades from the middle
   assert.deepEqual(d.rough.trades.find((t) => t.trade === 'Paint'), { trade: 'Paint', tradeId: tPaint, jobs: 0, enough: false });
   assert.deepEqual(d.rough.total, { low: 4400, price: 4600, high: 4800, complete: false });
   assert.equal((await call('GET', `/api/opportunities/${id}/past-jobs`, null, pm)).status, 403);
+});
+
+test('review fixes: a job split by GC counts once and is never compared with itself; titles match one trade by whole words; the check names what it did not compare', async () => {
+  await q('DELETE FROM submissions'); await q('DELETE FROM opportunities');
+  // one job split for 3 GCs, each submitted at $10/SF, and 5 other Retail jobs at $2 to $3/SF
+  const main = await job({ sf: 2000, prices: { [tDry]: 20000 }, gc: 'GC A' });
+  const sibs = [];
+  for (const gc of ['GC B', 'GC C']) { const id = await job({ sf: 2000, prices: { [tDry]: 20000 }, gc, status: gc === 'GC C' ? 'Awarded' : 'Submitted' }); await q('UPDATE opportunities SET split_group=$1 WHERE id=$2', [main, id]); sibs.push(id); }
+  for (const ps of [2, 2.25, 2.5, 2.75, 3]) await job({ sf: 1000, prices: { [tDry]: ps * 1000 } });
+  const jobs = await H.pastJobs();
+  assert.equal(jobs.length, 6); assert.equal(jobs.find((j) => j.group === main).id, sibs[1]);   // the split job once: its Awarded GC's lead
+  // checking a sibling: its own job, under any GC, is left out, so only the 5 other jobs count
+  const lead = await H.leadOf(sibs[0]), c = H.check(jobs, lead, [{ trade: 'Framing & Drywall', tradeId: tDry, amount: 20000 }]);
+  assert.equal(c.trades[0].jobs, 5); assert.equal(c.trades[0].flag, 'high');
+  const page = (await call('GET', `/api/opportunities/${sibs[0]}/past-jobs`, null, est)).body; assert.equal(page.jobs, 5);
+  // the "no Square Feet" count leaves out the lead itself
+  const bare = await job({ prices: { [tDemo]: 1000 } }); assert.equal((await call('GET', `/api/opportunities/${bare}/past-jobs`, null, est)).body.noSize, 0);
+  await job({ prices: { [tDemo]: 1000 } }); assert.equal((await call('GET', `/api/opportunities/${bare}/past-jobs`, null, est)).body.noSize, 1);
+  // titles: whole words touching one trade only
+  const list = [{ id: tDemo, name: 'Demolition' }, { id: tDry, name: 'Framing & Drywall' }, { id: 'act', name: 'ACT' }, { id: tPaint, name: 'Paint' }];
+  assert.deepEqual(['FRAMING', 'DRYWALL & ACT', 'IMPACT WINDOWS', 'Demo', 'PAINTING'].map((t) => H.tradeOfTitle(list, t)), [tDry, null, null, tDemo, tPaint]);
+  const rows = H.byAppTrade(list, [{ trade: 'FRAMING', amount: 10000 }, { trade: 'DRYWALL', amount: 10000 }, { trade: 'DRYWALL & ACT', amount: 5000 }, { trade: 'PAINTING', amount: null }]);
+  const c2 = H.check(jobs, { ...lead, id: 'new', split_group: null }, rows);
+  assert.deepEqual(c2.notCompared, [{ trade: 'Paint', why: 'not priced yet' }, { trade: 'DRYWALL & ACT', why: 'not matched to one trade' }]);
+  assert.equal(H.notComparedLine(c2), 'Not compared: Paint (not priced yet), DRYWALL & ACT (not matched to one trade).');
+  const c3 = H.check(jobs, { ...lead, id: 'new', split_group: null }, [{ trade: 'Framing & Drywall', tradeId: tDry, amount: 5000 }, { trade: 'Demolition', tradeId: tDemo, amount: 900 }]);
+  assert.equal(H.summaryLine(c3), 'In line with past jobs: Framing & Drywall.'); assert.match(H.notComparedLine(c3), /^Not compared: Demolition \(\d of the 5 past jobs needed\)\.$/);
+});
+
+test('review fixes: an estimator saving the lead form without touching Square Feet keeps a size the AI read meanwhile', async () => {
+  const id = await job({ sf: null });
+  await q(`UPDATE opportunities SET size_sf=2400, size_from='Plans' WHERE id=$1`, [id]);   // the AI read it while the form was open
+  const r = await call('PUT', `/api/opportunities/${id}`, { dueTime: '15:00' }, est); assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(await q('SELECT size_sf, size_from FROM opportunities WHERE id=$1', [id]), [{ size_sf: 2400, size_from: 'Plans' }]);
 });

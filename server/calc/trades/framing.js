@@ -159,7 +159,7 @@ export default {
       const t = (kind.match(/\d\/\d"/) || ['5/8"'])[0], row = cement ? r.boards?.[`cement ${t}`]?.['4x8'] : impact ? r.boards?.impact?.['4x12'] : r.boards?.[t]?.['4x12'];
       const cover = row?.sf || null, n = per(sf, cover); if (!cement) { finishedSf += sf; sheetsAll += n ?? 0; if (n === null) tapeUnknown = true; }   // cement board is not taped or finished
       const price = row?.price == null ? null : special ? (r.specialty === null ? null : Math.round(row.price * (1 + r.specialty) * 100) / 100) : row.price;
-      dm.push(line('Material', `${kind} board ${cement ? '4x8' : '4x12'}: ${fmt(sf)} SF ÷ ${fmt(cover)} SF per sheet, rounded up${special ? `, standard price + ${r.specialty === null ? '?' : fmt(r.specialty * 100)}%` : ''}`, n, 'sheet', price, ds));
+      dm.push(line('Material', `${kind} board ${cement ? '4x8' : '4x12'}: ${fmt(sf)} SF ÷ ${known(cover)} SF per sheet, rounded up${special ? `, standard price + ${r.specialty === null ? '?' : fmt(r.specialty * 100)}%` : ''}`, n, 'sheet', price, ds));
       dl.push(line('Labor', `Hang ${kind} board`, sf, 'SF', cement ? r.cementHang : impact ? r.impactHang : r.hang, ds));
     }
     for (const [k, sf] of Object.entries(board).filter(([k]) => k.startsWith('finish:'))) {

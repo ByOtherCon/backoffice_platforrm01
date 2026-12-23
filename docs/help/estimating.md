@@ -154,7 +154,7 @@ The **Send Bid Date** bookmark does the same in one click: drag it to your bookm
 3. Type a question or ask for the proposal, and click **Send**. Use **Attach…** for a PlanSwift takeoff, photos or documents, a proposal to check, or revised plans.
 4. Each proposal shows as a preview first. Check **How It Was Priced**, the flagged items and **Needs Update**. Click **Open Preview** to see the PDF.
    - **Math Check** under the prices is the platform's own check, with no AI: every line's quantity times its rate, the lines against each trade's price, and every rate the AI says came from the estimating sheet against the numbers on the sheet. What does not match is listed in yellow, and the AI is told so it can send a corrected preview.
-   - **Past Jobs Check** under that compares each trade's price per square foot with byOther's past submitted proposals. A price lower than 9 in 10 of those jobs, or higher than 9 in 10 of them, is listed in yellow with what most of them were. It needs the lead's **Square Feet**.
+   - **Past Jobs Check** under that compares each trade's price per square foot with byOther's past submitted proposals. A price lower than 9 in 10 of those jobs, or higher than 9 in 10 of them, is listed in yellow with what most of them were. Otherwise it names the trades that are in line. A trade it could not compare is listed under **Not compared** with the reason: not enough past jobs, not priced yet, or a title that is not one trade (for example DRYWALL & ACT priced together). It needs the lead's **Square Feet**.
 5. Click **Create Final Proposal** to save the Word and PDF on the lead as the next version.
 
 - **New Conversation** starts a fresh chat; the old one stays on the lead.
@@ -171,7 +171,7 @@ Click **Past Jobs** in the estimating chat. It needs the lead's **Square Feet**.
 
 - For each trade on the lead: how many past jobs there are to compare with, what most of them were per square foot, the middle one, the middle for this GC and for jobs we were awarded, and a **Rough Price** for this job with its range.
 - The rough price is the middle price per square foot of the past jobs times this job's size. Use it to check a price or to answer a GC before the takeoff is done. It is not a price to send.
-- Past jobs are each lead's latest submitted proposal from the last 24 months, on leads with **Square Feet** entered. Jobs of the same building type, in a mall or not, are used when there are at least 5; otherwise the same building type; otherwise every past job. A trade needs at least 5 past jobs.
+- Past jobs are each lead's latest submitted proposal from the last 24 months, on leads with **Square Feet** entered. A job split by GC counts once (the awarded GC's proposal when there is one), and a job is never compared with itself under another GC. Jobs of the same building type, in a mall or not, are used when there are at least 5; otherwise the same building type; otherwise every past job. A trade needs at least 5 past jobs.
 - The window says how many submitted leads have no **Square Feet**. Entering it on those leads (open the lead, **Edit**) adds them.
 
 ### Price a takeoff with the Price Calculator

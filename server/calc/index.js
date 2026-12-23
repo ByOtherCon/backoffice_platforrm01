@@ -76,7 +76,7 @@ export function chatText(result) {
   const out = [`Use these prices from the Price Calculator (worked out by the platform from ${result.sheet ? result.sheet.name : 'the estimating sheet'}, no AI). Put each trade's lines in the preview's pricing method exactly as given, with the same totals; do not reprice them. A percentage line goes in as its base for the quantity, % for the unit and the percent for the rate. Write the scope for each trade from the plans.${result.job.mall ? ' The job is in an enclosed mall or at night.' : ''}${result.job.far ? ' The job is more than 60 miles from Davenport.' : ''}`];
   for (const t of result.trades) {
     out.push('', `${t.title}: ${usd(t.total)}${t.complete ? '' : ' (not complete: see below)'}${t.overhead ? '' : ' (at cost, no Overhead & Insurance)'}`);
-    for (const l of t.lines) out.push(`- ${l.description}: ${l.unit === '%' ? `${l.rate ?? '?'}% of ${usd(l.quantity)}` : `${fmt(l.quantity)} ${l.unit} × ${l.rate === null ? 'no rate' : rateText(l.rate)}`} = ${l.amount === null ? 'not priced' : usd(l.amount)} (${l.source})`);
+    for (const l of t.lines) out.push(`- ${l.description}: ${l.unit === '%' ? `${l.rate ?? '?'}% of ${usd(l.quantity)}` : `${l.quantity === null ? '?' : fmt(l.quantity)} ${l.unit} × ${l.rate === null ? 'no rate' : rateText(l.rate)}`} = ${l.amount === null ? 'not priced' : usd(l.amount)} (${l.source})`);
     for (const f of [...t.flags, ...t.missing.map((m) => `Not found on the sheet: ${m}`)]) out.push(`- FLAG: ${f}`);
   }
   return out.join('\n');
@@ -89,7 +89,7 @@ const chosenKeys = async (id) => { const names = (await q('SELECT t.name FROM op
 const pastJobsOf = async (opportunityId, result) => {
   if (!result?.trades?.length) return null;
   const c = await H.checkFor(opportunityId, result.trades.map((t) => ({ trade: t.title, amount: t.complete ? t.total : null }))).catch(() => null);
-  return c && { needsSf: c.needsSf, sf: c.sf, trades: c.trades.map((t) => ({ trade: t.trade, flag: t.flag, enough: t.enough, message: t.message })), summary: H.summaryLine(c) };
+  return c && { needsSf: c.needsSf, sf: c.sf, trades: c.trades.map((t) => ({ trade: t.trade, flag: t.flag, enough: t.enough, message: t.message })), summary: H.summaryLine(c), notCompared: H.notComparedLine(c) };
 };
 export async function getCalc(opportunityId) {
   await oppOk(opportunityId);
@@ -129,7 +129,8 @@ export const csvRows = (text) => {
   if (cell || row.length) { row.push(cell); rows.push(row); } return rows.map((r) => r.map((c) => c.trim())); };
 // The rows of a takeoff: { name, quantity, unit }. A header row (Name/Item/Condition + Quantity/Qty, or Length/Area/Count columns) is
 // used when there is one; otherwise each row's first text is the name and the first number after it the quantity, with a unit after it.
-const QTY = /^(qty|quantity|total qty|total quantity|quantity total|total)$/i, MEASURE = /^(length|area|count)\b(?!.*(cost|price|\$))/i;
+// a quantity column: Qty, Quantity, "Qty 1", "Quantity (LF)", Total Qty; never a cost, price or $ column, and never a bare "Total" (usually the cost)
+const QTY = /^(?:total\s+)?(?:qty|quantity)(?![a-z])(?!.*(?:cost|price|\$))|^quantity\s*total$/i, MEASURE = /^(length|area|count)\b(?!.*(cost|price|\$))/i;
 export function takeoffRows(sheets) {
   const out = [];
   for (const rows of sheets) {

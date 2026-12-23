@@ -10,7 +10,7 @@ export const fmt = (n, d = 2) => Number(n).toLocaleString('en-US', { maximumFrac
 export const rateText = (n) => '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: Math.abs(n % 1) > 0.0001 ? 2 : 0, maximumFractionDigits: 4 });
 export const usd = (n) => '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: Math.abs(n % 1) > 0.0001 ? 2 : 0, maximumFractionDigits: 2 });
 // A pricing line. group: Material, Labor, Equipment or Extras. A rate not on the sheet leaves the line unpriced (amount null).
-export const line = (group, description, quantity, unit, rate, source) => { const q = r2(quantity), priced = rate !== null && rate !== undefined && quantity !== null && quantity !== undefined;
+export const line = (group, description, quantity, unit, rate, source) => { const q = quantity === null || quantity === undefined ? null : r2(quantity), priced = rate !== null && rate !== undefined && q !== null;   // a quantity the sheet cannot give stays unknown, never 0
   return { group, description, quantity: q, unit, rate: rate === null || rate === undefined ? null : rate, amount: priced ? r2(q * rate) : null, source }; };   // the amount is the quantity shown times the rate
 // how many units a total makes when the sheet gives the size of one unit, rounded up (a tape roll's LF, a bucket's SF); null when the
 // sheet does not give it, so the line is left unpriced rather than counted with a number of our own

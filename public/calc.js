@@ -7,7 +7,7 @@ let C;
 export const init = (c) => { C = c; };
 const api = (...a) => C.api(...a);
 const money = (n, d = 2) => (n === null || n === undefined ? '—' : '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: Math.abs(n % 1) > 0.0001 ? 2 : 0, maximumFractionDigits: d }));
-const qty = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+const qty = (n) => (n === null || n === undefined ? '?' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }));   // ? : the sheet does not give what it takes
 // a label with its unit, unless the label already says it ("Floor scraper days", not "Floor scraper days (days)")
 const withUnit = (label, unit) => (unit && !new RegExp(`\\b${unit.replace(/[$/]/g, '\\$&')}\\b`, 'i').test(label) ? `${label} (${unit})` : label);
 const when = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });

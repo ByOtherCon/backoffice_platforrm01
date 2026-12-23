@@ -10,9 +10,11 @@ export function checkBlock(p) {
   if (p.flags?.length || p.trades?.some((t) => t.flag)) {
     const flags = p.flags || p.trades.filter((t) => t.flag).map((t) => t.message);
     return h('div', { class: 'notice warn', style: 'margin-top:.5rem' }, h('strong', {}, `Past Jobs Check: ${flags.length} price${flags.length === 1 ? '' : 's'} out of the usual range`),
-      h('ul', { style: 'margin:.3rem 0 0 1.1rem' }, flags.map((f) => h('li', {}, f))), h('div', { class: 'muted', style: 'font-size:13px;margin-top:.2rem' }, 'Compared per square foot with byOther\'s submitted proposals. Check the scope and quantities; the price may still be right.'));
+      h('ul', { style: 'margin:.3rem 0 0 1.1rem' }, flags.map((f) => h('li', {}, f))), p.notCompared ? h('div', { style: 'margin-top:.2rem' }, p.notCompared) : '',
+      h('div', { class: 'muted', style: 'font-size:13px;margin-top:.2rem' }, 'Compared per square foot with byOther\'s submitted proposals. Check the scope and quantities; the price may still be right.'));
   }
-  return p.summary ? h('p', { class: 'muted', style: 'margin:.4rem 0 0' }, 'Past Jobs Check: ' + p.summary) : '';
+  const text = [p.summary, p.notCompared].filter(Boolean).join(' ');
+  return text ? h('p', { class: 'muted', style: 'margin:.4rem 0 0' }, 'Past Jobs Check: ' + text) : '';
 }
 
 export async function pastJobsModal(api, oppId) {

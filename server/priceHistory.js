@@ -5,7 +5,6 @@
 // range is the middle half of them (25th to 75th percentile), and the rough price before a takeoff is the middle one times the size.
 // The check informs the estimator; it never changes a price.
 import { q } from './db.js';
-import { matchTradesWith } from './estimating.js';
 
 export const MONTHS = 24, MIN_JOBS = 5;
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -22,24 +21,30 @@ export function rangeOf(values) {
   return { n: s.length, p10: pct(s, 0.1), low: pct(s, 0.25), mid: pct(s, 0.5), high: pct(s, 0.75), p90: pct(s, 0.9) };
 }
 
-// Past jobs: { id, name, gc, type, mall, sf, status, date, prices: Map(tradeId → amount) }
+// Past jobs: { id, group, name, gc, type, mall, sf, status, date, prices: Map(tradeId → amount) }. A job split by GC has a lead per GC
+// with the same size and usually the same prices, so it counts once: the Awarded GC's lead when there is one, else the latest submitted.
+export const groupOf = (o) => o.split_group || o.id;
 export async function pastJobs({ months = MONTHS } = {}) {
-  const rows = await q(`SELECT DISTINCT ON (s.opportunity_id) s.opportunity_id AS id, o.name, o.gc_name AS gc, o.project_type AS type, o.mall, o.size_sf::float AS sf, o.status,
+  const rows = await q(`SELECT DISTINCT ON (s.opportunity_id) s.opportunity_id AS id, o.split_group, o.name, o.gc_name AS gc, o.project_type AS type, o.mall, o.size_sf::float AS sf, o.status,
       s.submitted_date::text AS date, s.trades
     FROM submissions s JOIN opportunities o ON o.id=s.opportunity_id
     WHERE s.voided_at IS NULL AND o.merged_into IS NULL AND o.size_sf > 0 AND s.submitted_date >= (now() AT TIME ZONE 'America/New_York')::date - make_interval(months => $1::int)
     ORDER BY s.opportunity_id, s.version DESC`, [months]);
-  return rows.map((r) => {
+  const jobs = rows.map((r) => {
     const prices = new Map();
     for (const t of Array.isArray(r.trades) ? r.trades : []) { const a = Number(t?.amount); if (t?.tradeId && a > 0) prices.set(t.tradeId, r2((prices.get(t.tradeId) || 0) + a)); }
-    return { id: r.id, name: r.name, gc: r.gc, type: r.type, mall: !!r.mall, sf: r.sf, status: r.status, date: r.date, prices };
+    return { id: r.id, group: groupOf(r), name: r.name, gc: r.gc, type: r.type, mall: !!r.mall, sf: r.sf, status: r.status, date: r.date, prices };
   });
+  const one = new Map();
+  for (const j of jobs) { const k = one.get(j.group), won = (x) => x.status === 'Awarded';
+    if (!k || (won(j) && !won(k)) || (won(j) === won(k) && j.date > k.date)) one.set(j.group, j); }
+  return [...one.values()];
 }
 
 const gcKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 // The past jobs to compare a lead's trade with, and how they are described.
 export function comparables(jobs, lead, tradeId) {
-  const has = jobs.filter((j) => j.id !== lead.id && j.prices.has(tradeId));
+  const own = groupOf(lead), has = jobs.filter((j) => j.group !== own && j.id !== lead.id && j.prices.has(tradeId));   // never the job itself, under any GC
   const levels = [
     [(j) => j.type === lead.type && j.mall === !!lead.mall, `${typeName(lead.type)} jobs ${lead.mall ? 'in a mall' : 'not in a mall'}`],
     [(j) => j.type === lead.type, `${typeName(lead.type)} jobs`],
@@ -56,20 +61,22 @@ function tradeRange(jobs, lead, tradeId) {
 }
 const money = (r) => ({ p10: r2(r.p10), low: r2(r.low), mid: r2(r.mid), high: r2(r.high), p90: r2(r.p90) });
 
-// Checks prices against past jobs. trades: [{ trade, tradeId, amount }] (one per app trade). Returns { sf, needsSf, trades: [...] }.
+// Checks prices against past jobs. trades: [{ trade, tradeId, amount }] (one per app trade; tradeId null for a price that matches no
+// single trade). Returns { sf, needsSf, trades: [...], notCompared: [{ trade, why }] }: every trade given is either compared or listed.
 export function check(jobs, lead, trades) {
-  const sf = Number(lead.sf) || 0; if (!sf) return { sf: null, needsSf: true, trades: [] };
-  const out = [];
+  const sf = Number(lead.sf) || 0; if (!sf) return { sf: null, needsSf: true, trades: [], notCompared: [] };
+  const out = [], notCompared = [];
   for (const t of trades) {
-    if (!t.tradeId || !(Number(t.amount) > 0)) continue;
+    if (!t.tradeId) { notCompared.push({ trade: t.trade, why: 'not matched to one trade' }); continue; }
+    if (!(Number(t.amount) > 0)) { notCompared.push({ trade: t.trade, why: 'not priced yet' }); continue; }
     const r = tradeRange(jobs, lead, t.tradeId), price = r2(t.amount / sf);
-    if (!r.enough) { out.push({ trade: t.trade, tradeId: t.tradeId, amount: t.amount, perSf: price, jobs: r.n, enough: false, flag: null, message: `${t.trade}: ${perSf(price)} per SF. Not enough past jobs to compare yet (${r.n} of the ${MIN_JOBS} needed).` }); continue; }
+    if (!r.enough) { notCompared.push({ trade: t.trade, why: `${r.n} of the ${MIN_JOBS} past jobs needed` }); out.push({ trade: t.trade, tradeId: t.tradeId, amount: t.amount, perSf: price, jobs: r.n, enough: false, flag: null, message: `${t.trade}: ${perSf(price)} per SF. Not enough past jobs to compare yet (${r.n} of the ${MIN_JOBS} needed).` }); continue; }
     const flag = price < r.p10 ? 'low' : price > r.p90 ? 'high' : null, most = `most were ${perSf(r.low)} to ${perSf(r.high)} per SF`;
     const message = flag ? `${t.trade}: ${perSf(price)} per SF is ${flag === 'low' ? 'lower' : 'higher'} than 9 in 10 of ${r.n} past ${r.label} (${most}).`
       : `${t.trade}: ${perSf(price)} per SF, in line with ${r.n} past ${r.label} (${most}).`;
     out.push({ trade: t.trade, tradeId: t.tradeId, amount: t.amount, perSf: price, jobs: r.n, enough: true, label: r.label, ...money(r), gc: r.gc, awarded: r.awarded, flag, message });
   }
-  return { sf, needsSf: false, trades: out };
+  return { sf, needsSf: false, trades: out, notCompared };
 }
 
 // A rough price before any takeoff: for each trade, the middle price per SF of the past jobs times the size, with the middle half as the range.
@@ -87,19 +94,32 @@ export function rough(jobs, lead, trades) {
 
 // The lead as the check needs it.
 export async function leadOf(opportunityId) {
-  const [o] = await q('SELECT id, gc_name AS gc, project_type AS type, mall, size_sf::float AS sf, size_from FROM opportunities WHERE id=$1', [opportunityId]);
+  const [o] = await q('SELECT id, split_group, gc_name AS gc, project_type AS type, mall, size_sf::float AS sf, size_from FROM opportunities WHERE id=$1', [opportunityId]);
   return o || null;
 }
-// AI or calculator trades ({ trade, amount }, named as on the proposal) as one entry per app trade: FRAMING and DRYWALL both
-// match Framing & Drywall, so their prices are added together (a trade that matches no app trade, or two, is left out).
+// The app trade a price's title is for, by whole words: the title's words must touch one trade only. FRAMING and DRYWALL both touch
+// Framing & Drywall; DEMO is Demolition; PAINT is Painting. "DRYWALL & ACT" touches two trades and "IMPACT WINDOWS" none, so neither
+// is compared: a price for more than one trade, or for none, would be checked against the wrong past jobs.
+const words = (s) => String(s || '').toLowerCase().replace(/&/g, ' ').split(/[^a-z0-9]+/).filter((w) => w && !['and', 'the', 'of', 'work', 'scope'].includes(w));
+const sameWord = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
+export function tradeOfTitle(tradeList, title) {
+  const tw = words(title); if (!tw.length) return null;
+  const exact = tradeList.filter((t) => words(t.name).join(' ') === tw.join(' ')); if (exact.length === 1) return exact[0].id;
+  const touch = tradeList.filter((t) => words(t.name).some((w) => tw.some((x) => sameWord(w, x))));
+  return touch.length === 1 ? touch[0].id : null;
+}
+// AI or calculator trades ({ trade, amount }, named as on the proposal) as one entry per app trade, prices added together when two
+// titles are the same trade; a title that matches no single trade stays as it is, with no tradeId, so it is listed as not compared.
 export function byAppTrade(tradeList, rows) {
-  const m = matchTradesWith(tradeList, rows.map((r) => ({ trade: r.trade, amount: r.amount ?? 0 }))), by = new Map();
-  rows.forEach((r, i) => {
-    const id = m[i].tradeId; if (!id) return; const e = by.get(id), a = r.amount == null ? null : Number(r.amount);
+  const by = new Map(), none = [];
+  for (const r of rows) {
+    const id = tradeOfTitle(tradeList, r.trade), a = r.amount == null ? null : Number(r.amount);
+    if (!id) { none.push({ trade: r.trade, tradeId: null, amount: a }); continue; }
+    const e = by.get(id);
     if (!e) by.set(id, { trade: tradeList.find((t) => t.id === id)?.name || r.trade, tradeId: id, amount: a });
     else e.amount = e.amount == null || a == null ? null : r2(e.amount + a);
-  });
-  return [...by.values()];
+  }
+  return [...by.values(), ...none];
 }
 export const tradeListNow = () => q('SELECT id, name FROM trades WHERE NOT archived ORDER BY sort, name');
 
@@ -108,11 +128,15 @@ export async function checkFor(opportunityId, rows, { jobs = null, tradeList = n
   lead = lead || await leadOf(opportunityId); if (!lead) return null;
   return check(jobs || await pastJobs(), lead, byAppTrade(tradeList || await tradeListNow(), rows));
 }
-// One short line for a preview or the calculator: the flagged trades, or that they are in line.
+// One short line for a preview or the calculator when nothing is flagged: the trades that are in line, by name (null when a price is flagged).
 export function summaryLine(c) {
   if (!c) return null; if (c.needsSf) return 'Enter the Square Feet on the lead to compare these prices with past jobs.';
-  const ok = c.trades.filter((t) => t.enough); if (!ok.length) return 'Not enough past jobs with the Square Feet entered to compare yet.';
-  const f = ok.filter((t) => t.flag); return f.length ? null : `Every trade is in line with past jobs (${ok.map((t) => t.trade).join(', ')}).`;
+  const ok = c.trades.filter((t) => t.enough); if (!ok.length) return 'No trade could be compared with past jobs yet.';
+  return ok.some((t) => t.flag) ? null : `In line with past jobs: ${ok.map((t) => t.trade).join(', ')}.`;
+}
+// The trades that were not compared, and why, so no one reads the check as covering them.
+export function notComparedLine(c) {
+  const n = c && !c.needsSf ? c.notCompared || [] : []; return n.length ? `Not compared: ${n.map((x) => `${x.trade} (${x.why})`).join(', ')}.` : null;
 }
 
 // The Past Jobs window: the lead's size and a rough price for its trades from past jobs.
@@ -122,9 +146,10 @@ export async function pageFor(opportunityId) {
   let trades = await q('SELECT t.id AS "tradeId", t.name AS trade FROM opportunity_considered_trades c JOIN trades t ON t.id=c.trade_id WHERE c.opportunity_id=$1 ORDER BY t.sort, t.name', [opportunityId]);
   const chosen = trades.length > 0;
   if (!chosen) trades = tradeList.filter((t) => jobs.some((j) => j.prices.has(t.id))).map((t) => ({ tradeId: t.id, trade: t.name }));
-  const [{ n: noSize }] = await q(`SELECT count(DISTINCT s.opportunity_id)::int AS n FROM submissions s JOIN opportunities o ON o.id=s.opportunity_id
-    WHERE s.voided_at IS NULL AND o.merged_into IS NULL AND o.size_sf IS NULL AND s.submitted_date >= (now() AT TIME ZONE 'America/New_York')::date - make_interval(months => $1::int)`, [MONTHS]);
-  return { size: { sf: lead.sf, from: lead.size_from }, type: typeName(lead.type), mall: !!lead.mall, gc: lead.gc, months: MONTHS, minJobs: MIN_JOBS, jobs: jobs.filter((j) => j.id !== lead.id).length, noSize,
+  // other submitted jobs (one per split group, never this one) with no Square Feet yet
+  const own = groupOf(lead), [{ n: noSize }] = await q(`SELECT count(DISTINCT COALESCE(o.split_group, o.id))::int AS n FROM submissions s JOIN opportunities o ON o.id=s.opportunity_id
+    WHERE s.voided_at IS NULL AND o.merged_into IS NULL AND o.size_sf IS NULL AND COALESCE(o.split_group, o.id) <> $2 AND s.submitted_date >= (now() AT TIME ZONE 'America/New_York')::date - make_interval(months => $1::int)`, [MONTHS, own]);
+  return { size: { sf: lead.sf, from: lead.size_from }, type: typeName(lead.type), mall: !!lead.mall, gc: lead.gc, months: MONTHS, minJobs: MIN_JOBS, jobs: jobs.filter((j) => j.group !== own && j.id !== lead.id).length, noSize,
     chosenTrades: chosen, rough: rough(jobs, lead, trades) };
 }
 

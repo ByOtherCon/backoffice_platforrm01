@@ -220,7 +220,7 @@ async function pastFor(opportunityId) {
   const lead = await H.leadOf(opportunityId); if (!lead) return null;
   return { lead, jobs: lead.sf ? await H.pastJobs() : [], tradeList: await H.tradeListNow() };
 }
-const pastView = (c) => ({ needsSf: c.needsSf, sf: c.sf, flags: c.trades.filter((t) => t.flag).map((t) => t.message), compared: c.trades.filter((t) => t.enough).map((t) => t.trade), summary: H.summaryLine(c) });
+const pastView = (c) => ({ needsSf: c.needsSf, sf: c.sf, flags: c.trades.filter((t) => t.flag).map((t) => t.message), compared: c.trades.filter((t) => t.enough).map((t) => t.trade), summary: H.summaryLine(c), notCompared: H.notComparedLine(c) });
 const chosenTrades = async (id) => q('SELECT t.id, t.name FROM opportunity_considered_trades c JOIN trades t ON t.id=c.trade_id WHERE c.opportunity_id=$1 ORDER BY t.sort, t.name', [id]);
 // The trades to estimate, said with every message (the estimator can change them at any time on the chat page)
 const tradesLine = (list) => (list.length ? `[Trades to estimate: ${list.map((t) => t.name).join(', ')}. Only these: no scope, price or preview for any other trade.]` : '[No trades are chosen to estimate. Ask the estimator which trades to include before going through the plans in detail.]');

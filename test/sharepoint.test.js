@@ -459,6 +459,33 @@ test('the estimating sheet is whatever is in ByOther / Estimating Sheet: shown b
   drop(f.id); await ec.estimatingSheet({ fresh: true });
 });
 
+test('the Price Calculator: rates from the sheet in SharePoint, prices saved on the lead, a PlanSwift takeoff read and what each line fills in kept for the company', async () => {
+  const { book: calcBook, SHEETS } = await import('./calcbook.js'), ec = await import('../server/estimateChat.js');
+  const dir = find('ByOther', 'Estimating Sheet'), b = await calcBook(SHEETS()), f = add(dir.id, 'Estimating v9.9 - test.xlsx', false, { bytes: b, size: b.length }); await ec.estimatingSheet({ fresh: true });
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Calc Job','GC','Orlando','Accepted','calc1') RETURNING id`);
+  await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead, tDemo]);
+  let g = (await call('GET', `/api/opportunities/${lead}/calc`, null, est)).body;
+  assert.deepEqual([g.sheet.name, g.sheet.version, g.chosen, g.saved], ['Estimating v9.9 - test.xlsx', 'v9.9', ['demolition'], null]); assert.ok(!/No Excel/.test(g.sheet.problems.join(' ')));   // the lead's trades are ticked to start with
+  assert.ok(g.defs.trades.find((t) => t.key === 'framing').inputs.some((i) => i.key === 'walls' && i.type === 'rows'));
+  const r = await call('POST', `/api/opportunities/${lead}/calc`, { inputs: { on: ['demolition', 'nope'], trades: { demolition: { actSf: '2,400', deck: 18, signs: -3 } } } }, est);
+  assert.equal(r.status, 200); assert.equal(r.body.result.trades[0].total, 3400); assert.match(r.body.text, /^Use these prices from the Price Calculator/);   // 3 crew days + a week of lift
+  g = (await call('GET', `/api/opportunities/${lead}/calc`, null, est)).body; assert.deepEqual([g.saved.result.total, g.saved.updatedBy, g.saved.inputs.on, g.saved.inputs.trades.demolition.signs], [3400, 'est', ['demolition'], 0]);
+  // a takeoff: each line guessed to a box by its words and unit; a choice is kept for the whole company, "nothing" stops the guessing
+  const csv = 'Name,Quantity,Units\nDemo ACT ceiling,900,SF\nWall Type 1D-6,316,LF\nMystery,5,EA\n', load = () => call('POST', `/api/opportunities/${lead}/calc/takeoff`, Buffer.from(csv), est, 'takeoff.csv');
+  let tk = (await load()).body; assert.deepEqual(tk.rows.map((x) => [x.name, x.match]), [['Demo ACT ceiling', { trade: 'demolition', input: 'actSf' }], ['Wall Type 1D-6', { trade: 'framing', input: 'walls' }], ['Mystery', null]]);
+  assert.equal((await call('PUT', '/api/estimating/calc-matches', { name: 'Mystery', trade: 'carpentry', input: 'mirrors' }, est)).status, 200);
+  assert.equal((await call('PUT', '/api/estimating/calc-matches', { name: 'wall type  1D-6 ', trade: 'framing', input: '' }, est)).status, 200);
+  assert.equal((await call('PUT', '/api/estimating/calc-matches', { name: 'X', trade: 'carpentry', input: 'kitchenette' }, est)).status, 400);   // a tick box is not a takeoff box
+  tk = (await load()).body; assert.deepEqual(tk.rows.map((x) => x.match), [{ trade: 'demolition', input: 'actSf' }, null, { trade: 'carpentry', input: 'mirrors', saved: true }]);
+  assert.equal((await call('GET', `/api/opportunities/${lead}/calc`, null, est)).body.saved.takeoff.rows.length, 3);
+  assert.equal((await call('POST', `/api/opportunities/${lead}/calc/takeoff`, Buffer.from('x'), est, 'plans.pdf')).status, 400);
+  assert.equal((await call('GET', `/api/opportunities/${lead}/calc`, null, pm)).status, 403);   // estimating only
+  // with no Excel sheet in the folder nothing is priced, and the window says why
+  drop(f.id); await ec.estimatingSheet({ fresh: true });
+  assert.match((await call('GET', `/api/opportunities/${lead}/calc`, null, est)).body.sheet.problems.join(' '), /No Excel estimating sheet was found/);
+  assert.equal((await call('POST', `/api/opportunities/${lead}/calc`, { inputs: { on: ['demolition'] } }, est)).status, 400);
+});
+
 test('plans: SharePoint\'s own second copy of a plan file ("name 1.pdf", same size) is not listed twice, and an upload never makes one', async () => {
   const plans = await import('../server/plans.js');
   const id = await mk({ name: 'Bunnell Plans Job', gc: 'Plans GC', addr: await addrOk('9 Plan St', 'Bunnell', '32110') }); await call('POST', `/api/opportunities/${id}/status`, { status: 'Accepted' }, est);

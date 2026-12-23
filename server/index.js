@@ -46,6 +46,7 @@ import * as cal from './calendar.js';
 import * as sms from './sms.js';
 import * as esign from './esign.js';
 import * as ec from './estimateChat.js';
+import * as calc from './calc/index.js';
 import * as avs from './aiVsSubmitted.js';
 import * as qbi from './qbImport.js';
 import * as acc from './access.js';
@@ -458,6 +459,11 @@ route('POST', '/api/opportunities/:id/estimate-chat', async ({ user, params, bod
 // files attached to the estimating chat (PlanSwift takeoffs, photos, documents, a proposal to check), previews, the final files, and the Needs Update list
 route('POST', '/api/opportunities/:id/estimate-chat/attachments', async ({ req, user, params }) => ec.uploadAttachment(estWrite(user), uuid(params.id), q1(req, 'purpose'), fname(req), await readRaw(req, 30 * 1024 * 1024)), { raw: true });
 route('PUT', '/api/opportunities/:id/estimate-chat/trades', async ({ user, params, body }) => ec.setChatTrades(estWrite(user), uuid(params.id), Array.isArray(body.tradeIds) ? body.tradeIds.map(uuid) : []));
+// the Price Calculator (no AI): the lead's quantities and prices, a PlanSwift takeoff read into rows, and what each takeoff name fills in
+route('GET', '/api/opportunities/:id/calc', async ({ user, params }) => { estRead(user); return calc.getCalc(uuid(params.id)); });
+route('POST', '/api/opportunities/:id/calc', async ({ user, params, body }) => calc.saveCalc(estWrite(user), uuid(params.id), body.inputs || {}));
+route('POST', '/api/opportunities/:id/calc/takeoff', async ({ req, user, params }) => { estWrite(user); return calc.readTakeoff(uuid(params.id), fname(req), await readRaw(req, 10 * 1024 * 1024)); }, { raw: true });
+route('PUT', '/api/estimating/calc-matches', async ({ user, body }) => calc.saveMatch(estWrite(user), String(body.name || ''), String(body.trade || ''), String(body.input || '')));
 route('DELETE', '/api/estimate-attachments/:id', async ({ user, params }) => ec.removeAttachment(estWrite(user), uuid(params.id)));
 route('GET', '/api/estimate-attachments/:id', async ({ res, user, params }) => { estRead(user); const f = await ec.attachmentFile(uuid(params.id)); res.writeHead(200, fileHead(f)); fs.createReadStream(f.file).on('error', () => res.destroy()).pipe(res); return 'sent'; });
 route('GET', '/api/estimate-drafts/:id/preview.pdf', async ({ res, user, params }) => { estRead(user); const f = await ec.draftPdf(uuid(params.id)); res.writeHead(200, fileHead({ mime: 'application/pdf', name: f.name })); res.end(f.bytes); return 'sent'; });

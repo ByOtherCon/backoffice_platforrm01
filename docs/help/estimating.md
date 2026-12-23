@@ -163,6 +163,27 @@ The **Send Bid Date** bookmark does the same in one click: drag it to your bookm
 - What an estimator types in the chat ("use $2.40 for drywall on this job") counts for that conversation only. To change a price for every job, change the estimating sheet in SharePoint or the **Estimating Instructions**.
 - **New Conversation** starts with the instructions as they are now.
 
+### Price a takeoff with the Price Calculator
+
+The **Price Calculator** prices a job by the estimating sheet with no AI and no AI cost. It reads every rate from the Excel estimating sheet in SharePoint (ByOther, Estimating Sheet), so a new version of the sheet with new prices is used as soon as it is in the folder. The AI still reads the plans and writes the scope.
+
+1. In the estimating chat, click **Price Calculator**. The lead's trades are ticked to start with.
+2. Tick **Enclosed Mall Or Night Work** and **More Than 60 Miles From Davenport, FL 33897** when they apply.
+3. Enter the quantities for each trade, or click **Load PlanSwift Takeoff** and choose the Excel or CSV export.
+   - Each takeoff line shows what it fills in. Change it in **Fills In** if it is wrong, or choose **Nothing**. Your choice is remembered for the whole company, so the next takeoff with the same names fills in by itself. A line marked **Guess** was matched by its words and unit and has not been kept yet.
+   - Click **Fill In From The Takeoff** to put the quantities in the boxes. Check them.
+4. For Framing & Drywall, add a row for each wall type on the partition schedule: length, height, what it goes to (deck, ceiling or free-standing), gauge, stud, spacing, openings, corners and ends, board sides, board and finish.
+5. Enter the live prices the sheet asks for (ACT grid, plumbing fixtures and piping, liner panel). A live price left blank is flagged and not priced.
+6. Click **Work Out Prices**. Each trade shows its lines, as on a preview: quantity, unit, rate, amount and the tab the rate came from, with what is flagged in yellow. The prices are saved on the lead.
+7. Click **Put In The Chat**. The prices go in the chat box; add anything else and click **Send**. The AI uses those prices as they are and writes the scope around them.
+
+How it prices, by the sheet:
+
+- **Demolition** is at cost, with no Overhead & Insurance: crew days (each task rounded up to whole days) times the crew day rate, floor removal and walls per SF, fixtures and signs each, the floor scraper when tile or VCT is over 500 SF, and the lift by working week when there is any ACT removal or the deck is over 14 feet. No deck height means 20 feet, flagged.
+- **Framing & Drywall**: studs by count (spacing, plus 2 per opening and 1 per corner or end) at the length bought (the next size up; a wall to the ceiling buys the size above the ceiling height), track in 10 foot pieces (slip track at the deck when the wall goes to deck), labor per LF by height, the bridging allowance, board by sheets, mud, tape, corner beads and screws, hang and finish, the lift by wall height and framing total, 10% extra material and the procurement add-on, each on its own line.
+- Every trade but Demolition gets Overhead & Insurance at the end. The mall or night differential and the hotel (two rooms a day, for the days you enter) are added per trade.
+- A rate the platform cannot find on the sheet is listed as **Not Found On The Estimating Sheet**, and its line is not priced. Nothing is guessed.
+
 ### Bid dates on your calendar
 
 1. Click **Calendar**.
@@ -196,3 +217,5 @@ The **Send Bid Date** bookmark does the same in one click: drag it to your bookm
 - Only the owner sees what an answer cost. Why: AI spending is the owner's to watch.
 - A conversation keeps the instructions it started with, and a later change reaches it as a note with the next message. Why: the plans stay in the AI's short-term memory, which keeps each answer cheap, and the AI's earlier reasoning stays valid, so a price change in the middle of an estimate is announced, not missed.
 - Every preview gets the Math Check, and it never changes a price by itself. Why: the AI can make an arithmetic slip or use a rate that is not on the sheet; the estimator decides, with the numbers in front of them.
+- The Price Calculator takes every rate from the Excel estimating sheet in SharePoint and never a number of its own. Why: the sheet is the only pricing authority; a rate it cannot find is flagged, not guessed.
+- Takeoff matches are kept for the whole company. Why: PlanSwift names repeat from job to job, so each one is matched once.

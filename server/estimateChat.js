@@ -23,6 +23,8 @@ import { saveFile, checkFile, sha256 as shaOf, UPLOAD_DIR } from './documents.js
 import { matchTrades } from './estimating.js';
 import { learnedNotes } from './aiVsSubmitted.js';
 import { arithmetic, sheetRates, checkNote } from './mathCheck.js';
+import { xlsxText, xlsxGrid, gridText, tOf } from './xlsx.js';
+export { xlsxText };
 import * as folders from './folders.js';
 import * as SP from './sharepoint.js';
 import { cleanName, todayEastern } from '../src/lib/estimating.ts';
@@ -96,27 +98,27 @@ const STYLE = () => read('proposal-style.md');
 // updating the pricing is replacing the file in that folder. The chat page shows each file's name and when it was last changed, so the
 // estimator can see which one is in use. A file is read again only when it changes.
 export const SHEET_FOLDER = 'Estimating Sheet';
-const SHEET_KINDS = ['.xlsx', '.docx', '.csv', '.txt', '.md'], sheetText = new Map(); let sheetSeen = { at: 0, v: null };
+const SHEET_KINDS = ['.xlsx', '.docx', '.csv', '.txt', '.md'], sheetText = new Map(), sheetGrid = new Map(); let sheetSeen = { at: 0, v: null };
 export async function estimatingSheet({ fresh = false } = {}) {
   if (!SP.configured()) return { connected: false, files: [], problems: [], text: '' };
   if (!fresh && sheetSeen.v && Date.now() - sheetSeen.at < 60000) return sheetSeen.v;
   let dir, kids;
   try { dir = await SP.ensurePath([...SP.settings().root, SHEET_FOLDER]); kids = await SP.listFolder(dir.id); }
   catch (e) { return { connected: true, files: [], problems: [`The ${SHEET_FOLDER} folder in SharePoint could not be read (${String(e?.message || e).slice(0, 200)}).`], text: '' }; }
-  const files = [], problems = [], parts = [];
+  const files = [], problems = [], parts = [], workbooks = [];
   for (const k of kids.filter((x) => !x.folder).sort((a, b) => a.name.localeCompare(b.name))) {
     const ext = path.extname(k.name).toLowerCase();
     if (!SHEET_KINDS.includes(ext)) { if (!/^~\$/.test(k.name)) problems.push(`${k.name} is not read (use Excel, Word, CSV, text or Markdown).`); continue; }
     if (/^~\$/.test(k.name)) continue;   // the lock file Office leaves while a file is open
     const tag = `${k.id}|${k.modified}`;
     try {
-      if (!sheetText.has(tag)) { const { bytes } = await SP.downloadFile(k.id); sheetText.set(tag, ext === '.xlsx' ? await xlsxText(bytes) : ext === '.docx' ? await docxText(bytes) : bytes.toString('utf8').replace(/^﻿/, '')); }
-      const t = sheetText.get(tag); files.push({ name: k.name, modified: k.modified, webUrl: k.webUrl, chars: t.length });
+      if (!sheetText.has(tag)) { const { bytes } = await SP.downloadFile(k.id); if (ext === '.xlsx') { const g = await xlsxGrid(bytes); sheetGrid.set(tag, g); sheetText.set(tag, gridText(g)); } else sheetText.set(tag, ext === '.docx' ? await docxText(bytes) : bytes.toString('utf8').replace(/^﻿/, '')); }
+      const t = sheetText.get(tag); if (sheetGrid.has(tag)) workbooks.push({ name: k.name, modified: k.modified, sheets: sheetGrid.get(tag) });   /* the cells, for the Price Calculator */ files.push({ name: k.name, modified: k.modified, webUrl: k.webUrl, chars: t.length });
       parts.push(`## File: ${k.name} (last changed ${k.modified ? todayEastern(new Date(k.modified)) : 'unknown'})\n\`\`\`\n${t}\n\`\`\``);
     } catch (e) { problems.push(`${k.name} could not be read (${String(e?.message || e).slice(0, 200)}).`); }
   }
   let text = parts.join('\n\n'); if (text.length > MAX_SHEET) { problems.push(`The files in ${SHEET_FOLDER} are too large to read in full; only the first ${MAX_SHEET.toLocaleString()} characters are used. Keep only the current sheet in the folder.`); text = text.slice(0, MAX_SHEET); }
-  const v = { connected: true, folderUrl: dir.webUrl, files, problems, text }; sheetSeen = { at: Date.now(), v }; return v;
+  const v = { connected: true, folderUrl: dir.webUrl, files, problems, text, workbooks }; sheetSeen = { at: Date.now(), v }; return v;
 }
 const MAX_SHEET = 600000;
 // The AI's instructions in their parts. A conversation keeps the whole text it started with; a part that changes later reaches it as a note.
@@ -432,30 +434,6 @@ export async function saveProposal(user, o, chatId, input, { draft = null } = {}
 // ------------------------------------------------------------------ files attached to the conversation
 export const PURPOSE = { takeoff: { label: 'PlanSwift takeoff' }, reference: { label: 'Photo or document' }, proposal: { label: 'Proposal to check' } };
 const TEXT_KINDS = ['.csv', '.txt', '.xlsx', '.docx'], MAX_TEXT = 400000;
-const unx = (x) => String(x).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
-const tOf = (x) => unx([...x.matchAll(/<(?:w:)?t(?:\s[^>]*)?>([^<]*)<\/(?:w:)?t>/g)].map((m) => m[1]).join(''));
-const colIndex = (ref) => { if (!ref) return null; let n = 0; for (const ch of ref) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; };
-// A spreadsheet (a PlanSwift export) as text: each sheet, each row with its cells separated by tabs.
-export async function xlsxText(bytes) {
-  let zip; try { zip = await JSZip.loadAsync(bytes); } catch { throw bad('That Excel file could not be read.'); }
-  const ss = await zip.file('xl/sharedStrings.xml')?.async('string'), strings = ss ? [...ss.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map((m) => tOf(m[1])) : [];
-  const names = [...((await zip.file('xl/workbook.xml')?.async('string')) || '').matchAll(/<sheet\b[^>]*\bname="([^"]*)"/g)].map((m) => unx(m[1]));
-  const sheets = Object.keys(zip.files).filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort((a, b) => Number(a.match(/(\d+)\.xml$/)[1]) - Number(b.match(/(\d+)\.xml$/)[1])), out = [];
-  for (const [k, n] of sheets.entries()) {
-    const x = await zip.file(n).async('string'), rows = [];
-    for (const r of x.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
-      const cells = [];
-      for (const c of r[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-        const at = c[1], inner = c[2] || '', col = colIndex((at.match(/\br="([A-Z]+)/) || [])[1]), type = (at.match(/\bt="([^"]+)"/) || [])[1], v = (inner.match(/<v>([^<]*)<\/v>/) || [])[1];
-        const val = type === 's' ? strings[Number(v)] ?? '' : type === 'inlineStr' ? tOf(inner) : v != null ? unx(v) : '';
-        if (col !== null) cells[col] = val; else cells.push(val);
-      }
-      const line = Array.from(cells, (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ').trim()); if (line.some(Boolean)) rows.push(line.join('\t').replace(/\t+$/, ''));
-    }
-    if (rows.length) out.push(`Sheet: ${names[k] || path.basename(n, '.xml')}\n${rows.join('\n')}`);
-  }
-  return out.join('\n\n');
-}
 // A Word file (a proposal to check) as text: bullet levels kept as indented dashes, table cells kept in order.
 export async function docxText(bytes) {
   let zip; try { zip = await JSZip.loadAsync(bytes); } catch { throw bad('That Word file could not be read.'); }

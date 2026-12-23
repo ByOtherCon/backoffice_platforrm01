@@ -250,7 +250,8 @@ One month at a time: what the platform worked out next to what Anthropic actuall
 - Anthropic's numbers arrive 4 to 24 hours after the calls, so today and yesterday usually show less than the platform figure. The gap closes on its own.
 - Days and months are UTC, as Anthropic bills.
 - Credits and auto-reload charges are not part of this report. They are in the Anthropic Console under Billing.
-- To turn on **Billed By Anthropic**, the owner creates an Admin API key in the Anthropic Console (Settings, Admin Keys) and adds it on Render as **ANTHROPIC_ADMIN_KEY**. Never paste the key anywhere else. When **ANTHROPIC_WORKSPACE_ID** is also set on Render, only this platform's workspace is counted; otherwise the whole Anthropic account is.
+- To turn on **Billed By Anthropic**, the owner creates an Admin API key in the Anthropic Console (Settings, Admin Keys) and adds it on Render as **ANTHROPIC_ADMIN_KEY**. Never paste the key anywhere else. The bill counts the whole Anthropic account, unless **ANTHROPIC_WORKSPACE_ID** is set on Render; then only that workspace is counted.
+- Leave **ANTHROPIC_WORKSPACE_ID** off unless Anthropic asks for it. Every AI request carries it, so a wrong value stops all AI reading and the estimating chat ("Workspace ... not found"). If it is set, it must be the ID of the workspace the **ANTHROPIC_API_KEY** was made in: it starts with wrkspc_ and is shown in the Anthropic Console under Settings, Workspaces.
 
 ### AI Usage And Spending (AI, Owner Only)
 

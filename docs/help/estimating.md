@@ -178,26 +178,117 @@ Click **Past Jobs** in the estimating chat. It needs the lead's **Square Feet**.
 
 ### Price a takeoff with the Price Calculator
 
-The **Price Calculator** prices a job by the estimating sheet with no AI and no AI cost. It reads every rate from the Excel estimating sheet in SharePoint (ByOther, Estimating Sheet): the version the owner chose in Admin, **AI Estimating**. A new version with new prices is used once it is chosen there. Until a version is chosen, the calculator uses the highest version in the folder. The AI still reads the plans and writes the scope.
+The **Price Calculator** prices a job by the estimating sheet with no AI and no AI cost. It reads every rate from the Excel estimating sheet in SharePoint (ByOther, Estimating Sheet): the version the owner chose in Admin, **AI Estimating**. A new version with new prices is used once it is chosen there. Until a version is chosen, the calculator uses the highest version in the folder. The AI still reads the plans and writes the scope. The calculator follows the rules of Estimating v3.1. An older version still prices where its wording can be read; a rate it does not have is listed as not found.
 
 1. In the estimating chat, click **Price Calculator**. The lead's trades are ticked to start with.
-2. Tick **Enclosed Mall Or Night Work** and **More Than 60 Miles From Davenport, FL 33897** when they apply.
+2. Fill in the job boxes. Tick **Plan Notes Require Night / 3rd-Shift Work (Mall Or Open-Air Center)** only when the plan notes restrict the work to night or 3rd shift, and copy the note into **The Plan Note That Requires Night Work**; a mall alone is not enough. Tick the far-job box when the job is farther by road than OVERALL RULES says; it reads **More Than ... Driving Miles From ...**, with the distance and the place taken from the sheet. Tick **Phased Project** when the job is built in phases.
 3. Enter the quantities for each trade, or click **Load PlanSwift Takeoff** and choose the Excel or CSV export.
    - Each takeoff line shows what it fills in. Change it in **Fills In** if it is wrong, or choose **Nothing**. Your choice is remembered for the whole company, so the next takeoff with the same names fills in by itself. A line marked **Guess** was matched by its words and unit and has not been kept yet: click **Keep** when the guess is right, so it is remembered like a choice. A takeoff can have up to 2,000 lines; export a bigger one by trade or by sheet.
    - Click **Fill In From The Takeoff** to put the quantities in the boxes. Check them.
-4. For Framing & Drywall, add a row for each wall type on the partition schedule: length, height, what it goes to (deck, ceiling or free-standing), gauge, stud, spacing, openings, corners and ends, board sides, board and finish.
-5. Enter the live prices the sheet asks for (ACT grid, plumbing fixtures and piping, liner panel). A live price left blank is flagged and not priced.
-6. Click **Work Out Prices**. Each trade shows its lines, as on a preview: quantity, unit, rate, amount and the tab the rate came from, with what is flagged in yellow. The prices are saved on the lead. The **Past Jobs Check** is under the prices, as on a preview.
-7. Click **Put In The Chat**. The prices go in the chat box; add anything else and click **Send**. The AI uses those prices as they are and writes the scope around them.
+4. For each trade, check **Night Work For This Trade**. **Same As The Job** (the default) follows the job box. Choose **Night / 3rd Shift** or **Standard Hours** when the plan notes treat this trade differently. On a far job, enter **Hotel Nights For This Trade**; Demolition can be left blank, because its nights are its crew-days.
+5. For Framing & Drywall, add a row for each wall type on the partition schedule: length, height, what it goes to (deck, ceiling or free-standing), **Furring Wall**, **Ceiling Height**, **Board To** (**Ceiling + 6"** or **Deck**), gauge, stud, spacing, openings, corners and ends, board sides, board and finish. Enter the **Deck Height** for the kickers and the **Job (Store) SF** for patch and repair.
+6. Enter the live prices the sheet asks for: ACT grid, plumbing fixtures, brand-name FRP, security mesh, liner panel, wallpaper we furnish, and piping only in a size the sheet has no rate for. A live price left blank is flagged and not priced.
+7. Click **Work Out Prices**. Each trade shows its lines, as on a preview: quantity, unit, rate, amount and the tab the rate came from, with what is flagged in yellow. The prices are saved on the lead. The **Past Jobs Check** is under the prices, as on a preview.
+8. Click **Put In The Chat**. The prices go in the chat box; add anything else and click **Send**. The AI uses those prices as they are and writes the scope around them. For each trade priced at standard hours, the chat asks the AI to add the proposal note that the labor rate may increase if the Landlord requires after-hours work.
 
-How it prices, by the sheet:
+#### How it prices on every trade
 
-- **Demolition** is at cost, with no Overhead & Insurance: crew days (each task rounded up to whole days) times the crew day rate (carpet and base removal at its own day rate on the sheet), floor removal and walls per SF, fixtures and signs each, the floor scraper when tile or VCT is over 500 SF, and the lift by working week when there is any ACT removal or the deck is over 14 feet. No deck height means 20 feet, flagged.
-- **Framing & Drywall**: studs by count (spacing, plus 2 per opening and 1 per corner or end) at the length bought (the next size up; a wall to the ceiling buys the size above the ceiling height), track in 10 foot pieces (slip track at the deck when the wall goes to deck; hat channel takes no track), labor per LF by height, the bridging allowance, board by sheets, mud, tape (cement board is not taped or finished), corner beads and screws, hang and finish, the lift by wall height and framing total (a soffit does not count as a tall wall), the extra material and the procurement add-on at the sheet's percentages, each on its own line. A list such as wall types takes up to 300 rows; more are flagged and the trade is not complete.
-- Every trade but Demolition gets Overhead & Insurance at the end. The mall or night differential and the hotel (the rooms a day the sheet says, for the days you enter) are added per trade.
-- A rate the platform cannot find on the sheet is listed as **Not Found On The Estimating Sheet**, and its line is not priced. Nothing is guessed.
+- Each trade's own lines come first. Then the shared lift, the Demolition minimum charge, the night differential and Overhead & Insurance. The hotel is the last line.
+- **Overhead & Insurance** (5% on Estimating v3.1) goes on every trade except the ones OVERALL RULES names: Demolition and Concrete Cutting, which are at cost. It is taken on everything but the hotel. If the sheet ever names other trades, the calculator follows the sheet and flags the trade.
+- **Night work** adds the sheet's night/after-hours differential on labor lines only, including labor priced per SF. Material, rentals, lifts and add-ons never get it. A rate that has labor and material in one (an all-in rate) gets it only on its labor share. The sheet does not give that share yet, so on a night job those lines show the differential as not priced, and the trade is not complete. A night trade with no plan note quoted is flagged.
+- **Hotel**: per room per night, for the rooms the sheet says, on its own line with no Overhead & Insurance. Only on a far job, and only for a trade with at least the crew-days OVERALL RULES asks for. A trade that knows its crew-days (Demolition) gets no hotel below that minimum; the other trades are flagged to check it.
+- **One shared lift**: when two or more trades have a lift, only the trade OVERALL RULES names (Framing) keeps it. The others are taken out, each with a flag. When Framing has no lift on the job, the first trade with one keeps it and is flagged. To have Framing carry it when its own walls are low, tick **Other Trades Work High: Framing Carries The One Shared Lift**. The exterior boom lift for Painting is not the shared lift.
+- **Phased Project** flags every trade with labor to review the phasing differential. It is never priced by the calculator.
+- No extra material (the old 10% buffer) and no material procurement add-on are priced on any trade. Estimating v3.0 removed them.
+- A rate the platform cannot find on the sheet is listed as **Not Found On The Estimating Sheet**, and its line is not priced. Nothing is guessed. Most rates are listed only when their box is used.
 - The same goes for the counts the sheet gives, such as SF per gallon of paint, LF per roll of tape or SF per FRP panel: if one is not on the sheet, that line is not priced and the trade is marked not complete.
 - A percentage is read as written on the sheet: 1% is one percent.
+
+#### Demolition
+
+- At cost, with no Overhead & Insurance.
+- Crew-day tasks (ceilings, wiring and conduit to the panel, walk-in coolers, kitchen hoods, restaurant miscellaneous, the strip-out allowance and other days) times the crew day rate. ACT ceilings round up; a drywall ceiling rounds down when it is within the sheet's few SF of a full day.
+- Each floor by its material at the sheet's rate per SF: tile, VCT or ceramic, carpet and base, other floors, residue only, and adhesive grinding. Carpet is per SF, not crew-days.
+- Per SF, LF or each: walls, wall tile and FRP, column finishes, CMU saw-cut and new openings, storefront (per LF), exterior curb and base, fixtures, interior and exterior signs, roll-up doors, awnings, and entry gates (per day).
+- **Ductwork Removal, Quantity Not Known** and **Light Fixture / Low-Voltage Pull-Down** are priced per started block of **Store Area**, lift included.
+- The haul adder when **The Dumpster Cannot Stage As Close To The Work As The Sheet Asks**: the sheet's hauling crew-days for each demo crew-day.
+- Rentals on their own lines: the walk-behind scraper when tile or VCT is over the sheet's SF, the ride-on scraper when the plans call for it, and the lift by working week for any ACT removal or a deck over the sheet's height. Scraper and gate days must be entered; they are not assumed.
+- The deck height assumed when it is blank, the scraper SF, the lift height and the conduit days are all read from the sheet.
+- **Minimum charge**: the trade is never less than the sheet's minimum crew-days. It is checked after the shared lift is taken out, and not checked while a line is unpriced (flagged).
+- **Exterior Doors To Remove** and **Electric Water Heater (EWH) To Remove** are flagged only; the sheet has no rate. With no wall tile entered, the sheet's note on existing wall finishes is flagged for the proposal.
+
+#### Concrete Cutting
+
+- At cost, with no Overhead & Insurance.
+- Trenching per LF, all-inclusive (cutting, rebar, dowels, epoxy, prep, vapor barrier, termite re-treatment and pourback). **Trenching By Area** and **Slab Removal & Re-pour By Area** are turned into LF at the sheet's standard trench width.
+- Also core drilling, trench where impact tools are prohibited, slab removal and re-pour, slab recess and remobilizations, at the sheet's rates.
+- **GPR / Slab X-ray Scans** are an alternate, not included, unless **GPR / Slab X-ray Called Out On The Plans** is ticked.
+- The excavation and backfill exclusion is flagged for the proposal, and a truck is flagged when the pourback is over the sheet's yards (the sheet has no truck rate). Other concrete work is flagged, not priced.
+
+#### Framing & Drywall
+
+- Studs by count at the lengths the sheet sells, track in 10 foot pieces (slip track only on the stud sizes the slip grid prices; furring walls get standard track), labor per LF by height.
+- Kickers to the deck on every wall that does not go to deck, from the sheet's Kicker Calculator. A blank **Deck Height** uses the OVERALL RULES default, flagged.
+- Board and hang go to 6 inches above the ceiling; finish, compound and tape go to the ceiling only. A wall with no height is priced at the OVERALL RULES default and flagged.
+- The GWB ceiling is one all-in price per SF; a ceiling billed separately has its own box. Soffits use the sheet's soffit labor, a default run when blank (flagged) and the exposed faces.
+- Screws and corner beads by LF of framing, bridging only when ticked (only when the plans require it), restroom and millwork blocking by the number of sheets the sheet gives, patch and repair by the job SF tier, safing, firestopping, and the new v3.0 lines (tile backer, lead-lined board, security mesh, CMU infill, mass-loaded vinyl, light-track pockets, hung framing, box posts, bucks, MDF panels, speaker openings, resilient channel, shaftwall labor).
+- The lift is a monthly price for walls over the sheet's height, for the months OVERALL RULES gives unless **Lift Months** is filled in. Gauges 16, 14 and 12 are priced at 18 gauge with a value engineering flag; 12 inch studs have no rate and are flagged.
+
+#### ACT
+
+- Grid at a live price, tile, install, clips and wire.
+- **Seismic Bracing** is a complete package per SF of ceiling, only when the plans or the AHJ call for it.
+- **Tile Replacement Only** prices the tile by full cartons (enter **SF Per Tile Carton**) and the install, with no grid, clips or wire.
+- **Patching An Existing Ceiling With Salvaged Tile/Grid** adds the sheet's patch allowance; it is not priced with tile replacement only (flagged).
+- **Small Job** and **Specialty Clouds On The Plans** are flagged only.
+
+#### Carpentry
+
+- FRP by **FRP Panel Size** (4x8 or 4x9). Brand-name FRP on the plans is priced at live panel and trim prices with the brand-name labor rate.
+- Doors per opening: **Single Doors With Frame** and **Double Doors (Pair) With Frame**. Solid surface per LF.
+- **Project Gets VCT Flooring** leaves the rubber base out of Carpentry.
+- Also complete casework units (set only), install-only lines (wainscot, chair rail, art panels, stainless channel and corner guards, splash guards, specialty trim, millwork panels), small installs and hardware on existing doors, perimeter fixture bays, equipment set and rental days, and the Carpentry lift.
+- Other cabinetry and strip curtains are flagged only.
+
+#### Painting
+
+- Paint for the coats the sheet names (1 primer and 2 finish on v3.1).
+- The return trip is on the material, labor and tape, not the lifts or the hotel.
+- Open deck and dryfall get the sheet's surface factor; epoxy, primer and floor sealer have their own box with no factor.
+- Also hollow metal frames with no door, stained doors and frames, and base and trim.
+- With **Wallpaper Furnished By Us**, enter **Wallpaper Material, Live Price Per SF**; until then Painting is not complete. Intumescent coating is flagged only.
+- The inside lift and the exterior boom lift can both be on one job.
+
+#### Plumbing
+
+- Every fixture at a live price with its rough-in 1:1, the fixture set on every fixture (water heaters too, flagged), a TMV on every lav or sink, P-traps, **Return Trips / Inspections** and the permit.
+- Piping is one row per run: material (**DWV (Sanitary/Vent)** or **CPVC (Water)**), size and LF, at the sheet's rate for that size. A live price is used only for a size the sheet has no rate for.
+- Copper, PEX and PVC for water are not on the sheet: they are flagged and priced only at a live price. A material taken from the row's name (such as "water" or "sanitary") is flagged to confirm.
+- With fixtures and no piping, the trade is flagged: the sheet needs the LF of all piping.
+
+#### Questions still open on the sheet
+
+Some v3.1 rules wait on an answer on the sheet's v3.0 CHANGES tab. The calculator prices them as the tab reads now and flags each with its number, so you can check it. The flags stay until the calculator is updated.
+
+- Demolition: other floors' rate (DM-14, DM-05), the scraper on top of the tile rate (DM-14, 05, 25, 23), ductwork and pull-down per started block (DM-15, the flag shows the pro-rata amount too), the CMU saw with no wall-saw rental (DM-08).
+- Concrete Cutting: the night differential on its all-in rates (CC-09), slab area turned into LF (CC-06), what the slab recess LF is measured on (CC-10).
+- Framing & Drywall: 1-5/8, 8 and 10 inch track prices (MF-34), dimensional blocking thickness (MF-01), patch tiers on a ground-up job (MF-27, 33), the CMU infill height (MF-14).
+- Paint, ACT and Carpentry: the waste still added to paint, specialty grid and FRP (MF-26). Carpentry: casework once per job (CA-08), small installs per count (CA-15; enter 1 for a price per job). Paint: open deck and floor material (PT-02).
+- Plumbing: no labor to run pipe (PL-05), pumps priced as fixtures (PL-06).
+- Hotel nights for Framing, Carpentry and Paint (OR-08): enter them by hand.
+
+#### Leads priced before Estimating v3.1
+
+A saved lead opens with its old boxes moved into the new ones where that can be done. Check these before you work out the prices again:
+
+- The old **Enclosed Mall Or Night Work** box comes back as **Plan Notes Require Night / 3rd-Shift Work**, so every trade is priced as night work. Untick it unless the plan notes require night work, or quote the note.
+- Hotel days come back as hotel nights. Check them.
+- Demolition: **Storefront Removal Crew Days** is gone and not carried over. Enter **Storefront To Remove** in LF, and enter the scraper and gate days.
+- Framing & Drywall: the Level 1 finish box is gone. Fill in **Ceiling Height**, **Board To** and **Deck Height**, and untick **Bridging Allowance** unless the plans require it (older leads have it ticked).
+- Carpentry: the old door count is now priced as **Single Doors With Frame**; split it into single and double openings. Solid surface entered in SF is not carried over: enter it in LF.
+- Painting: epoxy, sealer or door frames entered under open deck should move to **Epoxy, Primer Or Floor Sealer** or **Hollow Metal (HM) Frames To Paint, No Door**, or they get the open deck surface factor.
+- Concrete Cutting: core drilling or slab work written in **Other Concrete Work** now has its own boxes; move it there so it is priced.
+- Plumbing: the old Sanitary and Water piping come back as piping rows at the old live price, flagged. Choose the material and size so the sheet's rate is used.
 
 ### Bid dates on your calendar
 
@@ -234,6 +325,15 @@ How it prices, by the sheet:
 - Every preview gets the Math Check, and it never changes a price by itself. Why: the AI can make an arithmetic slip or use a rate that is not on the sheet; the estimator decides, with the numbers in front of them.
 - The AI, the Price Calculator and the Math Check price from the estimating sheet version the owner chose; once one is chosen, the other files in the folder are not read (until then every file is read, and the calculator uses the highest version). Why: a new version can wait in the folder until it is ready, and every estimate uses the same prices.
 - The Price Calculator takes every rate from the Excel estimating sheet in SharePoint and never a number of its own. Why: the sheet is the only pricing authority; a rate it cannot find is flagged, not guessed.
+- Overhead & Insurance goes on every trade except the ones OVERALL RULES names (Demolition and Concrete Cutting on v3.1), and never on the hotel. Why: those trades are priced at cost, and the hotel is a separate line with no Overhead & Insurance, as the sheet says; reading the list from the sheet means a new version is followed as written.
+- The night/after-hours differential is decided per trade, only when the plan notes restrict that trade to night or 3rd shift, and it goes on labor only. A trade at standard hours gets the proposal note that the labor rate may increase if the Landlord requires after-hours work. Why: OVERALL RULES says so; material and rentals cost the same at night, and the GC must see the plan note the price rests on.
+- The hotel is priced per night, only on a job past the sheet's driving distance and only for a trade with at least the sheet's minimum crew-days; Demolition's nights are its crew-days. Why: OVERALL RULES counts the hotel in nights and only for crews that stay.
+- When several trades work high there is one shared lift, carried by Framing. Why: OVERALL RULES says so; a lift in every trade would charge for several lifts on one job.
+- No extra material and no procurement add-on are priced. Why: Estimating v3.0 removed them.
+- A phased project is flagged on every trade with labor, never priced. Why: OVERALL RULES leaves the phasing differential to the estimator.
+- Demolition is never less than the sheet's minimum crew-days, checked after the shared lift is taken out. Why: a lift carried by Framing is not Demolition's work and must not count toward its minimum.
+- Plumbing piping is priced at the sheet's rate for its material and size; a live price only for a size or material the sheet does not have. Why: v3.1 gives the piping rates by size.
+- A rule still open on the sheet's v3.0 CHANGES tab is priced as the tab reads now and flagged with its number. Why: nothing is guessed, and the estimator sees each price that may change.
 - Takeoff matches are kept for the whole company. Why: PlanSwift names repeat from job to job, so each one is matched once.
 - The Past Jobs Check compares prices per square foot with byOther's own submitted proposals and never changes a price. Why: a price far from what we usually send is worth a second look, but the job may really be different; the estimator decides.
 - Square feet the AI read from the plans fills only an empty box, and the estimator's number always wins. Why: the AI's reading is a help, not a record; the estimator knows the job.

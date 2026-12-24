@@ -6,7 +6,7 @@ import path from 'node:path';
 import { q } from '../db.js';
 import { bad, HttpError } from '../http.js';
 import { Workbook, readRates } from './sheet.js';
-import { COMMON_RATES, JOB_INPUTS, HOTEL_INPUT, finish, fmt, usd, rateText } from './common.js';
+import { COMMON_RATES, jobInputs, farFrom, HOTEL_INPUT, NIGHT_INPUT, nightOf, named, finish, fmt, usd, rateText } from './common.js';
 import { xlsxGrid } from '../xlsx.js';
 import { estimatingSheet, newestFirst } from '../estimateChat.js';
 import * as H from '../priceHistory.js';
@@ -22,10 +22,15 @@ export const TRADES = [demolition, framing, act, concrete, carpentry, painting, 
 const byKey = new Map(TRADES.map((t) => [t.key, t]));   // a Map: a key such as "constructor" is not a trade
 const tradeKeys = (on) => [...new Set(Array.isArray(on) ? on.map(String) : [])].filter((k) => byKey.has(k));   // each trade once
 export const MAX_ROWS = 300, MAX_TAKEOFF = 2000;
-const inputsOf = (t) => [...t.inputs, HOTEL_INPUT];
+// every trade also has the night select and the hotel nights (a trade may word the hotel help its own way: hotelHelp)
+const inputsOf = (t) => [...t.inputs, NIGHT_INPUT, t.hotelHelp ? { ...HOTEL_INPUT, help: t.hotelHelp } : HOTEL_INPUT];
+// a saved trade's inputs in today's boxes: a trade with old boxes (legacy: true, never shown) moves their values into its new ones (upgrade)
+const upgraded = (t, x) => (t?.upgrade && x && typeof x === 'object' ? t.upgrade(x) : x);
 
-// The calculator's form, as the screen draws it.
-export const definitions = () => ({ job: JOB_INPUTS, trades: TRADES.map((t) => ({ key: t.key, title: t.title, sheet: t.sheet, overhead: t.overhead, inputs: inputsOf(t).map(({ words, read, ...i }) => ({ ...i, takeoff: i.takeoff || false })) })) });
+// The calculator's form, as the screen draws it. With the workbook, the far-job label gives the sheet's distance and each trade's
+// "at cost" mark follows the trades OVERALL RULES names without Overhead & Insurance. Old boxes kept only for saved leads are not shown.
+export const definitions = (wb = null) => { const v = wb ? readRates(wb, COMMON_RATES).v : {};
+  return { job: jobInputs(v), trades: TRADES.map((t) => ({ key: t.key, title: t.title, sheet: t.sheet, overhead: overheadOf(t, v.oiExcept), inputs: inputsOf(t).filter((i) => !i.legacy).map(({ words, read, ...i }) => ({ ...i, takeoff: i.takeoff || false })) })) }; };
 
 // The workbook in use: the sheet chosen in Admin, AI Estimating; with no choice, the Excel file in the Estimating Sheet folder that has the
 // trade tabs (the newest version that has OVERALL RULES).
@@ -55,30 +60,61 @@ const cleanOne = (i, v) => {
   return String(v ?? '').slice(0, 200);
 };
 
-// Prices the job: { job: { mall, far }, on: [trade keys], trades: { key: inputs } } against a workbook.
+// The job-wide answers, cleaned: { mall (plan notes require night work), nightNote (the note), far, phased }.
+const jobOf = (j) => ({ mall: !!j?.mall, nightNote: String(j?.nightNote ?? '').trim().slice(0, 200), far: !!j?.far, phased: !!j?.phased });
+// Does the trade carry Overhead & Insurance? As OVERALL RULES says when it names the trades without it; otherwise as the trade file says.
+const overheadOf = (t, except) => (Array.isArray(except) ? !except.some((n) => named(t, n)) : t.overhead);
+// A lift line: marked lift, or a lift rental or add-on by its words (a boom lift for exterior work is its own thing, not the shared lift).
+const isLift = (l) => l.lift === true || (l.lift !== false && l.group !== 'Labor' && /\blift\b/i.test(l.description) && !/\bboom\b/i.test(l.description));
+// OVERALL RULES: one shared lift, carried by the trade it names (Framing), when several trades work high; a trade lift only when that trade
+// alone works high. When more than one trade has a lift, the carrier keeps its lift and the others' are taken out, each with a flag.
+function shareLift(priced, by) {
+  const high = priced.filter((p) => p.lines.some(isLift)); if (!by || high.length < 2) return;
+  const carrier = high.find((p) => named(p.t, by)) || high[0], names = high.map((p) => p.t.title).join(', ');
+  for (const p of high) if (p !== carrier) { p.lines = p.lines.filter((l) => !isLift(l)); p.flags.push(`No lift on this trade: ${names} work high, so one shared lift is carried by ${carrier.t.title} (OVERALL RULES).`); }
+  carrier.flags.push(named(carrier.t, by) ? `This trade's lift is the one shared lift for ${names} (OVERALL RULES).` : `One shared lift for ${names} is carried here: OVERALL RULES says ${by} carries it, but ${by} has no lift on this job. Check it.`);
+}
+// Prices the job: { job: { mall, nightNote, far, phased }, on: [trade keys], trades: { key: inputs } } against a workbook. Each trade's own
+// lines first, then the shared lift across trades, then each trade is finished (night differential, Overhead & Insurance, hotel).
 export function priceJob(wb, inputs = {}) {
-  const job = { mall: !!inputs.job?.mall, far: !!inputs.job?.far }, where = label(wb);
-  const common = readRates(wb, COMMON_RATES), trades = [];
+  const job = jobOf(inputs.job), where = label(wb);
+  const common = readRates(wb, COMMON_RATES), priced = [];
   for (const key of tradeKeys(inputs.on)) {
     const t = byKey.get(key), given = inputs.trades?.[key], x = clean(t, given), own = readRates(wb, t.rates), r = { ...common.v, ...own.v }, flags = [];
     // more rows than the calculator takes: the rest are not priced, so the trade is not complete
     const cut = t.inputs.filter((i) => i.type === 'rows' && Array.isArray(given?.[i.key]) && given[i.key].length > MAX_ROWS);
     for (const i of cut) flags.push(`${i.label}: only the first ${MAX_ROWS} rows are priced; the other ${given[i.key].length - MAX_ROWS} are not.`);
-    const lines = t.price(x, r, { flag: (m) => flags.push(m), src: `${where}: ${t.sheet}`, where });
-    const done = finish(lines, { r, job, input: x, overhead: t.overhead, where });
-    const missing = [...own.missing, ...common.missing.filter((m) => (m.key === 'overhead' && t.overhead) || (m.key === 'mall' && job.mall) || ((m.key === 'hotel' || m.key === 'rooms') && job.far))];
-    const unpriced = done.lines.filter((l) => l.amount === null).map((l) => l.description);
-    trades.push({ key, title: t.title, overhead: t.overhead, lines: done.lines, total: done.total, complete: done.complete && !cut.length, flags, missing: missing.map((m) => m.label), unpriced });
+    // ctx.night says whether the trade works at night; a trade may set ctx.crewDays (for the hotel minimum), ctx.hotelNights (its own nights)
+    // and ctx.minimum (its minimum charge, { amount, label, crewDays }: worked out in finish(), after the shared lift is taken out)
+    const night = nightOf(x, job), ctx = { flag: (m) => flags.push(m), src: `${where}: ${t.sheet}`, where, job, night };
+    priced.push({ t, key, x, own, r, flags, cut, night, ctx, lines: t.price(x, r, ctx) });
   }
+  shareLift(priced, common.v.liftBy?.trade);
+  const trades = priced.map(({ t, key, x, own, r, flags, cut, night, ctx, lines }) => {
+    const oi = overheadOf(t, common.v.oiExcept);
+    if (oi !== t.overhead) flags.push(`OVERALL RULES ${oi ? 'adds' : 'leaves out'} Overhead & Insurance for this trade; the calculator followed the sheet.`);
+    const done = finish(lines, { r, job, input: x, overhead: oi, night, crewDays: ctx.crewDays ?? null, hotelNights: ctx.hotelNights ?? null, minimum: ctx.minimum ? { source: ctx.src, ...ctx.minimum } : null, allInQuestion: t.allInQuestion || null, where, flag: ctx.flag });
+    // a rate is reported missing only when it is used: the common ones by the rule that uses them, a trade's own unless its spec's when(x) says it is not used
+    const used = { overhead: oi, mall: done.lines.some((l) => /^Night\/after-hours differential \(labor only\)/.test(l.description)), hotel: done.nights > 0, rooms: done.nights > 0 };
+    const missing = [...own.missing.filter((m) => { const s = t.rates.find((s) => s.key === m.key); return !s?.when || s.when(x); }), ...common.missing.filter((m) => used[m.key])];
+    const unpriced = done.lines.filter((l) => l.amount === null).map((l) => l.description);
+    return { key, title: t.title, overhead: oi, night, lines: done.lines, total: done.total, complete: done.complete && !cut.length, flags, missing: missing.map((m) => m.label), unpriced };
+  });
   const total = trades.reduce((n, t) => n + t.total, 0);
-  return { sheet: wb ? { name: wb.name, version: wb.version, modified: wb.modified } : null, job, trades, total, complete: trades.every((t) => t.complete) };
+  return { sheet: wb ? { name: wb.name, version: wb.version, modified: wb.modified } : null, job, farMiles: common.v.farMiles, farFrom: farFrom(common.v), trades, total, complete: trades.every((t) => t.complete) };
 }
 
 // The prices as text for the estimating chat: the AI uses them as they are and writes the scope.
 export function chatText(result) {
-  const out = [`Use these prices from the Price Calculator (worked out by the platform from ${result.sheet ? result.sheet.name : 'the estimating sheet'}, no AI). Put each trade's lines in the preview's pricing method exactly as given, with the same totals; do not reprice them. A percentage line goes in as its base for the quantity, % for the unit and the percent for the rate. Write the scope for each trade from the plans.${result.job.mall ? ' The job is in an enclosed mall or at night.' : ''}${result.job.far ? ' The job is more than 60 miles from Davenport.' : ''}`];
+  // night work per trade with labor (and the plan note); the standard-hours proposal note once for the trades with labor not at night; far; phased
+  const j = result.job || {}, hasLabor = (t) => t.lines.some((l) => l.group === 'Labor'), night = result.trades.filter((t) => t.night && hasLabor(t)), standard = result.trades.filter((t) => !t.night && hasLabor(t));
+  const out = [`Use these prices from the Price Calculator (worked out by the platform from ${result.sheet ? result.sheet.name : 'the estimating sheet'}, no AI). Put each trade's lines in the preview's pricing method exactly as given, with the same totals; do not reprice them. A percentage line goes in as its base for the quantity, % for the unit and the percent for the rate. Write the scope for each trade from the plans.`
+    + (night.length ? ` Night / 3rd-shift work for ${night.map((t) => t.title).join(', ')}${j.nightNote ? `; the plan note: "${j.nightNote}"` : ''}.` : '')
+    + (standard.length ? ` ${standard.map((t) => t.title).join(', ')} ${standard.length === 1 ? 'is' : 'are'} priced at standard hours: note on the proposal that the labor rate may increase if the Landlord requires after-hours work (no % or $).` : '')
+    + (j.far ? ` The job is ${result.farMiles ? `more than ${fmt(result.farMiles)} driving miles` : 'past the hotel distance on OVERALL RULES'} from ${result.farFrom || farFrom()}.` : '')
+    + (j.phased ? ' The project is phased: the phasing differential is not priced; flag it to the user.' : '')];
   for (const t of result.trades) {
-    out.push('', `${t.title}: ${usd(t.total)}${t.complete ? '' : ' (not complete: see below)'}${t.overhead ? '' : ' (at cost, no Overhead & Insurance)'}`);
+    out.push('', `${t.title}: ${usd(t.total)}${t.complete ? '' : ' (not complete: see below)'}${t.overhead ? '' : ' (at cost, no Overhead & Insurance)'}${t.night ? ' (night / 3rd shift)' : ''}`);
     for (const l of t.lines) out.push(`- ${l.description}: ${l.unit === '%' ? `${l.rate ?? '?'}% of ${usd(l.quantity)}` : `${l.quantity === null ? '?' : fmt(l.quantity)} ${l.unit} × ${l.rate === null ? 'no rate' : rateText(l.rate)}`} = ${l.amount === null ? 'not priced' : usd(l.amount)} (${l.source})`);
     for (const f of [...t.flags, ...t.missing.map((m) => `Not found on the sheet: ${m}`)]) out.push(`- FLAG: ${f}`);
   }
@@ -94,19 +130,21 @@ const pastJobsOf = async (opportunityId, result) => {
   const c = await H.checkFor(opportunityId, result.trades.map((t) => ({ trade: t.title, amount: t.complete ? t.total : null }))).catch(() => null);
   return c && { needsSf: c.needsSf, sf: c.sf, trades: c.trades.map((t) => ({ trade: t.trade, flag: t.flag, enough: t.enough, message: t.message })), summary: H.summaryLine(c), notCompared: H.notComparedLine(c) };
 };
+// the saved inputs as the screen shows them: old boxes moved into today's (plumbing piping saved before piping by size becomes piping rows)
+const savedInputs = (inputs) => (inputs?.trades && typeof inputs.trades === 'object' ? { ...inputs, trades: Object.fromEntries(Object.entries(inputs.trades).map(([k, x]) => [k, upgraded(byKey.get(k), x)])) } : inputs);
 export async function getCalc(opportunityId) {
   await oppOk(opportunityId);
   const [c] = await q('SELECT c.inputs, c.takeoff, c.result, c.updated_at, u.name AS updated_by FROM estimate_calcs c LEFT JOIN app_users u ON u.id=c.updated_by WHERE c.opportunity_id=$1', [opportunityId]);
   const { wb, connected, problems, chosen } = await workbookInUse();
-  return { defs: definitions(), saved: c ? { inputs: c.inputs, takeoff: c.takeoff?.rows ? { ...c.takeoff, rows: await withMatches(c.takeoff.rows) } : c.takeoff, result: c.result, pastJobs: await pastJobsOf(opportunityId, c.result), updatedAt: c.updated_at, updatedBy: c.updated_by } : null, chosen: await chosenKeys(opportunityId),
+  return { defs: definitions(wb), saved: c ? { inputs: savedInputs(c.inputs), takeoff: c.takeoff?.rows ? { ...c.takeoff, rows: await withMatches(c.takeoff.rows) } : c.takeoff, result: c.result, pastJobs: await pastJobsOf(opportunityId, c.result), updatedAt: c.updated_at, updatedBy: c.updated_by } : null, chosen: await chosenKeys(opportunityId),
     sheet: { connected, name: wb?.name || null, version: wb?.version || null, modified: wb?.modified || null, problems: wb ? problems : [...problems, noBook(chosen, connected)] } };
 }
 export async function saveCalc(user, opportunityId, inputs) {
   await oppOk(opportunityId);
   const { wb, chosen, connected } = await workbookInUse();
   if (!wb) throw bad(noBook(chosen, connected).replace('no rates can be read', 'nothing can be priced'));
-  const keep = { job: { mall: !!inputs?.job?.mall, far: !!inputs?.job?.far }, on: tradeKeys(inputs?.on), trades: {} };
-  for (const k of keep.on) keep.trades[k] = clean(byKey.get(k), inputs.trades?.[k]);
+  const keep = { job: jobOf(inputs?.job), on: tradeKeys(inputs?.on), trades: {} };
+  for (const k of keep.on) keep.trades[k] = upgraded(byKey.get(k), clean(byKey.get(k), inputs.trades?.[k]));
   const result = priceJob(wb, { ...keep, trades: Object.fromEntries(keep.on.map((k) => [k, inputs.trades?.[k]])) });   // priced from what was sent, so rows over the limit are flagged
   await q(`INSERT INTO estimate_calcs(opportunity_id,inputs,result,updated_by,updated_at) VALUES ($1,$2,$3,$4,now())
     ON CONFLICT (opportunity_id) DO UPDATE SET inputs=$2, result=$3, updated_by=$4, updated_at=now()`, [opportunityId, JSON.stringify(keep), JSON.stringify(result), user.id]);

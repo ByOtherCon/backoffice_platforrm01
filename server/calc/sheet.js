@@ -84,3 +84,14 @@ export const leftPct = (sheet, ...labels) => on(sheet, (s) => cellPct(s.left(s.f
 // a number written with a % sign, captured from a row's text, as a fraction
 export const inRowPct = (sheet, label, pattern) => (wb) => pct(inRow(sheet, label, pattern)(wb));
 export const right2 = (sheet, ...labels) => on(sheet, (s) => num(s.right(s.right(s.findAfter(labels)))?.text));
+// prices by size written in one row, e.g. '4" DWV $3.10/LF · 2" DWV $2.00/LF' with kind "DWV" → { '4"': 3.1, '2"': 2 }; sizes may be
+// fractions or mixed ('3/4"', '1-1/2"', '1 1/2"'), and the inch mark may be ", ″, ” or "in". Null when the row or no size price is found.
+// SIZE is a whole number, a fraction, or a whole number and a fraction joined by a hyphen or a space; never the tail of a longer number.
+export const SIZE = String.raw`(?<![\d./$])\d+(?:\s*-\s*\d+\s*\/\s*\d+|\s+\d+\s*\/\s*\d+|\s*\/\s*\d+)?`;
+// a size as a key: '1 1/2"', '1-1/2 in' and '1-1/2' are all '1-1/2"'; '3/4' is '3/4"'
+export const sizeKey = (s) => { const t = String(s ?? '').trim().replace(/(\d)\s*-?\s+(?=\d+\s*\/)/, '$1-').replace(/\s+/g, ''), m = t.match(/^(\d+(?:-\d+\/\d+|\/\d+)?)(?:"|″|”|in\.?|inch(?:es)?)?$/i); return m ? `${m[1]}"` : null; };
+export const sizesInRow = (sheet, label, kind) => on(sheet, (s) => {
+  const re = new RegExp(`(${SIZE})\\s*(?:"|″|”|-?inch(?:es)?|in\\.?)\\s*${kind}\\s*\\$\\s?(\\d[\\d,]*(?:\\.\\d+)?)`, 'gi'), o = {};
+  for (const m of s.rowText(s.find(label)).matchAll(re)) { const k = sizeKey(m[1]); if (k) o[k] = num(m[2]); }
+  return Object.keys(o).length ? o : null;
+});

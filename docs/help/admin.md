@@ -271,20 +271,27 @@ A conversation keeps the instructions it started with and is told once when they
 
 ### Proposal Template (AI Estimating, Owner Changes It)
 
-The Word file the proposals made in Estimate With AI (**Create Final Proposal**) are made from, as Word and PDF.
+The Word file the proposals made in Estimate With AI (**Create Final Proposal**) are made from, as Word and PDF. The original is the byOther proposal template: a cover page with the logo, the project name, the trades, the GC, the site and the company block, then the **Scope of work** pages with one row per trade.
 
 1. Click **Download** to get the template in use, and make your changes in Word.
-2. Keep the **GC Name: Project Name – Project Location** line, the **Scope:** line, and the table whose second row is one trade with its bullet lines and **$**. The platform fills those in.
-3. Click **Load A New Template** and pick the file. A file without those parts is refused and the message says what is missing. **Back To The Original** returns to the template the platform started with.
+2. Keep the blanks in square brackets. The platform fills them in:
+- **[PXXXXX]** — the P number (left out until the lead has one).
+- **[Month D, YYYY]** — the date of the proposal.
+- **[Project Name]**, **[GC Name]**, **[Street Address]** and **[City, FL ZIP]** — from the lead.
+- **[Project Location]** — the city and state, for example Hernando, FL.
+- **[Trade] / [Trade] / [Trade]** — the trades of the proposal, and the revision number on a revision.
+3. Keep the table row with **[TRADE]**, the bullet lines under it and **$[Amount]** in its Total column. That row is copied once for each trade: the trade name, its scope lines as bullets (second and third levels further in), and its price in whole dollars.
+4. Click **Load A New Template** and pick the file. A file without that row is refused and the message says what is missing. **Back To The Original** returns to the byOther template.
 
-The PDF takes the logo, the company lines, the footer and the bullet marks from the template; its page layout stays the platform's own. Proposals already saved are not changed.
+A blank with nothing to put in it is left out, or shows a dash when it sits under a label such as **General contractor**. The PDF is drawn from the same file: its logo, fonts, colors, header, footer and the note under the table. Proposals already saved are not changed. The older template (the **GC Name: Project Name – Project Location** line, the **Scope:** line and the trade row with **$**) can still be loaded and works as before.
 
 ### Change Order Template (AI Estimating, Owner Changes It)
 
-The Word file for the proposals and change orders written on a project (the Change Orders tab, and **+ Proposal** on Trade Overview). It follows the same rules as the proposal template.
+The Word file for the proposals and change orders written on a project (the Change Orders tab, and **+ Proposal** on Trade Overview). The original is the byOther change order template, with its own look: the change order number and date at the top, the GC, the project and its site, the original proposal (the project's P number), one row per trade, the contract sums and the signature lines.
 
-- Until one is loaded, change orders are made on the proposal template, and the card says so.
-- **Load A New Template** loads one. **Use The Proposal Template** stops using it and goes back to the proposal template.
+- It uses the same blanks and the same **[TRADE]** row as the proposal template, plus **[CO-XX]** for the change order number.
+- The contract sums are filled in from the project: **Original contract amount** (the original amounts of its trades), **Previously approved change orders** (the approved change orders, not counting the ones made from this proposal), **This change order** (the total of the trades) and **Revised contract amount** (the three added up). A sum that is not known shows $_____. A deduct shows with a minus sign.
+- **Load A New Template** loads one. **Back To The Original** goes back to the byOther change order template.
 
 ### AI Reading (AI)
 
@@ -335,4 +342,6 @@ Calls, tokens and dollars by person, by task, by person and task, by day, by mon
 - Connections is shown only to the Super Admin and Sub Admins. Why: these are company-wide settings.
 - Only the owner chooses the estimating sheet version, the Claude model and effort, the estimating instructions and the two templates, all in Admin, AI Estimating. Sub Admins see them read only; the **Estimate With AI** page only shows what is in use. Why: one person sets what every estimate is priced and written from, in one place.
 - When a version of the estimating sheet is chosen, only that file is read; the other files in the folder are ignored until one of them is chosen. If the chosen file is removed, every file is read again and everyone is told. Why: a new version can be put in the folder ahead of time, and an old copy left there can never change a price.
-- Change orders are made on the change order template once one is loaded, and on the proposal template until then. Why: the change order document can look different from a bid proposal, and nothing breaks before it is loaded.
+- Change orders are made on the change order template. Until the owner loads one, the byOther change order template is used, not the proposal template. Why: a change order has its own document (the contract sums and the signatures), and the byOther template is built in.
+- A change order shows the original contract, the change orders approved before it, its own amount and the revised contract. Why: the GC signs for the new contract amount, so it must be on the page.
+- A template must have the table row with **[TRADE]**, its bullet lines and **$[Amount]** (or be the older proposal template). Why: that row is where each trade and its price go; without it the document cannot be made.

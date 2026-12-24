@@ -157,6 +157,8 @@ The **Send Bid Date** bookmark does the same in one click: drag it to your bookm
    - **Past Jobs Check** under that compares each trade's price per square foot with byOther's past submitted proposals. A price lower than 9 in 10 of those jobs, or higher than 9 in 10 of them, is listed in yellow with what most of them were. Otherwise it names the trades that are in line. A trade it could not compare is listed under **Not compared** with the reason: not enough past jobs, not priced yet, or a title that is not one trade (for example DRYWALL & ACT priced together). It needs the lead's **Square Feet**.
 5. Click **Create Final Proposal** to save the Word and PDF on the lead as the next version.
 
+The proposal is made on the byOther proposal template (or the one the owner loaded in Admin, **AI Estimating**): a cover page with the project name, the trades, the GC and the site from the lead, then the **Scope of work** pages with one row per trade, its scope lines and its price. A revision shows **Revision N** after the trades on the cover.
+
 - **New Conversation** starts a fresh chat; the old one stays on the lead.
 - **Estimating Instructions**, **Needs Update List** and **What The AI Learned** show what the AI follows and has learned. The instructions are changed in Admin, AI Estimating; the owner still marks items **Updated** in the **Needs Update List** here.
 - The lines under the title show what is in use: **Pricing from** names the estimating sheet version, and the **AI** line names the Claude model and effort and the instructions version. The owner chooses all of them, and the proposal template, in Admin, **AI Estimating**; the owner and Sub Admins get a link to it under those lines.

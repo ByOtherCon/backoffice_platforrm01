@@ -37,7 +37,7 @@ const list = async () => (await call('GET', `/api/projects/${pid}/proposals`, nu
 const proj = async () => (await call('GET', `/api/projects/${pid}`, null, owner)).body;
 const proposalDocs = async () => q(`SELECT id, name, sp_url FROM documents WHERE project_id=$1 AND category='Proposal' ORDER BY created_at, name`, [pid]);
 const docxText = async (docId) => { const [d] = await q('SELECT storage_key FROM documents WHERE id=$1', [docId]); const fs = await import('node:fs'); const path = await import('node:path'); const { UPLOAD_DIR } = await import('../server/documents.js');
-  const zip = await JSZip.loadAsync(fs.readFileSync(path.join(UPLOAD_DIR, d.storage_key))), parts = Object.keys(zip.files).filter((n) => /^word\/(document|header\d*)\.xml$/.test(n));   // the body and the header (the date)
+  const zip = await JSZip.loadAsync(fs.readFileSync(path.join(UPLOAD_DIR, d.storage_key))), parts = Object.keys(zip.files).filter((n) => /^word\/(document|header\d*|footer\d*)\.xml$/.test(n));   // the body, the header (the number and date) and the footer
   const xml = (await Promise.all(parts.map((n) => zip.file(n).async('string')))).join(''); return [...xml.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join('').replace(/&amp;/g, '&'); };
 const form = (over = {}) => ({ title: 'Added walls at suite 200', number: 'CO-03', date: '2026-12-04', trades: [
   { tradeId: tDemo, scope: 'Remove existing partition\n  Haul debris off site', exclusions: 'Abatement', price: 4900.01 },
@@ -91,7 +91,11 @@ test('saving makes the official .docx and .pdf as project documents (Proposal), 
   assert.deepEqual(docs.map((d) => d.name).sort(), ['byOther Proposal-P1028_CO-03_Added walls at suite 200_12-04-2026.docx', 'byOther Proposal-P1028_CO-03_Added walls at suite 200_12-04-2026.pdf']);
   assert.ok(docs.every((d) => d.sp_url)); assert.deepEqual(uploads.map((u) => u.folder), ['02. Proposal', '02. Proposal']);
   const words = await docxText(first.files.find((f) => f.name.endsWith('.docx')).id);
-  for (const w of ['Acme Builders: Lake Nona Clinic – 1 Main St, Orlando, FL 32801', '[P1028 / CO-03] ', 'Added walls at suite 200 – Demo/Paint', 'DEMO', 'Remove existing partition', 'Haul debris off site', 'EXCLUSIONS / NOTES', 'Abatement', '$4,901', '$1,200', 'December 4, 2026']) assert.ok(words.includes(w), `missing ${w}`);
+  // the change order template: the GC, the project and its site, the P number as the original proposal, the trades, and the contract sums
+  // (original contract 20,000 + 85,000; CO-01 approved for 500, CO-02 still pending; this change order 4,901 + 1,200)
+  for (const w of ['Change order', 'CO-03 · December 4, 2026', 'General contractorAcme Builders', 'ProjectLake Nona Clinic1 Main StOrlando, FL 32801', 'Original proposalP1028', 'DEMO', 'Remove existing partition', 'Haul debris off site', 'EXCLUSIONS / NOTES', 'Abatement', '$4,901', '$1,200',
+    'Original contract amount$105,000', 'Previously approved change orders$500', 'This change order$6,101', 'Revised contract amount$111,601']) assert.ok(words.includes(w), `missing ${w}`);
+  assert.ok(!/\[[^\]]*\]/.test(words), 'no placeholder is left');
   const l = await list(); assert.equal(l.nextNumber, 'CO-04'); assert.equal(l.proposals.length, 1);
   const x = l.proposals[0]; assert.deepEqual([x.status, x.latest.rev, x.latest.total, x.revisions.length, x.latest.input.trades[0].price], ['Draft', 0, 6101, 1, 4901]);
   assert.ok(x.latest.pdf.name.endsWith('.pdf') && x.latest.docx.name.endsWith('.docx'));
@@ -107,7 +111,7 @@ test('editing makes a new revision (Rev 1) with its own files; the sent files st
   const r = await call('PUT', `/api/projects/${pid}/proposals/${first.id}`, form({ number: 'IGNORED', trades: [...form().trades.slice(0, 1).map((t) => ({ ...t, price: 5200 })), { tradeId: tPaint, scope: 'Paint new walls, two coats\nTouch up', price: 1300 }] }), owner);
   assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.rev, 1); assert.equal(r.body.number, 'CO-03');
   const docs = await proposalDocs(); assert.equal(docs.length, 4); assert.ok(docs.filter((d) => / Rev 1\.(pdf|docx)$/.test(d.name)).length === 2);
-  assert.ok((await docxText(r.body.files.find((f) => f.name.endsWith('.docx')).id)).includes('Demo/Paint – Revision 1'));
+  const rw = await docxText(r.body.files.find((f) => f.name.endsWith('.docx')).id); for (const w of ['CO-03 – Revision 1 · December 4, 2026', 'This change order$6,500', 'Revised contract amount$112,000']) assert.ok(rw.includes(w), `missing ${w}`);
   const x = (await list()).proposals[0]; assert.deepEqual([x.status, x.latest.rev, x.latest.total, x.revisions.map((v) => v.rev)], ['Draft', 1, 6500, [1, 0]]);
 });
 
@@ -167,10 +171,10 @@ test('approving checks the number again: a change order added by hand with the s
   assert.equal((await call('POST', `/api/projects/${pid}/proposals/${r.body.id}/approve`, { approvedDate: '2026-12-05' }, owner)).status, 200);
 });
 
-test('the change order template from Admin, AI Estimating is used for proposals on a project; until one is loaded the proposal template is used', async () => {
+test('the change order template from Admin, AI Estimating is used for proposals on a project; until one is loaded the byOther change order template is used', async () => {
   const fs = await import('node:fs'), info = async () => (await call('GET', '/api/estimating/co-template', null, owner)).body;
-  let i = await info(); assert.deepEqual([i.custom, i.sameAsProposal, i.name], [false, true, 'byOther Proposal template.docx']);
-  const z = await JSZip.loadAsync(fs.readFileSync(new URL('../server/estimator/proposal-template.docx', import.meta.url))); z.file('word/document.xml', (await z.file('word/document.xml').async('string')).replace('184', '777'));
+  let i = await info(); assert.deepEqual([i.custom, i.sameAsProposal, i.name], [false, false, 'byOther Change Order template.docx']);
+  const z = await JSZip.loadAsync(fs.readFileSync(new URL('../server/estimator/co-template.docx', import.meta.url))); z.file('word/footer1.xml', (await z.file('word/footer1.xml').async('string')).replace('184', '777'));
   const up = (cookie, bytes, name) => fetch(`${base}/api/estimating/co-template`, { method: 'POST', headers: { cookie, 'x-file-name': name }, body: bytes });
   const bytes = await z.generateAsync({ type: 'nodebuffer' });
   assert.equal((await up(pm, bytes, 'CO template.docx')).status, 403); assert.equal((await up(owner, Buffer.from('nope'), 'CO template.docx')).status, 400);
@@ -178,5 +182,5 @@ test('the change order template from Admin, AI Estimating is used for proposals 
   const r = await call('POST', `/api/projects/${pid}/proposals`, form({ number: 'CO-21', title: 'Lobby soffit' }), owner); assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.ok((await docxText(r.body.files.find((f) => f.name.endsWith('.docx')).id)).includes('777'));
   assert.equal((await call('DELETE', '/api/estimating/co-template', null, pm)).status, 403);
-  assert.equal((await call('DELETE', '/api/estimating/co-template', null, owner)).body.sameAsProposal, true);
+  const back = (await call('DELETE', '/api/estimating/co-template', null, owner)).body; assert.deepEqual([back.custom, back.sameAsProposal, back.name], [false, false, 'byOther Change Order template.docx']);
 });

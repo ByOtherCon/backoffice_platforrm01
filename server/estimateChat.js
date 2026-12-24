@@ -18,7 +18,7 @@ import { q, tx } from './db.js';
 import { bad, text, HttpError } from './http.js';
 import { streamClaude, aiConnected, uploadAiFile, countTokens, estimateSetup, ESTIMATE_MODELS, ESTIMATE_EFFORTS } from './ai.js';
 import { planSources, preparePlans, forgetPlans, fixFor } from './plans.js';
-import { proposalSpec, proposalDocx, proposalPdf, priceText, defaultTemplate, checkTemplate } from './proposalDoc.js';
+import { proposalSpec, proposalDocx, proposalPdf, priceText, defaultTemplate, defaultCoTemplate, checkTemplate } from './proposalDoc.js';
 import { saveFile, checkFile, sha256 as shaOf, UPLOAD_DIR } from './documents.js';
 import { matchTrades } from './estimating.js';
 import { learnedNotes } from './aiVsSubmitted.js';
@@ -67,14 +67,14 @@ export async function readInstructionFile(bytes, filename) {
   } finally { await fs.promises.rm(tmp, { force: true }).catch(() => {}); await fs.promises.rm(out, { force: true }).catch(() => {}); }
 }
 // The templates the platform makes documents from (Word files): the proposal template for the proposals made in Estimate With AI, and the
-// change order template for the proposals and change orders written on a project. The copy in the code is used until the owner loads a
-// newer one in Admin, AI Estimating; until a change order template is loaded, change orders are made on the proposal template.
-const TEMPLATES = { proposal: { key: 'proposal_template', what: 'proposal template', name: 'Proposal template.docx' }, co: { key: 'co_template', what: 'change order template', name: 'Change Order template.docx' } };
+// change order template for the proposals and change orders written on a project. Each has its own byOther template in the code, used
+// until the owner loads a newer one in Admin, AI Estimating (and again after Back To The Original).
+const TEMPLATES = { proposal: { key: 'proposal_template', what: 'proposal template', name: 'Proposal template.docx', builtIn: 'byOther Proposal template.docx', bytes: defaultTemplate },
+  co: { key: 'co_template', what: 'change order template', name: 'Change Order template.docx', builtIn: 'byOther Change Order template.docx', bytes: defaultCoTemplate } };
 const tplOf = (kind) => { const t = TEMPLATES[kind]; if (!t) throw bad('Unknown template.'); return t; };
 export async function getTemplate(kind = 'proposal') { const t = tplOf(kind), [s] = await q(`SELECT value FROM app_settings WHERE key=$1`, [t.key]), v = s?.value;
   if (v?.b64) return { bytes: Buffer.from(v.b64, 'base64'), custom: true, name: v.name || t.name, updatedAt: v.updatedAt ?? null, updatedBy: v.updatedBy ?? null, sameAsProposal: false };
-  if (kind === 'co') return { ...(await getTemplate('proposal')), custom: false, sameAsProposal: true };
-  return { bytes: defaultTemplate(), custom: false, name: 'byOther Proposal template.docx', updatedAt: null, updatedBy: null, sameAsProposal: false }; }
+  return { bytes: t.bytes(), custom: false, name: t.builtIn, updatedAt: null, updatedBy: null, sameAsProposal: false }; }
 export async function templateInfo(kind = 'proposal') { const t = await getTemplate(kind); return { custom: t.custom, name: t.name, updatedAt: t.updatedAt, updatedBy: t.updatedBy, size: t.bytes.length, sameAsProposal: t.sameAsProposal }; }
 export async function saveTemplate(user, bytes, filename, kind = 'proposal') {
   const t = tplOf(kind);
@@ -401,7 +401,9 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
 
 // ------------------------------------------------------------------ previews and the final files
 const siteOf = (o) => [o.address, o.city, [o.address || o.city ? 'FL' : '', o.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
-const defaultsFor = (o) => ({ createdFor: o.gc_name || '', projectName: o.name, projectAddress: siteOf(o), proposalId: o.proposal_id || '' });
+// the site in two lines for the template: "1200 13th St" and "St Cloud, FL 34769"
+const cityLineOf = (o) => [o.city, [o.address || o.city ? 'FL' : '', o.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+const defaultsFor = (o) => ({ createdFor: o.gc_name || '', projectName: o.name, projectAddress: siteOf(o), street: o.address || '', cityLine: cityLineOf(o), proposalId: o.proposal_id || '' });
 const specFor = (o, input) => { try { return proposalSpec(input, defaultsFor(o)); } catch (e) { throw bad(e.message); } };
 // a bundled job: a proposal made for one of the other GCs carries that GC's name and is saved in that GC's folder
 const gcOf = (o, spec) => R.gcNames(o.gc_name, o.invitations).slice(1).find((g) => R.gcKey(g) === R.gcKey(spec.createdFor)) ?? null;

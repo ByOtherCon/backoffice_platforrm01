@@ -160,7 +160,14 @@ Click **Add To Project**. Each trade kept as a change order gets its own change 
 2. Fill **Title**, **Number** and **Date**. For each trade, pick the **Trade** and fill **Price**, **Scope** (one line per bullet) and **Exclusions / Notes**. **+ Add Trade** adds another.
 3. Click **Preview PDF** and check it. Then click **Save Proposal**.
 
-The Word file and PDF are made on the **Change Order Template** the owner loads in Admin, **AI Estimating**, or on the proposal template until one is loaded.
+The Word file and PDF are made on the **Change Order Template** in Admin, **AI Estimating** (the byOther change order template until the owner loads another one). The change order shows the number, the date, the GC, the project and its site, the project's P number as the original proposal, one row per trade, and the contract sums:
+
+- **Original contract amount** — the original amounts of the project's trades.
+- **Previously approved change orders** — the approved change orders, not counting the ones made from this proposal.
+- **This change order** — the total of the trades on this proposal.
+- **Revised contract amount** — the three added up.
+
+A revision shows **Revision N** next to the number.
 
 **Edit** saves a new revision; earlier files stay. Use **Mark Sent**, **Mark Rejected** or **Mark Approved**. Mark Approved asks for the **Approved Date** and adds one approved change order per trade.
 

@@ -1,7 +1,8 @@
 // Proposals and change order proposals for a project that is already live (Change Orders tab → New Proposal / Change Order).
-// The form (title, number, date, and for each trade its scope bullets, exclusions and price) is turned into the company's official
-// proposal document with the same template and rules as the estimating proposals (server/proposalDoc.js): the project's GC, name and
-// location on the "Created For" line, the project's P number and this proposal's number on the Scope line, whole-dollar prices rounded up.
+// The form (title, number, date, and for each trade its scope bullets, exclusions and price) is turned into the company's change order
+// document on the change order template (server/proposalDoc.js): the project's GC, name and site, the change order's number, the
+// project's P number as the original proposal, one row per trade with whole-dollar prices rounded up, and the contract sums (the
+// original contract, the change orders approved before this one, this change order and the revised contract).
 //  - Saving makes the .docx and .pdf and keeps them as project documents (category Proposal, copied to 02. Proposal in SharePoint).
 //  - Editing makes a new revision (Rev 1, Rev 2…) with its own files; earlier files are never overwritten.
 //  - Status: Draft, Sent, Approved, Rejected. Mark Approved adds one change order per trade (linked to the PDF), once only.
@@ -50,15 +51,25 @@ async function parseInput(b, projectId, t = q) {
 
 // The proposal document's content, from the kept input and the project (the same spec the estimating proposals use).
 const longDate = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
-export function specOf(p, number, input, rev = 0) {
+// The contract sums of the project for the change order document: the original contract (every trade's original amount) and the change
+// orders approved before this one (those made from this proposal are left out, so an approved one prints the same as before).
+export async function contractOf(projectId, proposalId = null) {
+  const [r] = await q(`SELECT (SELECT COALESCE(SUM(original_amount),0) FROM project_trades WHERE project_id=$1) AS original,
+    (SELECT COALESCE(SUM(amount),0) FROM change_orders WHERE project_id=$1 AND status='Approved' AND ($2::uuid IS NULL OR proposal_id IS DISTINCT FROM $2::uuid)) AS previous`, [projectId, proposalId]);
+  return { original: Number(r.original), previous: Number(r.previous) };
+}
+// contract: { original, previous } from contractOf; this change order is the proposal's total.
+export function specOf(p, number, input, rev = 0, contract = null) {
   const trades = input.trades.map((x) => {
     const ex = plainLines(x.exclusions);
     return { name: x.name, total: x.price, items: [...scopeLines(x.scope), ...(ex.length ? [{ text: 'Exclusions / Notes', heading: true }, ...ex.map((e) => ({ text: e, level: 1 }))] : [])] };
   });
   let spec; try {
-    spec = proposalSpec({ trades, date: longDate(input.date) }, { createdFor: p.gc, projectName: p.name, projectAddress: addrLine({ street: p.address, city: p.city, state: p.state, zip: p.zip }), proposalId: [p.proposal_id, number].filter(Boolean).join(' / '), revisionNo: rev > 0 ? rev : null });
+    spec = proposalSpec({ trades, date: longDate(input.date) }, { createdFor: p.gc, projectName: p.name, projectAddress: addrLine({ street: p.address, city: p.city, state: p.state, zip: p.zip }),
+      street: p.address || '', cityLine: addrLine({ city: p.city, state: p.state, zip: p.zip }), proposalId: [p.proposal_id, number].filter(Boolean).join(' / '), revisionNo: rev > 0 ? rev : null,
+      coNumber: number, originalProposal: p.proposal_id || '', title: input.title, contract: { original: contract?.original ?? null, previous: contract?.previous ?? null, thisCo: totalOf(input) } });
   } catch (e) { throw bad(e.message); }
-  spec.scope = `${input.title} – ${spec.scope}`;   // the Scope line says what this proposal is for, then its trades
+  spec.scope = `${input.title} – ${spec.scope}`;   // the older template's Scope line says what this proposal is for, then its trades
   return spec;
 }
 const totalOf = (input) => input.trades.reduce((n, x) => n + x.price, 0);
@@ -87,13 +98,13 @@ export async function previewPdf(projectId, b) {
   const p = await projectOf(projectId), input = await parseInput(b, projectId);
   let number = text(b?.number, 'Number', { max: 40, required: false }), rev = 0;
   if (b?.proposalId) { const [x] = await q('SELECT number, (SELECT COALESCE(MAX(rev),-1)+1 FROM project_proposal_revisions WHERE proposal_id=pp.id) AS next FROM project_proposals pp WHERE id=$1 AND project_id=$2', [b.proposalId, projectId]); if (!x) throw new HttpError(404, 'Proposal not found.'); number = x.number; rev = x.next; }
-  const spec = specOf(p, number, input, rev);
+  const spec = specOf(p, number, input, rev, await contractOf(projectId, b?.proposalId || null));
   return { bytes: await proposalPdf(spec, (await getTemplate('co')).bytes, { preview: true }), name: `Preview - ${cleanFileName(`${number} ${input.title}`)}.pdf` };
 }
 
 // Makes the .docx and .pdf of one revision and keeps them as project documents (copied to the project's SharePoint folder too).
-async function makeFiles(user, p, number, input, rev) {
-  const spec = specOf(p, number, input, rev), tpl = await getTemplate('co');
+async function makeFiles(user, p, number, input, rev, contract) {
+  const spec = specOf(p, number, input, rev, contract), tpl = await getTemplate('co');
   const [docx, pdf] = await Promise.all([proposalDocx(spec, tpl.bytes), proposalPdf(spec, tpl.bytes)]);
   const d = input.date, stem = cleanFileName(`byOther Proposal-${[p.proposal_id, number, input.title].filter(Boolean).join('_')}_${d.slice(5, 7)}-${d.slice(8, 10)}-${d.slice(0, 4)}${rev ? ` Rev ${rev}` : ''}`);
   const made = [];
@@ -106,7 +117,7 @@ async function makeFiles(user, p, number, input, rev) {
 async function addRevision(user, p, proposalId, number, input, rev) {
   const [r] = await q('INSERT INTO project_proposal_revisions(proposal_id,rev,input,total,created_by) VALUES ($1,$2,$3,$4,$5) RETURNING id', [proposalId, rev, JSON.stringify(input), totalOf(input), user.id]);
   try {
-    const f = await makeFiles(user, p, number, input, rev);
+    const f = await makeFiles(user, p, number, input, rev, await contractOf(p.id, proposalId));
     await q('UPDATE project_proposal_revisions SET pdf_document_id=$2, docx_document_id=$3 WHERE id=$1', [r.id, f.pdf.id, f.docx.id]);
     return { rev, files: [f.pdf, f.docx].map((x) => ({ id: x.id, name: x.name })) };
   } catch (e) { await q('DELETE FROM project_proposal_revisions WHERE id=$1', [r.id]); throw e; }

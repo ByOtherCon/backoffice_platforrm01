@@ -171,16 +171,20 @@ test('a proposal shows as a preview first (nothing saved); Create Final Proposal
   const files = c.drafts[0].final.files;
   const dl = await fetch(`${base}/api/opportunity-files/${files[0].id}`, { headers: { cookie: est } }); assert.equal(dl.status, 200); assert.equal(Buffer.from(await dl.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
   const dx = await fetch(`${base}/api/opportunity-files/${files[1].id}`, { headers: { cookie: est } }); assert.equal(dx.status, 200); const word = Buffer.from(await dx.arrayBuffer()); assert.equal(word.subarray(0, 2).toString(), 'PK');
-  // the Word file is the official template, filled in: same logo, header and footer; the blanks carry the GC, the project and its site, the trades and their scope
+  // the Word file is the byOther proposal template, filled in: same logo, styles and footer; the blanks carry the GC, the project and its site, the trades and their scope
   const JSZip = (await import('jszip')).default, tpl = await JSZip.loadAsync(fs.readFileSync(new URL('../server/estimator/proposal-template.docx', import.meta.url))), made = await JSZip.loadAsync(word);
   const names = (z) => Object.keys(z.files).sort(); assert.deepEqual(names(made), names(tpl));
   for (const same of ['word/media/image1.png', 'word/styles.xml', 'word/numbering.xml', 'word/footer1.xml', 'word/theme/theme1.xml']) assert.ok((await made.file(same).async('nodebuffer')).equals(await tpl.file(same).async('nodebuffer')), same + ' is untouched');
   const xml = await made.file('word/document.xml').async('string'), words = xml.replace(/<[^>]+>/g, '\u0001').replace(/\u0001+/g, '|');
-  assert.match(words, /Created For\|: \|CW Hayes Construction: Wingstop - St Cloud – 1200 13th St, St Cloud, FL 34769\|/); assert.match(words, /Scope\|:\| \|DEMOLITION\/FRAMING\|/i); assert.ok(!/GC Name|Xxxxxx|Breakdown item|PXXXXX/.test(words));
-  assert.match(words, /\|DEMOLITION\|D-1: Remove and dispose of existing ACT ceiling\.\|D-2: Remove existing floor finish\.\|\*any item not explicitly listed is not included in\| \|Scope or Price\|\$12,500\|FRAMING\|Type 1 partition: 3-5\/8" 20 ga\. studs — _____ LF\|\*any item/);
-  assert.ok(!/\$12,500\.00/.test(words)); assert.match(words, /\$_____\|/); assert.equal((xml.match(/<w:numPr>/g) || []).length, 3); assert.equal((xml.match(/<w:drawing>/g) || []).length, (await tpl.file('word/document.xml').async('string')).match(/<w:drawing>/g).length);   // three bullets; the logo is still there
+  assert.match(words, /\|Wingstop - St Cloud\|Demolition \/ Framing\|/); assert.match(words, /\|General contractor\|CW Hayes Construction\|Site address\|1200 13th St\|St Cloud, FL 34769\|/);
+  assert.ok(!/\[[^\]|]*\]/.test(words), 'no placeholder is left'); assert.match(words, /\|Proposal \|/);   // no P number until the lead is accepted
+  assert.match(words, /\|DEMOLITION\|D-1: Remove and dispose of existing ACT ceiling\.\|D-2: Remove existing floor finish\.\|\$12,500\|FRAMING\|Type 1 partition: 3-5\/8" 20 ga\. studs — _____ LF\|\$_____\|/);
+  assert.match(words, /\*Any item not explicitly listed is not included in Scope or Price\./i);
+  assert.ok(!/\$12,500\.00/.test(words)); assert.equal((xml.match(/<w:pStyle w:val="ScopeItem"\/>/g) || []).length, 3); assert.equal((xml.match(/<w:drawing>/g) || []).length, (await tpl.file('word/document.xml').async('string')).match(/<w:drawing>/g).length);   // three bullets; the logo is still there
   assert.ok(!/Slab cutting|Compactor door|ACT ceiling removal/.test(words));   // flagged items, needs-update items and the pricing method are for the estimator, not for the GC
-  const hdr = await made.file('word/header1.xml').async('string'); assert.ok(!/fldChar/.test(hdr)); assert.match(hdr, /[A-Z][a-z]+ \d{1,2}, \d{4}/);   // the date is the proposal's date and no longer changes when the file is opened
+  assert.match(words, new RegExp(`\\|${new Date(today + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' })}\\|`));   // the proposal's date on the cover
+  const hdr = await made.file('word/header2.xml').async('string'); assert.ok(!/fldChar/.test(hdr)); assert.match(hdr.replace(/<[^>]+>/g, ''), /Wingstop - St Cloud, St Cloud, FL\s*CW Hayes Construction/);
+  assert.match((await made.file('word/footer2.xml').async('string')).replace(/<[^>]+>/g, ''), /estimates@byother\.net\s*Page /);   // the footer of pages 2 on: no P number yet, so just the page
   const o = (await call('GET', `/api/opportunities/${oid}`, null, est)).body; assert.equal(o.files.filter((f) => f.kind === 'Proposal').length, 2); assert.ok(o.notes.some((n) => /Proposal version 1 made with the AI estimator by Juliana from Preview 1: DEMOLITION \$12,500, FRAMING \$_____\. Earlier versions are kept\. Permit set: RDL Architects, Project #24-118, Issued 10\/02\/2026\. Flagged for review before sending \(not printed on the proposal\): Slab cutting \(P-1\.0 keynote 4\)/.test(n.body)));
   const pr = (await call('GET', `/api/opportunity-files/${files[0].id}/prices`, null, est)).body; assert.deepEqual(pr.trades.map((t) => [t.trade, t.amount, !!t.tradeId]), [['DEMOLITION', 12500, true]]); assert.equal(pr.version, 1);   // matched to the app's Demolition trade, ready for the Submit window
   assert.equal((await call('GET', `/api/opportunity-files/${files[1].id}/prices`, null, est)).status, 400);
@@ -196,10 +200,12 @@ test('scope lines on three bullet levels with sub-headings, as in byOther propos
   const spec = proposalSpec({ projectName: 'HomeGoods', trades: [{ name: 'Framing', total: 196999.4, items: [{ text: 'Furnish and install interior partition type B', level: 1 }, { text: 'Height: 14’-6” AFF', level: 2 }, { text: 'Prep for new', level: 3 }, { text: 'Structural framing and blocking', heading: true }, { text: '■ Furnish and install 5/8” Plywood Strapping as required per detail B/C3' }, { text: 'Level 5 finish at Sales floor', level: 0 }] }] });
   assert.equal(spec.trades[0].total, 197000);
   assert.deepEqual(spec.trades[0].lines, [{ text: 'Furnish and install interior partition type B', level: 1 }, { text: 'Height: 14’-6” AFF', level: 2 }, { text: 'Prep for new', level: 3 }, { text: 'STRUCTURAL FRAMING AND BLOCKING', heading: true }, { text: 'Furnish and install 5/8” Plywood Strapping as required per detail B/C3', level: 1 }, { text: 'Level 5 finish at Sales floor', level: 0 }]);
-  const JSZip = (await import('jszip')).default, xml = await (await JSZip.loadAsync(await proposalDocx(spec))).file('word/document.xml').async('string');
-  const levels = [...xml.matchAll(/<w:p\b[^>]*>(?:(?!<\/w:p>)[\s\S])*?<w:ilvl w:val="(\d)"\s*\/>(?:(?!<\/w:p>)[\s\S])*?<w:t[^>]*>([^<]*)<\/w:t>/g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(levels.slice(-4), [['0', 'Furnish and install interior partition type B'], ['1', 'Height: 14’-6” AFF'], ['2', 'Prep for new'], ['0', 'Furnish and install 5/8” Plywood Strapping as required per detail B/C3']]);
-  assert.match(xml, /w:left="1440"[^>]*\/>[\s\S]*?Height: 14/); assert.match(xml, /\$197,000/); assert.match(xml, /STRUCTURAL FRAMING AND BLOCKING/);
+  const JSZip = (await import('jszip')).default, z = await JSZip.loadAsync(await proposalDocx(spec)), xml = await z.file('word/document.xml').async('string');
+  // each scope line: its bullet level (none: the first level of the Scope Item list; 0 with no list: a plain line) and its words
+  const levels = (xml.match(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g) || []).filter((p) => /<w:pStyle w:val="ScopeItem"\/>/.test(p)).map((p) => [(p.match(/<w:ilvl w:val="(\d)"\/>/) || [])[1] ?? '-', (p.match(/<w:numId w:val="(\d+)"\/>/) || [])[1] ?? '-', p.replace(/<[^>]+>/g, '')]);
+  assert.deepEqual(levels, [['-', '-', 'Furnish and install interior partition type B'], ['1', '90', 'Height: 14’-6” AFF'], ['2', '90', 'Prep for new'], ['-', '-', 'Furnish and install 5/8” Plywood Strapping as required per detail B/C3'], ['0', '0', 'Level 5 finish at Sales floor']]);
+  assert.match(xml, /w:left="600" w:hanging="220"\/>[\s\S]*?Height: 14/); assert.match(xml, /\$197,000/); assert.match(xml, /<w:pStyle w:val="Trade"\/>(?:(?!<\/w:p>)[\s\S])*STRUCTURAL FRAMING AND BLOCKING/);
+  assert.match(await z.file('word/numbering.xml').async('string'), /<w:lvl w:ilvl="2">/);   // the template's list gets its second and third levels
   const pdfBytes = await proposalPdf(spec); assert.equal(pdfBytes.subarray(0, 5).toString(), '%PDF-');
 });
 
@@ -248,7 +254,7 @@ test('revised plans: the AI is told to compare them; a revised proposal is saved
   const id = await previewFrom(rev, 'Yes, revise it.'); const d = (await chat()).drafts.find((x) => x.id === id); assert.deepEqual(d.revision, { changes: ['Cash room wall moved 4 feet (A-1.0)'] });
   const r1 = (await call('POST', `/api/estimate-drafts/${id}/final`, null, est)).body; assert.equal(r1.revision, 1); assert.ok(r1.files.every((f) => / Rev 1\.(pdf|docx)$/.test(f.name)), r1.files[0].name);
   const JSZip = (await import('jszip')).default, made = await JSZip.loadAsync(Buffer.from(await (await fetch(`${base}/api/opportunity-files/${r1.files[1].id}`, { headers: { cookie: est } })).arrayBuffer()));
-  assert.match((await made.file('word/document.xml').async('string')).replace(/<[^>]+>/g, ''), /DEMOLITION\/FRAMING – Revision 1/i);
+  assert.match((await made.file('word/document.xml').async('string')).replace(/<[^>]+>/g, ''), /Demolition \/ Framing – Revision 1/);
   assert.equal((await q(`SELECT count(*)::int AS n FROM opportunity_files WHERE opportunity_id=$1 AND kind='Proposal'`, [oid]))[0].n, before + 2);   // the original is kept
   assert.ok((await call('GET', `/api/opportunities/${oid}`, null, est)).body.notes.some((n) => /\(Revision 1\).*Changes in this revision: Cash room wall moved 4 feet \(A-1\.0\)/.test(n.body)));
   const id2 = await previewFrom({ ...rev, revision: { isRevision: true, changes: ['Added a door'] } }, 'One more change.'); assert.equal((await call('POST', `/api/estimate-drafts/${id2}/final`, null, est)).body.revision, 2);
@@ -305,13 +311,13 @@ test('the official proposal template: everyone estimating can see and download i
   const up = (bytes, name, who = owner) => call('POST', '/api/estimating/proposal-template', bytes, who, name);
   assert.equal((await up(original, 'New template.docx', est)).status, 403);
   assert.equal((await up(Buffer.from('not a word file'), 'x.docx')).status, 400); assert.equal((await up(original, 'template.pdf')).status, 400);
-  const blank = await up(zipOf([['word/document.xml', Buffer.from('<w:document><w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:p></w:body></w:document>'), true]]), 'Letterhead.docx'); assert.equal(blank.status, 400); assert.match(blank.body.error, /template is missing its Description\/Scope table/);
+  const blank = await up(zipOf([['word/document.xml', Buffer.from('<w:document><w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:p></w:body></w:document>'), true]]), 'Letterhead.docx'); assert.equal(blank.status, 400); assert.match(blank.body.error, /That file is not a proposal or change order template\. Start from the byOther template: it needs a table row with \[TRADE\], the bullet lines under it and \$\[Amount\]/);
   // a newer template (here: the same one with a different company line) takes effect for the next proposal
   const JSZip = (await import('jszip')).default, z = await JSZip.loadAsync(original); z.file('word/document.xml', (await z.file('word/document.xml').async('string')).replace('184', '200'));
-  const ok = await up(await z.generateAsync({ type: 'nodebuffer' }), 'byOther Proposal 2027.docx'); assert.equal(ok.status, 200, JSON.stringify(ok.body)); assert.deepEqual([ok.body.custom, ok.body.name, ok.body.updatedBy], [true, 'byOther Proposal 2027.docx', 'Benny']); assert.match(ok.body.found.forLine, /GC Name/);
+  const ok = await up(await z.generateAsync({ type: 'nodebuffer' }), 'byOther Proposal 2027.docx'); assert.equal(ok.status, 200, JSON.stringify(ok.body)); assert.deepEqual([ok.body.custom, ok.body.name, ok.body.updatedBy], [true, 'byOther Proposal 2027.docx', 'Benny']); assert.deepEqual([ok.body.found.kind, ok.body.found.document], ['byOther', 'proposal']); assert.ok(ok.body.found.placeholders.includes('[GC Name]'));
   const id = await previewFrom(PROPOSAL, 'Save it on the new template.'); const f = (await call('POST', `/api/estimate-drafts/${id}/final`, null, est)).body.files.find((x) => x.kind === 'Word');
   const made = await JSZip.loadAsync(Buffer.from(await (await fetch(`${base}/api/opportunity-files/${f.id}`, { headers: { cookie: est } })).arrayBuffer()));
-  assert.match(await made.file('word/document.xml').async('string'), /<w:t>200<\/w:t>/);
+  assert.match(await made.file('word/document.xml').async('string'), /<w:t>200 E Liberty St<\/w:t>/);
   assert.equal((await call('DELETE', '/api/estimating/proposal-template', null, est)).status, 403); assert.equal((await call('DELETE', '/api/estimating/proposal-template', null, owner)).body.custom, false);
 });
 
@@ -434,7 +440,7 @@ test('Admin, AI Estimating: the model and effort are chosen in one place; only t
   const s0 = await call('GET', '/api/estimating/setup', null, owner); assert.equal(s0.status, 200); assert.equal(s0.body.canEdit, true);
   assert.deepEqual([s0.body.model.model, s0.body.model.label, s0.body.model.effort, s0.body.model.custom], ['claude-opus-5-6', 'Claude Opus 5.6', 'high', false]);
   assert.deepEqual(s0.body.model.options.map((o) => o.id), ['claude-opus-5-6', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-6']); assert.deepEqual(s0.body.model.efforts, ['medium', 'high', 'xhigh', 'max']);
-  assert.deepEqual([s0.body.proposalTemplate.custom, s0.body.coTemplate.custom, s0.body.coTemplate.sameAsProposal], [false, false, true]); assert.equal(s0.body.sheet.connected, false);
+  assert.deepEqual([s0.body.proposalTemplate.custom, s0.body.coTemplate.custom, s0.body.coTemplate.sameAsProposal, s0.body.coTemplate.name], [false, false, false, 'byOther Change Order template.docx']); assert.equal(s0.body.sheet.connected, false);
   for (const who of [est, pm]) assert.equal((await call('GET', '/api/estimating/setup', null, who)).status, 403);
   assert.equal((await call('PUT', '/api/estimating/setup/model', { model: 'claude-fable-5-2', effort: 'xhigh' }, est)).status, 403);
   assert.match((await call('PUT', '/api/estimating/setup/model', { model: 'some-other-model', effort: 'high' }, owner)).body.error, /Choose one of the models/);

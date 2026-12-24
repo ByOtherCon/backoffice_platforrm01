@@ -486,7 +486,7 @@ route('DELETE', '/api/estimating/proposal-template', async ({ user }) => { auth.
 route('GET', '/api/estimating/setup', async ({ user }) => { auth.requireRole(user, auth.APPROVERS); return ec.setupInfo(user); });
 route('PUT', '/api/estimating/setup/sheet', async ({ user, body }) => { auth.requireRole(user, auth.SUPER); return ec.saveSheetChoice(user, body); });
 route('PUT', '/api/estimating/setup/model', async ({ user, body }) => { auth.requireRole(user, auth.SUPER); await ai.saveEstimateSetup(user, body); return ec.setupInfo(user); });
-// the change order template: used for the proposals and change orders written on a project (the proposal template until one is loaded)
+// the change order template: used for the proposals and change orders written on a project (the built-in byOther change order template until the owner loads another)
 route('GET', '/api/estimating/co-template', async ({ user }) => { auth.requireRole(user, auth.MANAGE); return ec.templateInfo('co'); });
 route('GET', '/api/estimating/co-template/file', async ({ res, user }) => { auth.requireRole(user, auth.MANAGE); const t = await ec.getTemplate('co'); res.writeHead(200, fileHead({ mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', name: t.name })); res.end(t.bytes); return 'sent'; });
 route('POST', '/api/estimating/co-template', async ({ req, user }) => { auth.requireRole(user, auth.SUPER); return ec.saveTemplate(user, await readRaw(req), fname(req), 'co'); }, { raw: true });

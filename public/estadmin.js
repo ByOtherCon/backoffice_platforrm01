@@ -90,14 +90,13 @@ const TPL = {
 function templateCard(d, kind) {
   const k = TPL[kind], t = kind === 'co' ? d.coTemplate : d.proposalTemplate, err = h('div'), sup = d.canEdit;
   const up = h('input', { type: 'file', accept: '.docx', style: 'display:none', onchange: guard(err, async () => { const f = up.files[0]; up.value = ''; if (!f) return;
-    if (!confirm(`Use ${f.name} as the ${k.what} from now on?\n\nIt has to keep the "GC Name: Project Name – Project Location" line, the "Scope:" line and the table row with the trade, bullet lines and "$". Documents already saved are not changed.`)) return;
+    if (!confirm(`Use ${f.name} as the ${k.what} from now on?\n\nIt has to keep the table row with [TRADE], its bullet lines and $[Amount] (or, for the older proposal template, the "GC Name: Project Name – Project Location" line, the "Scope:" line and the trade row with "$"). Documents already saved are not changed.`)) return;
     notice(err, `Checking ${f.name}…`, 'ok'); await C.uploadFile(k.path, f); C.render(); }) });
   const status = t.custom ? [h('strong', {}, `In use: ${t.name}`), by(t.updatedAt, t.updatedBy), '.']
-    : t.sameAsProposal ? [h('strong', {}, 'No change order template is loaded, '), `so change orders are made on the proposal template (${t.name}).`]
-      : [h('strong', {}, `In use: ${t.name}`), ' · the original template.'];
-  return h('div', { class: 'card' }, h('h2', {}, k.title), h('p', { class: 'muted', style: 'margin-top:0' }, k.used, ' The template is a Word file (.docx) with the company block and logo, the "GC Name: Project Name – Project Location" line, the "Scope:" line, and a table whose second row is one trade with its bullet lines and "$". The PDF takes the logo, company lines, footer and bullet marks from it.'),
+    : [h('strong', {}, `In use: ${t.name}`), ' · the original template.'];
+  return h('div', { class: 'card' }, h('h2', {}, k.title), h('p', { class: 'muted', style: 'margin-top:0' }, k.used, ' The template is a Word file (.docx) whose blanks are in square brackets, such as [Project Name], [GC Name] and [PXXXXX]', kind === 'co' ? ', [CO-XX] and the contract sums' : '', ', with a table row that has [TRADE], its bullet lines and $[Amount]. That row is copied once per trade. The PDF is drawn from the same file: its logo, fonts, colors, header and footer.'),
     h('p', {}, status), h('div', { class: 'row', style: 'gap:.5rem;flex-wrap:wrap' }, h('a', { class: 'chat-file', href: '/api' + k.path + '/file', target: '_blank', rel: 'noopener' }, h('strong', {}, 'Download'), ' ', t.name),
       sup ? [up, h('button', { class: 'small', type: 'button', onclick: () => up.click() }, 'Load A New Template')] : '',
-      sup && t.custom ? h('button', { class: 'small', type: 'button', onclick: guard(err, async () => { if (!confirm(kind === 'co' ? 'Stop using this change order template? Change orders go back to the proposal template.' : 'Go back to the original proposal template?')) return; await api('DELETE', k.path); C.render(); }) }, kind === 'co' ? 'Use The Proposal Template' : 'Back To The Original') : ''),
+      sup && t.custom ? h('button', { class: 'small', type: 'button', onclick: guard(err, async () => { if (!confirm(`Go back to the original ${k.what}?`)) return; await api('DELETE', k.path); C.render(); }) }, 'Back To The Original') : ''),
     sup ? '' : h('p', { class: 'muted' }, 'Only the owner loads templates.'), err);
 }

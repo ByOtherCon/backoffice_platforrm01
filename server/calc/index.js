@@ -6,7 +6,7 @@ import path from 'node:path';
 import { q } from '../db.js';
 import { bad, HttpError } from '../http.js';
 import { Workbook, readRates } from './sheet.js';
-import { COMMON_RATES, JOB_INPUTS, HOTEL_INPUT, finish, fmt, usd, rateText } from './common.js';
+import { COMMON_RATES, JOB_INPUTS, HOTEL_INPUT, NIGHT_INPUT, finish, fmt, usd, rateText } from './common.js';
 import { xlsxGrid } from '../xlsx.js';
 import { estimatingSheet } from '../estimateChat.js';
 import * as H from '../priceHistory.js';
@@ -23,7 +23,7 @@ const byKey = new Map(TRADES.map((t) => [t.key, t]));   // a Map: a key such as 
 const tradeKeys = (on) => [...new Set(Array.isArray(on) ? on.map(String) : [])].filter((k) => byKey.has(k));   // each trade once
 export const MAX_ROWS = 300, MAX_TAKEOFF = 2000;
 export const RULES_VERSION = 3;   // the version of the estimating sheet whose rules the trades below follow; an older sheet is flagged
-const inputsOf = (t) => [...t.inputs, HOTEL_INPUT];
+const inputsOf = (t) => [...t.inputs, ...(t.hasAllIn ? [NIGHT_INPUT] : []), HOTEL_INPUT];
 
 // The calculator's form, as the screen draws it.
 export const definitions = () => ({ job: JOB_INPUTS, trades: TRADES.map((t) => ({ key: t.key, title: t.title, sheet: t.sheet, overhead: t.overhead, inputs: inputsOf(t).map(({ words, read, ...i }) => ({ ...i, takeoff: i.takeoff || false })) })) });
@@ -63,8 +63,8 @@ export function priceJob(wb, inputs = {}) {
     const cut = t.inputs.filter((i) => i.type === 'rows' && Array.isArray(given?.[i.key]) && given[i.key].length > MAX_ROWS);
     for (const i of cut) flags.push(`${i.label}: only the first ${MAX_ROWS} rows are priced; the other ${given[i.key].length - MAX_ROWS} are not.`);
     const lines = t.price(x, r, { flag: (m) => flags.push(m), src: `${where}: ${t.sheet}`, where });
-    const done = finish(lines, { r, job, input: x, overhead: t.overhead, nightLaborOnly: !!t.nightLaborOnly, where });
-    if (job.mall && t.nightLaborOnly) flags.push('Night work: the differential is on the labor part only, and the sheet does not split its all-in rates. Enter it by hand.');
+    const done = finish(lines, { r, job, input: x, overhead: t.overhead, where });
+    if (job.mall && lines.some((l) => l.allIn) && !x.nightLabor) flags.push('Night work: the differential is on labor only. Enter how much of the all-in prices is labor.');
     if (old) flags.push(`The estimating sheet is ${wb.version}. This calculator follows the v${RULES_VERSION} rules: put the v${RULES_VERSION} sheet in SharePoint.`);
     const missing = [...own.missing, ...common.missing.filter((m) => (m.key === 'overhead' && t.overhead) || (m.key === 'mall' && job.mall) || ((m.key === 'hotel' || m.key === 'rooms') && job.far))];
     const unpriced = done.lines.filter((l) => l.amount === null).map((l) => l.description);

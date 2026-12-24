@@ -2,7 +2,7 @@
 // with the fixture (the connection only), each fixture to set, TMVs, sanitary, vent and water piping at the tab's price per LF and size,
 // P-traps, and the permit on every proposal.
 import { right, inRow } from '../sheet.js';
-import { line, n0 } from '../common.js';
+import { line, n0, allIn } from '../common.js';
 
 const S = 'Plumbing';
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
@@ -10,7 +10,7 @@ const PIPES = ['4" DWV', '2" DWV', '1" DWV', '1" CPVC', '3/4" CPVC', '1/2" CPVC'
 // "4" DWV $3.10/LF · 2" DWV $2.00/LF": the price written after the size (a 2" is not read out of 1/2")
 const pipe = (p) => inRow(S, / DWV$/.test(p) ? /^sanitary piping$/i : /^water piping$/i, new RegExp(`(?:^|[^\\d/])${esc(p)}\\s*\\$\\s?([\\d.]+)`, 'i'));
 export default {
-  key: 'plumbing', title: 'PLUMBING', matches: /plumb/i, sheet: S, overhead: true,
+  key: 'plumbing', title: 'PLUMBING', matches: /plumb/i, sheet: S, overhead: true, hasAllIn: true,
   inputs: [
     { key: 'fixtures', type: 'rows', label: 'Fixtures and water heaters (live price by spec, no alternates)', takeoff: 'count', words: /toilet|\bwc\b|lav|sink|urinal|heater|ewh|fixture|drinking|mop/i, columns: [
       { key: 'tag', type: 'text', label: 'Fixture' }, { key: 'count', type: 'number', label: 'Count' }, { key: 'price', type: 'number', unit: '$', label: 'Live price each' } ] },
@@ -35,7 +35,7 @@ export default {
     (x.fixtures || []).forEach((f, i) => { const n = n0(f.count); if (!n) return; const name = String(f.tag || `Fixture ${i + 1}`).slice(0, 60), p = n0(f.price) || null;
       if (!p) flag(`${name}: needs a live price by spec.`);
       out.push(line('Material', `${name} (live price by spec)`, n, 'EA', p, live));
-      out.push(line('Labor', `${name}: rough-in, priced 1:1 with the fixture`, n, 'EA', p, 'Live price entered by the estimator (rough-in 1:1 with the fixture, per the sheet)'));
+      out.push(allIn(line('Labor', `${name}: rough-in, priced 1:1 with the fixture`, n, 'EA', p, 'Live price entered by the estimator (rough-in 1:1 with the fixture, per the sheet)')));
       set += n; });
     if (set) out.push(line('Labor', 'Set fixtures', set, 'EA', r.lav, src));
     if (n0(x.tmvs)) out.push(line('Labor', 'Thermostatic mixing valves', n0(x.tmvs), 'EA', r.tmv, src));

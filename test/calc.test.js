@@ -27,7 +27,7 @@ test('Demolition: at cost, crew days rounded up per task, floors priced by mater
   assert.equal(d.total, 8830); assert.equal(d.overhead, false); assert.ok(!lineOf(d, /overhead/i), 'no Overhead & Insurance on demolition'); assert.deepEqual(d.flags, []);
   assert.match(lineOf(d, /^ACT/).description, /2,400 SF ÷ 1,000 SF\/day, rounded up/);
   const far = priceJob(wb, { job: { mall: true, far: true }, on: ['demolition'], trades: { demolition: { ...x, hotelDays: 2 } } }).trades[0];
-  assert.equal(lineOf(far, /night differential/i).amount, 2207.5); assert.deepEqual([lineOf(far, /hotel/i).quantity, lineOf(far, /hotel/i).amount], [6, 600]); assert.equal(far.total, 11638);
+  assert.equal(lineOf(far, /night differential/i).amount, 2032.5); assert.deepEqual([lineOf(far, /hotel/i).quantity, lineOf(far, /hotel/i).amount], [6, 600]); assert.equal(far.total, 11463);   // on the labor only: not on the scraper or the lift
   // no deck height: 20 ft is assumed and flagged; no scraper days: 1 day and flagged
   const bare = priceJob(wb, { on: ['demolition'], trades: { demolition: { tileSf: 800 } } }).trades[0];
   assert.deepEqual(bare.flags.length, 2); assert.equal(lineOf(bare, /scraper/i).quantity, 1); assert.ok(lineOf(bare, /lift/i), 'deck over 14 ft');
@@ -90,7 +90,13 @@ test('Framing: kickers on every wall that does not go to deck, walls hung from t
 test('v3.0: Concrete Cutting is at cost, the hotel carries no Overhead & Insurance, and an older sheet is flagged', async () => {
   const wb = await wbOf();
   const c = priceJob(wb, { on: ['concrete'], trades: { concrete: { trenchLf: 20, cores: 3 } } }).trades[0]; assert.equal(c.total, 3050); assert.equal(c.complete, true);
-  const n = priceJob(wb, { job: { mall: true }, on: ['concrete'], trades: { concrete: { trenchLf: 20 } } }).trades[0]; assert.equal(n.complete, false); assert.match(n.flags.join(), /labor part only/);
+  const n = priceJob(wb, { job: { mall: true }, on: ['concrete'], trades: { concrete: { trenchLf: 20 } } }).trades[0]; assert.equal(n.complete, false); assert.match(n.flags.join(), /on labor only/);
+  const share = priceJob(wb, { job: { mall: true }, on: ['concrete'], trades: { concrete: { trenchLf: 20, nightLabor: 800 } } }).trades[0]; assert.deepEqual([share.total, share.complete, share.flags], [2200, true, []]);
+  // framing at night: on the framing, hang and finish labor; not on studs, board, screws or the lift
+  const night = (x) => priceJob(wb, { job: { mall: true }, on: ['framing'], trades: { framing: { walls: [{ lf: 100, height: 17, ceiling: 10, top: 'Deck' }], ...x } } }).trades[0];
+  assert.deepEqual([lineOf(night({}), /Night/).quantity, lineOf(night({}), /Night/).amount], [8470, 2117.5]); assert.equal(night({}).complete, true);
+  assert.equal(night({ insulationSf: 100 }).complete, false); assert.equal(lineOf(night({ insulationSf: 100, nightLabor: 100 }), /Night/).quantity, 8570);
+  assert.ok(!night({ insulationSf: 100 }).lines.some((l) => 'allIn' in l));
   const h = priceJob(wb, { job: { far: true }, on: ['carpentry'], trades: { carpentry: { restrooms: 1, hotelDays: 2 } } }).trades[0]; assert.equal(h.total, 1200 + 84 + 600);
   assert.match(priceJob(await wbOf(SHEETS(), 'Estimating v2.4.1.xlsx'), { on: ['concrete'], trades: { concrete: { trenchLf: 1 } } }).trades[0].flags.join(), /sheet is v2\.4\.1/);
   assert.equal((await wbOf(SHEETS(), 'Estimating_v3_0_-_11282026.xlsx')).version, 'v3.0');

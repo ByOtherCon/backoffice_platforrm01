@@ -33,20 +33,27 @@ export const JOB_INPUTS = [
   { key: 'mall', type: 'check', label: 'Night work required by the plans', help: 'Only when a plan note restricts the work to nights or 3rd shift. Adds the night differential to every trade.' },
   { key: 'far', type: 'check', label: 'More than 60 driving miles from Davenport, FL 33897', help: 'Adds hotel nights per trade (enter them in each trade).' },
 ];
+export const NIGHT_INPUT = { key: 'nightLabor', type: 'number', unit: '$', label: 'Labor inside the all-in prices, for the night differential', help: 'Night work only. The sheet gives one price for material and labor on some lines; enter how much of them is labor.', mall: true };
 export const HOTEL_INPUT = { key: 'hotelDays', type: 'number', unit: 'nights', label: 'Hotel nights for this trade', help: 'Only when the job is more than 60 driving miles away and the trade is there 2 crew days or more. The rooms a night are as the sheet says.', far: true };
 
 // Fixed-price extras a tab lists one by one: { key, unit, label, group?, find, pattern?, words? } → the box, the rate and the line.
 export const extraInputs = (list) => list.map((e) => ({ key: e.key, type: 'number', unit: e.unit, label: e.label, ...(e.words ? { takeoff: true, words: e.words } : {}), ...(e.help ? { help: e.help } : {}) }));
 export const extraRates = (sheet, list) => list.map((e) => ({ key: `x_${e.key}`, label: e.label, read: inRow(sheet, e.find, e.pattern || /\$\s?([\d,]*\.?\d+)/) }));
-export const extraLines = (list, x, r, src) => list.filter((e) => n0(x[e.key])).map((e) => line(e.group || 'Labor', e.label, n0(x[e.key]), e.unit, r[`x_${e.key}`], src));
+// A line whose one price holds material and labor together: the night differential cannot tell its labor by itself.
+export const allIn = (l) => ({ ...l, allIn: true });
+export const extraLines = (list, x, r, src) => list.filter((e) => n0(x[e.key])).map((e) => (e.allIn ? allIn : (l) => l)(line(e.group || 'Labor', e.label, n0(x[e.key]), e.unit, r[`x_${e.key}`], src)));
 
 // Finishes a trade: the night differential, then Overhead & Insurance (not on Demolition or Concrete Cutting), then the hotel, which
-// carries no Overhead & Insurance. nightLaborOnly: the differential is on the labor part only, which an all-in rate does not give.
+// carries no Overhead & Insurance. The night differential is on labor only: never on material, rentals, lifts or add-ons. The labor
+// inside an all-in price is what the estimator enters; until then that part is left unpriced.
 // Returns the lines, the price (whole dollars, rounded up) and whether every line is priced.
-export function finish(lines, { r, job = {}, input = {}, overhead = true, nightLaborOnly = false, where }) {
-  const out = lines.filter((l) => l.amount === null || l.amount > 0);
-  const base = sum(out);
-  if (job.mall && base) out.push(pctLine('Extras', nightLaborOnly ? 'Night differential (on the labor part only: enter it by hand)' : 'Night differential', base, nightLaborOnly ? null : r.mall, `${where}: OVERALL RULES`));
+export function finish(lines, { r, job = {}, input = {}, overhead = true, where }) {
+  const kept = lines.filter((l) => l.amount === null || l.amount > 0), out = kept.map(({ allIn: _, ...l }) => l);
+  if (job.mall) {
+    const labor = sum(kept.filter((l) => l.group === 'Labor' && !l.allIn)), mixed = kept.some((l) => l.allIn), given = mixed ? n0(input.nightLabor) : 0;
+    if (labor + given) out.push(pctLine('Extras', 'Night differential, on labor only', labor + given, r.mall, `${where}: OVERALL RULES`));
+    if (mixed && !given) out.push(pctLine('Extras', 'Night differential on the labor inside the all-in prices (labor not entered)', 0, null, `${where}: OVERALL RULES`));
+  }
   if (overhead) { const s = sum(out); if (s) out.push(pctLine('Extras', 'Overhead & Insurance', s, r.overhead, `${where}: OVERALL RULES`)); }
   const days = n0(input.hotelDays);
   if (job.far && days) out.push(line('Extras', `Hotel: ${fmt(days)} night${days === 1 ? '' : 's'} × ${r.rooms === null ? '?' : fmt(r.rooms, 0)} rooms (no Overhead & Insurance)`, days * (r.rooms ?? 0), 'room-night', r.rooms === null ? null : r.hotel, `${where}: OVERALL RULES`));

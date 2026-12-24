@@ -6,7 +6,7 @@
 
 - Overhead & Insurance at the percentage in OVERALL RULES, on every trade except Demolition and Concrete Cutting, which are at cost. There is no other overhead, margin, procurement add-on or material buffer.
 - Hotel is its own line with no Overhead & Insurance, only when the job is more than 60 driving miles from Davenport, FL 33897 and the trade is there two crew days or more.
-- The night differential applies only when a plan note restricts the work to nights. Quote the note.
+- The night differential applies only when a plan note restricts the work to nights. Quote the note. It is on **labor only**: never on material, equipment rental, lifts or add-ons. For an all-in price, only on its labor part; ask how much that is.
 - One shared lift, carried by Framing, when several trades work high. Another trade has its own lift only when it alone works high.
 - PlanSwift quantities govern. Label anything scaled from the plans "scaled, not PlanSwift". Never guess a detail that is not on the plans: flag it and ask.
 - Show every measurement, quantity, rate and total by line: Material, Labor, Extras.

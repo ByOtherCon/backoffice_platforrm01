@@ -4,18 +4,18 @@
 // calls for it) and finished to the ceiling only. Kickers for every wall that does not go to deck. Then the GWB ceiling (one all-in
 // price), soffits (priced as partitions), blocking, headers, insulation, shaftwall, screws, the lift, firestopping and patch and repair.
 import { below, right, right2, inRow, num, pct, grab } from '../sheet.js';
-import { line, n0, fmt, per, known, extraInputs, extraRates, extraLines } from '../common.js';
+import { line, n0, fmt, per, known, extraInputs, extraRates, extraLines, allIn } from '../common.js';
 
 const F = 'Metal Framing', D = 'Drywall';
 const STUD_LENGTHS = [10, 12, 14, 16, 20, 24, 25, 30];   // 17 to 19 ft buys 20 ft
 const KICKER_STUDS = [10, 12, 14, 16, 20];
 const HUNG = 'Hung from deck';
 const EXTRAS = [
-  { key: 'mlvSf', unit: 'SF', label: 'Mass-loaded vinyl, installed', find: /^mass-loaded vinyl/i, pattern: /\$\s?([\d.]+)\s*\/\s*SF/i, words: /mass-?loaded|\bmlv\b/i },
+  { allIn: true, key: 'mlvSf', unit: 'SF', label: 'Mass-loaded vinyl, installed', find: /^mass-loaded vinyl/i, pattern: /\$\s?([\d.]+)\s*\/\s*SF/i, words: /mass-?loaded|\bmlv\b/i },
   { key: 'boxPosts', unit: 'EA', label: 'Box posts or box columns, labor (add their studs and track as a wall)', find: /^box posts/i, words: /box (post|column)/i },
-  { key: 'lightTrackLf', unit: 'LF', label: 'Light-track pockets, all-in', find: /^light-track/i, words: /light.?track/i },
+  { allIn: true, key: 'lightTrackLf', unit: 'LF', label: 'Light-track pockets, all-in', find: /^light-track/i, words: /light.?track/i },
   { key: 'speakerOpenings', unit: 'EA', label: 'Speaker or subwoofer openings', find: /^speaker/i, words: /speaker|subwoofer/i },
-  { key: 'cmuInfillLf', unit: 'LF', label: 'CMU infill', find: /^cmu infill/i, words: /cmu infill/i },
+  { allIn: true, key: 'cmuInfillLf', unit: 'LF', label: 'CMU infill', find: /^cmu infill/i, words: /cmu infill/i },
   { key: 'millworkCeilingSf', unit: 'SF', label: 'Millwork-ceiling framing', find: /^millwork-ceiling/i },
 ];
 export const SIZES = ['7/8" Hat Ch.', '1-5/8"', '2-1/2"', '3-5/8"', '6"', '8"', '10"'];
@@ -48,7 +48,7 @@ const whole = (o) => (o && Object.values(o).every((v) => v !== null) ? o : null)
 const isObj = (o) => (o && typeof o === 'object' && Object.keys(o).length ? 1 : null);
 
 export default {
-  key: 'framing', title: 'FRAMING & DRYWALL', matches: /fram|drywall|gyp/i, sheet: `${F} and ${D}`, overhead: true,
+  key: 'framing', title: 'FRAMING & DRYWALL', matches: /fram|drywall|gyp/i, sheet: `${F} and ${D}`, overhead: true, hasAllIn: true,
   inputs: [
     { key: 'deck', type: 'number', unit: 'ft', label: 'Height to deck', help: 'Needed for kickers and for walls hung from the deck.' },
     { key: 'walls', type: 'rows', label: 'Wall types (from the partition schedule)', takeoff: 'lf', words: /wall|partition|type|furr|bulkhead/i, columns: [
@@ -182,7 +182,7 @@ export default {
     (x.walls || []).forEach((w, i) => wall(w, w.tag ? `Wall ${String(w.tag).slice(0, 40)}` : `Wall type ${i + 1}`));
     (x.soffits || []).forEach((w, i) => wall(w, w.tag ? `Soffit ${String(w.tag).slice(0, 40)}` : `Soffit ${i + 1}`, { soffit: true }));
     const ceilingSf = n0(x.ceilingSf);
-    if (ceilingSf) fl.push(line('Labor', 'GWB ceiling, all-in (framing, board, hang and finish; material and labor)', ceilingSf, 'SF', r.ceiling, fs));
+    if (ceilingSf) fl.push(allIn(line('Labor', 'GWB ceiling, all-in (framing, board, hang and finish; material and labor)', ceilingSf, 'SF', r.ceiling, fs)));
     if (framingLf) fm.push(line('Material', `Framing screws: ${fmt(framingLf)} LF ÷ ${known(r.screwLf)} LF per box, rounded up`, per(framingLf, r.screwLf), 'box', r.screws, fs));
     if (n0(x.boxHeaders)) fm.push(line('Material', 'Box headers', n0(x.boxHeaders), 'EA', r.boxHeader, fs));
     if (n0(x.flatStockLf)) fm.push(line('Material', 'Flat stock blocking', n0(x.flatStockLf), 'LF', r.flat, fs));
@@ -193,8 +193,8 @@ export default {
       fm.push(line('Material', `Fire-rated plywood blocking ${t} 4x8 (${what}), sheet price + ${r.frt === null ? '?' : fmt(r.frt * 100)}% fire-rated`, sheets, 'sheet', p?.mat == null || r.frt === null ? null : Math.round(p.mat * (1 + r.frt) * 100) / 100, fs));
       fl.push(line('Labor', `Hang plywood blocking ${t}`, sheets, 'sheet', p?.hang ?? null, fs));
     }
-    if (n0(x.insulationSf)) fl.push(line('Labor', 'Insulation, material and labor', n0(x.insulationSf), 'SF', r.insulation, fs));
-    if (n0(x.rigidSf)) fl.push(line('Labor', 'R-5 1" rigid insulation, material and labor', n0(x.rigidSf), 'SF', r.rigid, fs));
+    if (n0(x.insulationSf)) fl.push(allIn(line('Labor', 'Insulation, material and labor', n0(x.insulationSf), 'SF', r.insulation, fs)));
+    if (n0(x.rigidSf)) fl.push(allIn(line('Labor', 'R-5 1" rigid insulation, material and labor', n0(x.rigidSf), 'SF', r.rigid, fs)));
     const sg = `${x.shaftGauge || '20'}ga`;
     if (n0(x.shaftStudLf)) fm.push(line('Material', `Shaftwall CH stud ${sg}`, n0(x.shaftStudLf), 'LF', r.shaft?.[sg]?.['CH Stud'] ?? null, fs));
     if (n0(x.shaftRunnerLf)) fm.push(line('Material', `Shaftwall J-runner ${sg}`, n0(x.shaftRunnerLf), 'LF', r.shaft?.[sg]?.['J-Runner'] ?? null, fs));

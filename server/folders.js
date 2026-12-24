@@ -10,6 +10,8 @@ import { HttpError } from './http.js';
 import * as SP from './sharepoint.js';
 import { cleanName, cleanFileName, todayEastern } from '../src/lib/estimating.ts';
 import * as R from '../src/lib/bidrules.ts';
+// Plan files with BID SET in their name are the plans ("BID SET", "Bid Set", "Bid_Set", "Bid-Set", "BidSet"): the one rule everywhere
+export const isBidSet = (name) => /bid[\s_-]*set/i.test(String(name || ''));
 
 export const enabled = () => SP.configured();
 const key = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -76,7 +78,7 @@ export async function projectBidSet(projectId) {
   if (folderId && enabled()) {
     try {
       const dl = (await SP.listFolder(folderId)).find((k) => k.folder && k.name === '01. DL');
-      const found = dl ? (await SP.findFiles(dl.id, (n) => /\.pdf$/i.test(n) && /bid\s*set/i.test(n), 3)).sort((a, b) => String(b.modified || '').localeCompare(String(a.modified || ''))) : [];
+      const found = dl ? (await SP.findFiles(dl.id, (n) => /\.pdf$/i.test(n) && isBidSet(n), 3)).sort((a, b) => String(b.modified || '').localeCompare(String(a.modified || ''))) : [];
       if (found[0]?.webUrl) plans = { name: found[0].name, url: found[0].webUrl, from: 'SharePoint' };
     } catch (e) { problem = oneLine(e); }
   }
@@ -532,7 +534,7 @@ export async function folderFiles(oppId) {
     if (!kids.length && !(await SP.getItem(o.sp_item_id))) return { enabled: true, linked: false, plans: [], allPlans: [], proposals: [], error: 'The SharePoint folder for this lead is no longer in the library (deleted or moved). Press Sync With SharePoint to make it again.' };
     const pdf = (n) => /\.pdf$/i.test(n);
     // proposals: every PDF and Word file in 02. Proposal, newest first (a file saved there by hand counts the same as one made in the app)
-    const [plans, allPlans, found] = await Promise.all([sub('01. DL') ? SP.findFiles(sub('01. DL').id, (n) => pdf(n) && /bid\s*set/i.test(n), 3) : [], sub('01. DL') ? SP.findFiles(sub('01. DL').id, (n) => /\.(pdf|zip)$/i.test(n), 3) : [], sub('02. Proposal') ? SP.findFiles(sub('02. Proposal').id, (n) => /\.(pdf|docx?)$/i.test(n) && !n.startsWith('~$'), 2) : []]);
+    const [plans, allPlans, found] = await Promise.all([sub('01. DL') ? SP.findFiles(sub('01. DL').id, (n) => pdf(n) && isBidSet(n), 3) : [], sub('01. DL') ? SP.findFiles(sub('01. DL').id, (n) => /\.(pdf|zip)$/i.test(n), 3) : [], sub('02. Proposal') ? SP.findFiles(sub('02. Proposal').id, (n) => /\.(pdf|docx?)$/i.test(n) && !n.startsWith('~$'), 2) : []]);
     const proposals = found.sort((a, b) => String(b.modified || '').localeCompare(String(a.modified || '')));
     const [main] = await q('SELECT folder_url FROM opportunities WHERE id=$1', [oppId]);
     return { enabled: true, linked: true, plans, allPlans, proposals, folderUrl: main?.folder_url ?? null, plansFolderUrl: sub('01. DL')?.webUrl ?? null, proposalFolderUrl: sub('02. Proposal')?.webUrl ?? null };

@@ -65,7 +65,7 @@ async function driveId() {
   drive = d.id; return drive;
 }
 async function children(parentId) {
-  const d = await driveId(); const out = []; let next = `/drives/${d}/${parentId === 'root' ? 'root' : 'items/' + parentId}/children?$top=200&$select=id,name,folder,webUrl,size,lastModifiedDateTime`;
+  const d = await driveId(); const out = []; let next = `/drives/${d}/${parentId === 'root' ? 'root' : 'items/' + parentId}/children?$top=200&$select=id,name,folder,file,webUrl,size,lastModifiedDateTime`;
   for (let i = 0; i < 20 && next; i++) { const r = await graph('GET', next, { absolute: next.startsWith('http') }); if (!r) break; out.push(...(r.value || [])); next = r['@odata.nextLink'] || null; }
   return out;
 }
@@ -206,10 +206,12 @@ export async function listFolderNames(segments) {
 }
 // Files (not folders) whose name passes `match`, looking down at most `depth` levels of sub-folders.
 export async function findFiles(folderId, match, depth = 3) {
-  const out = []; const walk = async (id, d) => { for (const c of await children(id)) { if (c.folder) { if (d > 0) await walk(c.id, d - 1); } else if (match(c.name)) out.push({ id: c.id, name: c.name, webUrl: c.webUrl, modified: c.lastModifiedDateTime ?? null, size: c.size ?? null }); } };
+  const out = []; const walk = async (id, d) => { for (const c of await children(id)) { if (c.folder) { if (d > 0) await walk(c.id, d - 1); } else if (match(c.name)) out.push({ id: c.id, name: c.name, webUrl: c.webUrl, modified: c.lastModifiedDateTime ?? null, size: c.size ?? null, hash: fileHash(c) }); } };
   await walk(folderId, depth); return out;
 }
 export async function listFolder(itemId) { return (await children(itemId)).map((c) => ({ id: c.id, name: c.name, folder: !!c.folder, webUrl: c.webUrl, modified: c.lastModifiedDateTime ?? null, size: c.size ?? null })); }
+// SharePoint's content fingerprint of a file: the same bytes give the same one
+const fileHash = (c) => c.file?.hashes?.quickXorHash ?? c.file?.hashes?.sha256Hash ?? c.file?.hashes?.sha1Hash ?? null;
 // What is in a folder reached by name below a known folder ("02. Proposal" inside a job folder), in one request. Empty when it is not there.
 export async function listPath(itemId, rel) {
   const d = await driveId(); const out = []; let next = `/drives/${d}/items/${encodeURIComponent(itemId)}:/${String(rel).split('/').map(encodeURIComponent).join('/')}:/children?$top=200&$select=id,name,folder,file,webUrl,size,lastModifiedDateTime`;

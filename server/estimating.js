@@ -16,6 +16,7 @@ import * as bundles from './bundles.js';
 import { asUser } from './statusTimes.js';
 import * as F from './estfigures.js';
 import path from 'node:path';
+import { isBidSet, NOT_BID_SET } from './plans.js';
 
 registerLinkable('opportunity', { sql: 'SELECT name AS label FROM opportunities WHERE id=$1', route: (id) => `#/estimating/${id}` });
 export const EST_ROLES = ['Super Admin', 'Sub Admin', 'Estimator'];
@@ -444,6 +445,7 @@ const MAX_PLANS = 600 * 1024 * 1024;
 export async function uploadPlans(user, id, req, filename, { revision = false } = {}) {
   const [o] = await q('SELECT id FROM opportunities WHERE id=$1', [id]); if (!o) throw new HttpError(404, 'Opportunity not found.');
   const name = String(filename || 'plans.zip').slice(0, 200), ext = path.extname(name).toLowerCase(); if (!['.zip', '.pdf'].includes(ext)) throw bad('Upload the plans as a ZIP or PDF.');
+  if (!isBidSet(name)) throw bad(NOT_BID_SET);   // only the bid set is the plans: the AI and the job folder go by BID SET in the name
   const fsm = await import('node:fs'), { pipeline } = await import('node:stream/promises'), { Transform } = await import('node:stream'), crypto = await import('node:crypto');
   await fsm.promises.mkdir(UPLOAD_DIR, { recursive: true }); const tmp = path.join(UPLOAD_DIR, '.tmp-' + crypto.randomBytes(8).toString('hex')); let n = 0;
   try {

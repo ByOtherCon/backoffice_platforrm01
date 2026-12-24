@@ -9,7 +9,7 @@ Every job is one lead. A lead moves through these statuses: New, Reviewing, Acce
 The tab has five sub-tabs:
 
 - **Bid Opportunities** — New leads waiting for a decision, grouped by the week their bid is due.
-- **Proposal Tracker** — Leads in Reviewing, Accepted and Started.
+- **Proposal Tracker** — Leads in Reviewing, Accepted and Started. Under **Actions**, **Edit** opens the lead to change it, and **Estimate** (under **Edit**) opens **Estimate With AI** for that lead. **Estimate** shows once the lead is **Started**, and stays after it (Submitted, Awarded, Not Awarded, No Communication). It does not show while the lead is Reviewing or Accepted, or on a lead that was decided not to be submitted: the estimate starts when the work is started.
 - **Submittal Tracker** — Work that is accepted, started or submitted, as a list or a calendar.
 - **Follow Ups** — One follow-up case for each submitted bid version.
 - **Insights** — Win rates, margins by trade, and the lead clean-up rules.
@@ -88,7 +88,7 @@ Moving a Submitted lead to **Awarded — Create Project in JC** creates the proj
 On the lead page you also find:
 
 - **Project Folder** — **Open The Project Folder** opens it in SharePoint, where it is now, even after it was renamed or moved. If it was deleted, an estimator's click makes it again.
-- **Plans** — **Upload Plans** takes the ZIP from BuildingConnected or a PDF, up to 600 MB. A PDF with BID SET in its name saved in the 01. DL folder also counts as the plans.
+- **Plans** — **Upload Plans** takes the ZIP from BuildingConnected or a PDF, up to 600 MB. The file name must have BID SET in it (for example "Winter Garden BID SET.pdf"). A file without it is refused: rename it and upload it again. Bid Set, Bid_Set, Bid-Set and BidSet count everywhere (the AI, **Open Plans** and the project's **Bid Set Plans**). A PDF or ZIP with BID SET in its name saved in the 01. DL folder also counts as the plans. Other files in 01. DL (downloads, older sets, copies) are not the plans. Why: the folder holds more than the bid set, and the AI must read only the set the price is for.
 - **Proposals** — **Upload Proposal** takes a PDF or Word file. Only the latest PDF and latest Word show; older ones are under **Earlier Files**. The trash can (**Remove**) takes a file off the lead and sends the SharePoint copy to the recycle bin. **Sync With SharePoint** makes the folder if it is missing and reads what is in it.
 - **Notes And Activity** — Every status change and edit is logged here. Type a note and click **Add Note**.
 - **Bid Versions** — Each submission. While the lead is Submitted, the trash can (**Remove**) voids a submission; you must give a reason. The PDF stays in the folder.
@@ -149,7 +149,7 @@ The **Send Bid Date** bookmark does the same in one click: drag it to your bookm
 
 ### Estimate with AI
 
-1. On the lead, click **Open The Estimating Chat**.
+1. On the lead, click **Open The Estimating Chat**, or click **Estimate** on the lead's row in the **Proposal Tracker** (once the lead is Started).
 2. Tap the trades under **Trades To Estimate**. The AI estimates only those.
 3. Type a question or ask for the proposal, and click **Send**. Use **Attach…** for a PlanSwift takeoff, photos or documents, a proposal to check, or revised plans.
 4. Each proposal shows as a preview first. Check **How It Was Priced**, the flagged items and **Needs Update**. Click **Open Preview** to see the PDF.
@@ -159,6 +159,7 @@ The **Send Bid Date** bookmark does the same in one click: drag it to your bookm
 
 The proposal is made on the byOther proposal template (or the one the owner loaded in Admin, **AI Estimating**): a cover page with the project name, the trades, the GC and the site from the lead, then the **Scope of work** pages with one row per trade, its scope lines and its price. A revision shows **Revision N** after the trades on the cover.
 
+- **Plans The AI Reads** (on the right) lists the plans the AI reads: the files with BID SET in their name, uploaded on the lead or saved in the job folder's 01. DL. The same file saved twice (SharePoint shows the same content, for example a download saved again under another name; or the same size and the same name apart from a copy mark such as "(2)" or " 1") is listed and read once. Plan files without BID SET in their name are listed under **Not Read**. To have one read, add BID SET to its name in the 01. DL folder; one that is not in the job folder (kept only in the app) must be uploaded again with BID SET in its name. On the lead page, such a file is still listed under **Plans**, marked not read by the AI. **Upload Plans**, **Add Plans** and **Add Revised Plans** take only a file with BID SET in its name. An addendum is read only when its name has BID SET too (for example "Addendum 1 BID SET.pdf").
 - **New Conversation** starts a fresh chat; the old one stays on the lead.
 - **Estimating Instructions**, **Needs Update List** and **What The AI Learned** show what the AI follows and has learned. The instructions are changed in Admin, AI Estimating; the owner still marks items **Updated** in the **Needs Update List** here.
 - The lines under the title show what is in use: **Pricing from** names the estimating sheet version, and the **AI** line names the Claude model and effort and the instructions version. The owner chooses all of them, and the proposal template, in Admin, **AI Estimating**; the owner and Sub Admins get a link to it under those lines.

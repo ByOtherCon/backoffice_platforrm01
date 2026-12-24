@@ -55,6 +55,9 @@ const mb = (n) => (n ? ` (${(n / 1048576).toFixed(n > 10485760 ? 0 : 1)} MB)` : 
 const when = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const STARTERS = ['Read the plans and draft the proposal with a section for each trade in our scope, priced from the estimating sheet.', 'What is in our scope for demolition?', 'List everything that should be flagged before we send a proposal.'];
 const LABEL = { takeoff: 'PlanSwift Takeoff', reference: 'Photo Or Document', proposal: 'Proposal To Check' };
+// Only plan files with BID SET in their name are the plans (the server says the same and refuses any other)
+const isBidSet = (n) => /bid[\s_-]*set/i.test(String(n || ''));
+const NOT_BID_SET = (n) => `${n}: only plans with BID SET in the file name are used. Rename the file (for example "Plans BID SET.pdf") and upload it again.`;
 const KINDS = { takeoff: ['PlanSwift Takeoff (Excel, CSV or PDF)', '.xlsx,.csv,.pdf,.txt'], reference: ['Photos Or Documents', '.png,.jpg,.jpeg,.pdf,.docx,.xlsx,.csv,.txt'], proposal: ['A Proposal To Check', '.docx,.pdf'], revised: ['Revised Plans (Compare With The Current Set)', '.pdf,.zip'] };
 // prices on a proposal: whole dollars, rounded up; rates in the pricing method can have cents
 const usd0 = (n) => (n === null || n === undefined ? '$_____' : '$' + Math.ceil(Math.round(Number(n) * 100) / 100).toLocaleString('en-US'));
@@ -119,13 +122,19 @@ export async function estimateChatView(oppId, canWrite) {
   };
   const drawSide = () => {
     const plans = data.plans.length ? h('div', {}, data.plans.map((p) => h('div', { class: 'chat-plan' }, p.name, h('span', { class: 'muted' }, `${mb(p.size)}${p.zip ? ' · the PDFs inside are read' : ''}${p.missing ? ' · not found in SharePoint' : ''}`))))
-      : h('p', { class: 'muted', style: 'margin:.2rem 0' }, 'No plans on this lead yet. Upload them and they are saved to the lead once; or ask a question without plans.');
-    const up = h('input', { type: 'file', accept: '.pdf,.zip', style: 'display:none', onchange: guard(err, async () => { const f = up.files[0]; up.value = ''; if (!f) return; notice(err, `Uploading ${f.name}…`, 'ok'); await C.uploadFile(`/opportunities/${oppId}/plans`, f); notice(err, `${f.name} is saved on the lead and will be read with your next message.`, 'ok'); data = await load(); drawSide(); }) });
+      : h('p', { class: 'muted', style: 'margin:.2rem 0' }, 'No plans with BID SET in the name on this lead yet. Upload them (the file name must have BID SET in it), or save them in the job folder\'s 01. DL with BID SET in the name. You can also ask a question without plans.');
+    // plan files on the lead or in 01. DL that are not read, because BID SET is not in their name
+    // in 01. DL: rename it there; kept only in the app (or no longer found): upload it again with BID SET in the name
+    const sk = data.skippedPlans || [], inFolder = sk.filter((p) => p.where === 'SharePoint'), elsewhere = sk.filter((p) => p.where !== 'SharePoint');
+    const skipped = sk.length ? h('div', { class: 'muted', style: 'font-size:13px;margin:.4rem 0 0' }, h('strong', {}, 'Not Read'), ' (no BID SET in the name):',
+      inFolder.length ? h('div', {}, inFolder.map((p) => p.name).join(', '), '. To have the AI read one, add BID SET to its name in the 01. DL folder.') : '',
+      elsewhere.length ? h('div', {}, elsewhere.map((p) => p.name).join(', '), '. Not in the job folder: upload it again with BID SET in its name.') : '') : '';
+    const up = h('input', { type: 'file', accept: '.pdf,.zip', style: 'display:none', onchange: guard(err, async () => { const f = up.files[0]; up.value = ''; if (!f) return; if (!isBidSet(f.name)) throw new Error(NOT_BID_SET(f.name)); notice(err, `Uploading ${f.name}…`, 'ok'); await C.uploadFile(`/opportunities/${oppId}/plans`, f); notice(err, `${f.name} is saved on the lead and will be read with your next message.`, 'ok'); data = await load(); drawSide(); }) });
     // the proposal template the files are made from: shown and downloadable here; the owner changes it in Admin, AI Estimating
     const tp = data.template, template = tp ? h('div', { style: 'margin-top:.7rem' }, h('label', {}, 'Proposal template'), h('div', { class: 'chat-plan' }, tp.name, h('span', { class: 'muted' }, tp.custom ? ` · loaded ${when(tp.updatedAt)}` : ' · the original template'), '  ',
       h('a', { href: '/api/estimating/proposal-template/file', target: '_blank', rel: 'noopener' }, 'Download'))) : '';
     side.replaceChildren(h('div', { class: 'card chat-side' },
-      h('div', { class: 'row spread' }, h('label', { style: 'margin:0' }, 'Plans the AI reads'), canWrite ? h('span', {}, up, h('button', { class: 'small', type: 'button', onclick: () => up.click() }, data.plans.length ? 'Add Plans' : 'Upload Plans'), data.plans.length ? [' ', h('button', { class: 'small', type: 'button', title: 'Drop in a new set of plans: the AI compares it with the current set and lists the changes. The original proposal is kept; a revised one is saved as a revision.', onclick: () => pickFile('revised') }, 'Add Revised Plans')] : '') : ''), plans,
+      h('div', { class: 'row spread' }, h('label', { style: 'margin:0' }, 'Plans the AI reads'), canWrite ? h('span', {}, up, h('button', { class: 'small', type: 'button', onclick: () => up.click() }, data.plans.length ? 'Add Plans' : 'Upload Plans'), data.plans.length ? [' ', h('button', { class: 'small', type: 'button', title: 'Drop in a new set of plans: the AI compares it with the current set and lists the changes. The original proposal is kept; a revised one is saved as a revision.', onclick: () => pickFile('revised') }, 'Add Revised Plans')] : '') : ''), plans, skipped,
       latest.latestPdf || latest.latestWord || (latest.gcs || []).length ? h('div', { style: 'margin-top:.7rem' }, h('label', {}, 'Latest proposal'),
         [['PDF', latest.latestPdf], ['Word', latest.latestWord]].filter((x) => x[1]).map(([l, f]) => h('div', { class: 'chat-plan' }, h('strong', {}, l), ' ', h('a', { href: f.href, target: '_blank', rel: 'noopener' }, f.name), h('span', { class: 'muted' }, f.at ? ` · ${when(f.at)}` : ''))),
         (latest.gcs || []).map((g) => h('div', { class: 'chat-plan' }, h('strong', {}, g.gc + ': '), g.latestPdf ? h('a', { href: g.latestPdf.href, target: '_blank', rel: 'noopener' }, g.latestPdf.name) : h('span', { class: 'muted' }, 'no proposal yet. Ask: "make the proposal for ' + g.gc + '".')))) : '', template));
@@ -154,6 +163,7 @@ export async function estimateChatView(oppId, canWrite) {
   function pickFile(k) {
     const f = h('input', { type: 'file', multiple: k === 'reference' ? true : null, accept: KINDS[k][1], style: 'display:none', onchange: guard(err, async () => {
       const files = [...f.files]; f.remove(); if (!files.length) return;
+      if (k === 'revised') { const no = files.find((x) => !isBidSet(x.name)); if (no) throw new Error(NOT_BID_SET(no.name)); }
       for (const file of files) { notice(err, `Uploading ${file.name}…`, 'ok');
         if (k === 'revised') await C.uploadFile(`/opportunities/${oppId}/plans?revision=1`, file);
         else { pending.push(await C.uploadFile(`/opportunities/${oppId}/estimate-chat/attachments?purpose=${k}`, file)); drawChips(); } }

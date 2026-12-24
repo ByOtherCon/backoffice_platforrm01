@@ -17,7 +17,7 @@ import JSZip from 'jszip';
 import { q, tx } from './db.js';
 import { bad, text, HttpError } from './http.js';
 import { streamClaude, aiConnected, uploadAiFile, countTokens, estimateSetup, ESTIMATE_MODELS, ESTIMATE_EFFORTS } from './ai.js';
-import { planSources, preparePlans, forgetPlans, fixFor } from './plans.js';
+import { planFiles, preparePlans, forgetPlans, fixFor } from './plans.js';
 import { proposalSpec, proposalDocx, proposalPdf, priceText, defaultTemplate, defaultCoTemplate, checkTemplate } from './proposalDoc.js';
 import { saveFile, checkFile, sha256 as shaOf, UPLOAD_DIR } from './documents.js';
 import { matchTrades } from './estimating.js';
@@ -216,7 +216,7 @@ export async function getChat(user, opportunityId, chatId = null) {
   const chats = await q('SELECT c.id, c.created_at, (SELECT count(*)::int FROM estimate_messages m WHERE m.chat_id=c.id) AS n FROM estimate_chats c WHERE c.opportunity_id=$1 ORDER BY c.created_at DESC', [opportunityId]);
   const cur = chatId ? chats.find((c) => c.id === chatId) : chats[0];
   const msgs = cur ? await q(`SELECT m.id, m.role, m.body, m.status, m.error, m.files, m.created_at, m.cost_usd, u.name AS who FROM estimate_messages m LEFT JOIN app_users u ON u.id=m.user_id WHERE m.chat_id=$1 ORDER BY m.seq`, [cur.id]) : [];
-  let plans = []; try { plans = (await planSources(opportunityId)).map((p) => ({ name: p.name, size: p.size, where: p.where, zip: p.zip, missing: !!p.missing })); } catch { /* shown without the list */ }
+  let plans = [], skippedPlans = []; try { const pf = await planFiles(opportunityId); plans = pf.plans.map((p) => ({ name: p.name, size: p.size, where: p.where, zip: p.zip, missing: !!p.missing })); skippedPlans = pf.skipped; } catch { /* shown without the list */ }
   const proposals = await q(`SELECT id, name, version, created_at FROM opportunity_files WHERE opportunity_id=$1 AND version IS NOT NULL AND sp_removed_at IS NULL ORDER BY version DESC, name`, [opportunityId]);
   const ins = await getInstructions();
   const drafts = cur ? await q('SELECT id, seq, message_id, input, created_at, final_version, final_files, final_at FROM estimate_drafts WHERE chat_id=$1 ORDER BY seq', [cur.id]) : [];
@@ -226,7 +226,7 @@ export async function getChat(user, opportunityId, chatId = null) {
     tradeList: await q('SELECT id, name FROM trades WHERE NOT archived ORDER BY sort, name'), chosenTrades: (await chosenTrades(opportunityId)).map((t) => t.id),
     sheet: await estimatingSheet().then((x) => ({ connected: x.connected, folderUrl: x.folderUrl ?? null, files: x.files, chosen: x.choice?.name ?? null, problems: x.problems })).catch(() => null),
     drafts: drafts.map((d) => draftView(o, d, past)), size: past?.lead ? { sf: past.lead.sf, from: past.lead.size_from } : null, attachments: waiting.map((a) => ({ id: a.id, name: a.name, purpose: a.purpose, size: Number(a.size) })), instructions: { label: ins.label, updatedAt: ins.updatedAt, updatedBy: ins.updatedBy, custom: ins.custom }, template: await templateInfo(),
-    chats: chats.map((c) => ({ id: c.id, startedAt: c.created_at, messages: c.n })), plans, proposals: proposals.map((p) => ({ id: p.id, name: p.name, version: p.version, at: p.created_at })),
+    chats: chats.map((c) => ({ id: c.id, startedAt: c.created_at, messages: c.n })), plans, skippedPlans, proposals: proposals.map((p) => ({ id: p.id, name: p.name, version: p.version, at: p.created_at })),
     messages: msgs.map((m) => ({ id: m.id, role: m.role, text: m.body, status: m.status, error: m.error, files: m.files || [], at: m.created_at, who: m.who, ...(owner ? { cost: m.cost_usd == null ? null : Number(m.cost_usd) } : {}) })),
     ...(owner ? { chatCost: Math.round(msgs.reduce((n, m) => n + Number(m.cost_usd || 0), 0) * 100) / 100 } : {}), working: msgs.some((m) => m.status === 'working') };
 }

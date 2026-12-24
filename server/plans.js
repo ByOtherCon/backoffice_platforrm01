@@ -12,6 +12,7 @@ import { HttpError } from './http.js';
 import { UPLOAD_DIR } from './documents.js';
 import * as SP from './sharepoint.js';
 import * as folders from './folders.js';
+import { isBidSet } from './folders.js';
 import { uploadAiFile } from './ai.js';
 import { PDFDocument } from 'pdf-lib';
 
@@ -106,27 +107,50 @@ export async function zipExtract(zipPath, entry, dest) {
 }
 
 // ---------------------------------------------------------------- what plans a lead has
-// The plans files on the lead, without opening them: [{ key, name, size, where, zip }]. `key` is stable for the same file.
-export async function planSources(opportunityId) {
+// Only plan files with BID SET in their name are the plans (the rule is in folders.js, used there too): the job folder's 01. DL also
+// holds downloads, older sets and copies, and the AI reads only the set the price is for.
+export { isBidSet };
+export const NOT_BID_SET = 'Only plans with BID SET in the file name are used. Rename the file (for example "Plans BID SET.pdf") and upload it again.';
+// The name without the marks of a copy ("Plans (2).pdf", "Plans 1.pdf", "Plans - Copy.pdf", "Plans (3) (2).pdf" are all "plans.pdf").
+const copyBase = (name) => { let n = String(name).toLowerCase(), prev; do { prev = n; n = n.replace(/(?:\s*\(\d+\)|\s+\d{1,2}|\s*-\s*copy(?:\s*\(\d+\))?)(\.[a-z0-9]+)$/, '$1'); } while (n !== prev); return n; };
+// Two plan files are the same file when SharePoint gives both the same content fingerprint, whatever their names (a download saved
+// again under another name). When a fingerprint is not known: the same size (both known) and the same name apart from the marks of
+// a copy. "Addendum 1 BID SET.pdf" and "Addendum 2 BID SET.pdf" are never the same by name.
+const sameFile = (a, b) => { if (a.hash && b.hash) return a.hash === b.hash;
+  const sa = Number(a.size) || 0, sb = Number(b.size) || 0; return sa > 0 && sa === sb && copyBase(a.name) === copyBase(b.name); };
+// The plans files on the lead, without opening them: { plans: [{ key, name, size, where, zip }], skipped: [{ name, where }] }. `key` is
+// stable for the same file. skipped: plan files left out because BID SET is not in their name (to say so on the screen); where is
+// 'SharePoint' (rename it in 01. DL), 'app' (kept only in the app: upload it again with BID SET in the name) or 'missing'.
+export async function planFiles(opportunityId) {
   const [o] = await q('SELECT id, sp_item_id FROM opportunities WHERE id=$1', [opportunityId]); if (!o) throw new HttpError(404, 'Opportunity not found.');
   const rows = await q(`SELECT id, name, size, storage_key, sp_url, sp_item_id, created_at, COALESCE((meta->>'revision')::boolean, false) AS revision FROM opportunity_files WHERE opportunity_id=$1 AND kind='Plans' AND sp_removed_at IS NULL ORDER BY created_at`, [opportunityId]);
-  const out = [], seen = new Set(), seenIds = new Set(), sizes = new Map();
+  const out = [], skipped = [], usedIds = new Set();
   let spFiles = null; const sp = async () => { if (spFiles) return spFiles; spFiles = [];
     if (folders.enabled() && o.sp_item_id) { try { const dl = (await SP.listFolder(o.sp_item_id)).find((k) => k.folder && k.name === '01. DL'); if (dl) spFiles = await SP.findFiles(dl.id, (n) => /\.(pdf|zip)$/i.test(n), 3); } catch { spFiles = []; } }
     return spFiles; };
+  const dup = (f) => out.some((x) => !x.missing && sameFile(x, f));   // a file recorded on the lead but not found never hides one that is there
+  const skip = (name, where) => { if (!skipped.some((x) => x.name.toLowerCase() === String(name).toLowerCase())) skipped.push({ name, where }); };
   for (const r of rows) {
     const zip = /\.zip$/i.test(r.name); if (!zip && !/\.pdf$/i.test(r.name)) continue;
     const mark = { revision: !!r.revision, at: r.created_at };   // a revised set the estimator added to compare against the earlier plans
-    if (r.storage_key) out.push({ key: 'file:' + r.id, name: r.name, size: Number(r.size) || 0, where: 'app', zip, local: path.join(UPLOAD_DIR, path.basename(r.storage_key)), ...mark });
-    else { const all = await sp(), hit = all.find((f) => r.sp_item_id && f.id === r.sp_item_id) || all.find((f) => f.name.toLowerCase() === r.name.toLowerCase()); if (hit) out.push({ key: 'sp:' + hit.id, name: r.name, size: Number(r.size) || 0, where: 'SharePoint', zip, spId: hit.id, ...mark }); else out.push({ key: 'file:' + r.id, name: r.name, size: Number(r.size) || 0, where: 'SharePoint', zip, missing: true, ...mark }); }
-    seen.add(r.name.toLowerCase()); if (r.sp_item_id) seenIds.add(r.sp_item_id); sizes.set(r.name.toLowerCase(), Number(r.size) || 0);
+    if (r.storage_key) { const f = { key: 'file:' + r.id, name: r.name, size: Number(r.size) || 0, where: 'app', zip, local: path.join(UPLOAD_DIR, path.basename(r.storage_key)), ...mark };
+      if (r.sp_item_id) usedIds.add(r.sp_item_id);   // its own copy in 01. DL is this file, not one dropped in by hand
+      if (!isBidSet(r.name)) skip(r.name, 'app'); else if (!dup(f)) out.push(f); continue; }
+    const all = await sp(), hit = all.find((f) => r.sp_item_id && f.id === r.sp_item_id) || all.find((f) => f.name.toLowerCase() === r.name.toLowerCase());
+    if (hit) usedIds.add(hit.id);
+    // the name it has in SharePoint now: renamed there by hand to add BID SET, it counts
+    const name = hit?.name || r.name, f = hit ? { key: 'sp:' + hit.id, name, size: Number(r.size) || Number(hit.size) || 0, hash: hit.hash || null, where: 'SharePoint', zip, spId: hit.id, ...mark } : { key: 'file:' + r.id, name, size: Number(r.size) || 0, where: 'SharePoint', zip, missing: true, ...mark };
+    if (!isBidSet(name)) skip(name, hit ? 'SharePoint' : 'missing'); else if (!dup(f)) out.push(f);
   }
-  // plans dropped straight into the SharePoint folder (never uploaded through the app)
-  // ...but not SharePoint's own second copy of a file the lead already has ("Plans 1.pdf" next to "Plans.pdf", same size)
-  const copyOf = (f) => { const base = f.name.replace(/(?: \d+| \(\d+\))(\.[^.]+)$/, '$1').toLowerCase(); return base !== f.name.toLowerCase() && seen.has(base) && (!f.size || !sizes.get(base) || Number(f.size) === sizes.get(base)); };
-  for (const f of await sp()) if (!seen.has(f.name.toLowerCase()) && !seenIds.has(f.id) && !copyOf(f)) { seen.add(f.name.toLowerCase()); out.push({ key: 'sp:' + f.id, name: f.name, size: 0, where: 'SharePoint', zip: /\.zip$/i.test(f.name), spId: f.id }); }
-  return out;
+  // plans dropped straight into the SharePoint folder (never uploaded through the app); a copy of one already listed is listed once
+  for (const f of await sp()) {
+    if (usedIds.has(f.id)) continue; usedIds.add(f.id);
+    const x = { key: 'sp:' + f.id, name: f.name, size: Number(f.size) || 0, hash: f.hash || null, where: 'SharePoint', zip: /\.zip$/i.test(f.name), spId: f.id };
+    if (!isBidSet(f.name)) skip(f.name, 'SharePoint'); else if (!dup(x)) out.push(x);
+  }
+  return { plans: out, skipped };
 }
+export async function planSources(opportunityId) { return (await planFiles(opportunityId)).plans; }
 
 // Makes sure every plan PDF of the lead is at the AI service, and returns them: { docs: [{ sha256, name, size, fileId }], problems: [text] }.
 // A file already sent (same fingerprint) is not sent again. `onStep` is told what is happening, for the screen.

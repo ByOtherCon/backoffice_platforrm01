@@ -118,21 +118,21 @@ test('the latest estimating file can be loaded from the file itself: text, Markd
 });
 
 test('the plans already on the lead are used: nothing is asked for again, each file goes to the AI once, and the answer arrives as it is written', async () => {
-  assert.equal((await call('POST', `/api/opportunities/${oid}/plans`, pdf('cover sheet'), est, 'G-0.0 Cover.pdf')).status, 200);
+  assert.equal((await call('POST', `/api/opportunities/${oid}/plans`, pdf('cover sheet'), est, 'G-0.0 Cover BID SET.pdf')).status, 200);
   assert.equal((await call('POST', `/api/opportunities/${oid}/plans`, zipOf([['A-1.0 Floor Plan.pdf', pdf('a1'), false], ['A-2.0 RCP.pdf', pdf('a2'), true]]), est, 'Bid Set.zip')).status, 200);
-  let c = await chat(); assert.deepEqual(c.plans.map((p) => [p.name, p.zip]), [['G-0.0 Cover.pdf', false], ['Bid Set.zip', true]]); assert.equal(c.chatId, null); assert.equal(c.aiConnected, true);
+  let c = await chat(); assert.deepEqual(c.plans.map((p) => [p.name, p.zip]), [['G-0.0 Cover BID SET.pdf', false], ['Bid Set.zip', true]]); assert.equal(c.chatId, null); assert.equal(c.aiConnected, true);
   assert.deepEqual([c.model, c.effort], ['claude-opus-5-6', 'high']);
   assert.equal((await call('POST', `/api/opportunities/${oid}/estimate-chat`, { text: 'hi' }, pm)).status, 403);
   script = [textAnswer('Here is the ', 'demolition scope.')];
   const ids = await say('Read these plans and list the demolition scope.');
-  assert.deepEqual(uploads.map((u) => [u.name, u.head]), [['G-0.0 Cover.pdf', '%PDF-'], ['A-1.0 Floor Plan.pdf', '%PDF-'], ['A-2.0 RCP.pdf', '%PDF-']]);
+  assert.deepEqual(uploads.map((u) => [u.name, u.head]), [['G-0.0 Cover BID SET.pdf', '%PDF-'], ['A-1.0 Floor Plan.pdf', '%PDF-'], ['A-2.0 RCP.pdf', '%PDF-']]);
   const rq = requests[0].body, first = rq.messages[0].content;
   // the starting model and effort until the owner chooses others in Admin, thinking as much as it needs; no fallback model. Earlier thinking
   // that no longer matches the conversation (the sheet or instructions changed, or the chat began on another model) is left out instead of the answer being refused.
   assert.equal(rq.stream, true); assert.equal(rq.model, 'claude-opus-5-6'); assert.deepEqual(rq.output_config, { effort: 'high' }); assert.deepEqual(rq.thinking, { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } }); assert.equal(rq.fallbacks, undefined); assert.equal(requests[0].headers['anthropic-beta'], 'thinking-binding-controls-2026-08-01');
   process.env.ANTHROPIC_ESTIMATE_MODEL = 'claude-sonnet-5-5'; assert.equal(await ai.chatModel(), 'claude-opus-5-6'); delete process.env.ANTHROPIC_ESTIMATE_MODEL;
   assert.match(rq.system[0].text, /byOther Construction — Estimating Skill/); assert.match(rq.system[0].text, /How byOther proposals are written/); assert.deepEqual(rq.system[0].cache_control, { type: 'ephemeral' });
-  assert.deepEqual(first.filter((b) => b.type === 'document').map((b) => [b.source.type, b.source.file_id, b.title]), [['file', 'file_1', 'G-0.0 Cover.pdf'], ['file', 'file_2', 'A-1.0 Floor Plan.pdf'], ['file', 'file_3', 'A-2.0 RCP.pdf']]);
+  assert.deepEqual(first.filter((b) => b.type === 'document').map((b) => [b.source.type, b.source.file_id, b.title]), [['file', 'file_1', 'G-0.0 Cover BID SET.pdf'], ['file', 'file_2', 'A-1.0 Floor Plan.pdf'], ['file', 'file_3', 'A-2.0 RCP.pdf']]);
   assert.deepEqual(first[2].cache_control, { type: 'ephemeral' });   // the plans are cached for the turns that follow
   const txt = first.at(-1).text; assert.match(txt, /Project: Wingstop - St Cloud/); assert.match(txt, /GC: CW Hayes Construction/); assert.match(txt, /Read these plans and list the demolition scope\./);
   assert.deepEqual(rq.tools.map((t) => t.name), ['preview_proposal']); assert.equal(rq.tool_choice, undefined);
@@ -233,9 +233,9 @@ test('a proposal the AI sends incomplete makes no preview: it is told why and ca
 });
 
 test('plans added later are attached to the next message only; a new conversation starts clean but uses the same plans without sending them again', async () => {
-  assert.equal((await call('POST', `/api/opportunities/${oid}/plans`, pdf('addendum'), est, 'Addendum 1.pdf')).status, 200);
+  assert.equal((await call('POST', `/api/opportunities/${oid}/plans`, pdf('addendum'), est, 'Addendum 1 BID SET.pdf')).status, 200);
   script = [textAnswer('Addendum noted.')]; await say('There is an addendum.');
-  assert.equal(uploads.length, 4); const lastMsg = requests.at(-1).body.messages.at(-1).content; assert.deepEqual(lastMsg.filter((b) => b.type === 'document').map((b) => b.title), ['Addendum 1.pdf']); assert.match(lastMsg.at(-1).text, /New plan files were added to the lead and are attached: Addendum 1\.pdf/);
+  assert.equal(uploads.length, 4); const lastMsg = requests.at(-1).body.messages.at(-1).content; assert.deepEqual(lastMsg.filter((b) => b.type === 'document').map((b) => b.title), ['Addendum 1 BID SET.pdf']); assert.match(lastMsg.at(-1).text, /New plan files were added to the lead and are attached: Addendum 1 BID SET\.pdf/);
   assert.ok(!/revised plans/i.test(lastMsg.at(-1).text));
   script = [textAnswer('Fresh start.')]; const ids = await say('Start over on pricing.', { newChat: true });
   assert.equal(uploads.length, 4); const rq = requests.at(-1).body.messages; assert.equal(rq.length, 1); assert.equal(rq[0].content.filter((b) => b.type === 'document').length, 4);
@@ -244,10 +244,10 @@ test('plans added later are attached to the next message only; a new conversatio
 });
 
 test('revised plans: the AI is told to compare them; a revised proposal is saved as Rev 1 next to the original, says Revision 1, and the next one is Rev 2', async () => {
-  assert.equal((await call('POST', `/api/opportunities/${oid}/plans?revision=1`, pdf('rev 1 floor plan'), est, 'A-1.0 Floor Plan Rev1.pdf')).status, 200);
-  assert.ok((await call('GET', `/api/opportunities/${oid}`, null, est)).body.notes.some((n) => /Revised plans "A-1\.0 Floor Plan Rev1\.pdf"/.test(n.body)));
+  assert.equal((await call('POST', `/api/opportunities/${oid}/plans?revision=1`, pdf('rev 1 floor plan'), est, 'A-1.0 Floor Plan Rev1 BID SET.pdf')).status, 200);
+  assert.ok((await call('GET', `/api/opportunities/${oid}`, null, est)).body.notes.some((n) => /Revised plans "A-1\.0 Floor Plan Rev1 BID SET\.pdf"/.test(n.body)));
   script = [textAnswer('A-1.0: the cash room wall moved 4 feet. Revise the proposal?')]; await say('I added revised plans. Compare them with the earlier set and list what changed.');
-  const m = requests.at(-1).body.messages.at(-1).content; assert.deepEqual(m.filter((b) => b.type === 'document').map((b) => b.title), [`A-1.0 Floor Plan Rev1.pdf (revised plans, added ${today})`]);
+  const m = requests.at(-1).body.messages.at(-1).content; assert.deepEqual(m.filter((b) => b.type === 'document').map((b) => b.title), [`A-1.0 Floor Plan Rev1 BID SET.pdf (revised plans, added ${today})`]);
   assert.match(m.at(-1).text, /These are revised plans\. Before anything else, compare them with the earlier set sheet by sheet/);
   const before = (await q(`SELECT count(*)::int AS n FROM opportunity_files WHERE opportunity_id=$1 AND kind='Proposal'`, [oid]))[0].n;
   const rev = { ...PROPOSAL, revision: { isRevision: true, changes: ['Cash room wall moved 4 feet (A-1.0)'] } };
@@ -350,19 +350,19 @@ test('trades to estimate: bubbles on the chat page, saved as the lead\'s trades 
 
 test('a PDF the AI service cannot read ("Could not process PDF") is found, left out with a note to the estimator, and never sent again; the answer still comes', async () => {
   const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Broken PDF Job','GC','Orlando','Accepted','broken1') RETURNING id`);
-  for (const [b, n] of [[pdf('good sheet'), 'A-1.0 Good.pdf'], [pdf('locked sheet'), 'A-2.0 Locked.pdf']]) assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, b, est, n)).status, 200);
+  for (const [b, n] of [[pdf('good sheet'), 'A-1.0 Good BID SET.pdf'], [pdf('locked sheet'), 'A-2.0 Locked BID SET.pdf']]) assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, b, est, n)).status, 200);
   const sayOn = async (text, extra = {}) => { const r = await call('POST', `/api/opportunities/${lead}/estimate-chat`, { text, ...extra }, est); assert.equal(r.status, 200, JSON.stringify(r.body)); await settle(); };
   const n = uploads.length; script = [{ status: 400, message: 'messages.0.content.1.pdf.source: Could not process PDF' }, textAnswer('Here is the scope from the good sheet.')];
   unreadable.add(`file_${n + 2}`);   // the second file uploaded is the one that cannot be read
   await sayOn('Read the plans.');
-  const ok = requests.at(-1).body.messages[0].content; assert.deepEqual(ok.filter((b) => b.type === 'document').map((b) => b.title), ['A-1.0 Good.pdf']);
-  assert.ok(ok.some((b) => b.type === 'text' && b.text === '[A-2.0 Locked.pdf: left out, the AI service could not read this file.]'));
+  const ok = requests.at(-1).body.messages[0].content; assert.deepEqual(ok.filter((b) => b.type === 'document').map((b) => b.title), ['A-1.0 Good BID SET.pdf']);
+  assert.ok(ok.some((b) => b.type === 'text' && b.text === '[A-2.0 Locked BID SET.pdf: left out, the AI service could not read this file.]'));
   const c = (await call('GET', `/api/opportunities/${lead}/estimate-chat`, null, est)).body, last = c.messages.at(-1);
-  assert.equal(last.status, 'done'); assert.match(last.text, /^_A-2\.0 Locked\.pdf was left out of this answer: the AI service could not read this PDF\. Open it, save it again as a PDF/); assert.match(plans.fixFor('Combined.pdf', 122 * 1048576), /could not read it in one piece \(122 MB\)\. Split it into smaller PDFs/);   // a very large set is to be split, not re-saved assert.match(last.text, /Here is the scope from the good sheet\./);
+  assert.equal(last.status, 'done'); assert.match(last.text, /^_A-2\.0 Locked BID SET\.pdf was left out of this answer: the AI service could not read this PDF\. Open it, save it again as a PDF/); assert.match(plans.fixFor('Combined.pdf', 122 * 1048576), /could not read it in one piece \(122 MB\)\. Split it into smaller PDFs/);   // a very large set is to be split, not re-saved assert.match(last.text, /Here is the scope from the good sheet\./);
   // a new conversation: it is not sent again, and the AI is told why
   script = [textAnswer('Fresh.')]; await sayOn('Start again.', { newChat: true });
-  const first = requests.at(-1).body.messages[0].content; assert.deepEqual(first.filter((b) => b.type === 'document').map((b) => b.title), ['A-1.0 Good.pdf']);
-  assert.match(first.at(-1).text, /A-2\.0 Locked\.pdf was left out: the AI service could not read this PDF/);
+  const first = requests.at(-1).body.messages[0].content; assert.deepEqual(first.filter((b) => b.type === 'document').map((b) => b.title), ['A-1.0 Good BID SET.pdf']);
+  assert.match(first.at(-1).text, /A-2\.0 Locked BID SET\.pdf was left out: the AI service could not read this PDF/);
   // an error that is not about a file is shown as before
   script = [{ status: 400, message: 'max_tokens is too large' }]; await sayOn('Once more.');
   assert.match((await call('GET', `/api/opportunities/${lead}/estimate-chat`, null, est)).body.messages.at(-1).error, /max_tokens is too large/);
@@ -372,10 +372,10 @@ test('a large plan set is split into parts the AI can read (up to 40 pages each)
   const { PDFDocument } = await import('pdf-lib');
   const book = async (n, label = 'Sheet') => { const d = await PDFDocument.create(); for (let i = 0; i < n; i++) d.addPage([612, 792]).drawText(`${label} ${i + 1}`, { x: 50, y: 700 }); return Buffer.from(await d.save()); };
   const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Big Set Job','GC','Bunnell','Accepted','bigset1') RETURNING id`);
-  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await book(120), est, '01 CK Bunnell, FL- Combined- OTB.pdf')).status, 200);
-  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await book(12, 'Small'), est, 'A-9.0 Small.pdf')).status, 200);
+  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await book(120), est, '01 CK Bunnell, FL- Combined- OTB BID SET.pdf')).status, 200);
+  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await book(12, 'Small'), est, 'A-9.0 Small BID SET.pdf')).status, 200);
   const n = uploads.length; let r = await plans.preparePlans(lead);
-  assert.deepEqual(r.docs.map((d) => [d.name, d.pages]), [['01 CK Bunnell, FL- Combined- OTB (pages 1-40 of 120).pdf', 40], ['01 CK Bunnell, FL- Combined- OTB (pages 41-80 of 120).pdf', 40], ['01 CK Bunnell, FL- Combined- OTB (pages 81-120 of 120).pdf', 40], ['A-9.0 Small.pdf', 12]]);
+  assert.deepEqual(r.docs.map((d) => [d.name, d.pages]), [['01 CK Bunnell, FL- Combined- OTB BID SET (pages 1-40 of 120).pdf', 40], ['01 CK Bunnell, FL- Combined- OTB BID SET (pages 41-80 of 120).pdf', 40], ['01 CK Bunnell, FL- Combined- OTB BID SET (pages 81-120 of 120).pdf', 40], ['A-9.0 Small BID SET.pdf', 12]]);
   assert.equal(uploads.length, n + 4); assert.ok(uploads.slice(n).every((u) => u.head === '%PDF-')); assert.deepEqual(r.problems, []);
   r = await plans.preparePlans(lead); assert.equal(uploads.length, n + 4); assert.equal(r.docs.length, 4);   // worked out once: nothing is split or sent again
   // the parts go to the AI as separate files
@@ -383,16 +383,16 @@ test('a large plan set is split into parts the AI can read (up to 40 pages each)
   script = [textAnswer('Read all four.')]; await say2('Read the plans.');
   assert.deepEqual(requests.at(-1).body.messages[0].content.filter((b) => b.type === 'document').map((b) => b.title.replace(/ \(revised.*$/, '')), r.docs.map((d) => d.name));
   // more pages than one turn can hold: the rest is named and left out
-  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await book(500, 'Spec page'), est, 'Specs Book.pdf')).status, 200);
+  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await book(500, 'Spec page'), est, 'Specs Book BID SET.pdf')).status, 200);
   r = await plans.preparePlans(lead); const pages = r.docs.reduce((t, d) => t + d.pages, 0); assert.ok(pages <= 580, String(pages));
-  assert.match(r.problems.join(' '), /The plans add up to more pages than the AI can read at once \(about 580\)\. Left out: Specs Book \(pages 441-480 of 500\)\.pdf, Specs Book \(pages 481-500 of 500\)\.pdf\./);
+  assert.match(r.problems.join(' '), /The plans add up to more pages than the AI can read at once \(about 580\)\. Left out: Specs Book BID SET \(pages 441-480 of 500\)\.pdf, Specs Book BID SET \(pages 481-500 of 500\)\.pdf\./);
 });
 
 test('a server without the memory to split a very large set does not try: the estimator is told to split it', async () => {
   const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Huge Set Job','GC','Bunnell','Accepted','hugeset1') RETURNING id`);
-  const big = Buffer.concat([pdf('huge'), Buffer.alloc(31 * 1024 * 1024, 32)]); assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, big, est, 'Huge Set.pdf')).status, 200);
+  const big = Buffer.concat([pdf('huge'), Buffer.alloc(31 * 1024 * 1024, 32)]); assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, big, est, 'Huge BID SET.pdf')).status, 200);
   const real = plans.roomToSplit; plans.setRoomToSplit(() => false); const n = uploads.length;
-  try { const r = await plans.preparePlans(lead); assert.deepEqual(r.docs, []); assert.equal(uploads.length, n); assert.match(r.problems[0], /^Huge Set\.pdf \(31 MB\) is too large for this server to split for the AI\. Split it into smaller PDFs/); }
+  try { const r = await plans.preparePlans(lead); assert.deepEqual(r.docs, []); assert.equal(uploads.length, n); assert.match(r.problems[0], /^Huge BID SET\.pdf \(31 MB\) is too large for this server to split for the AI\. Split it into smaller PDFs/); }
   finally { plans.setRoomToSplit(real); }
 });
 
@@ -405,12 +405,12 @@ test('a large set keeps page 1 through the last architectural or structural shee
   const map = await plans.sheetMap(tmp); assert.deepEqual([map[0], map[2], map[62], map[63], map[83], map.at(-1)], ['G-001', 'A-100', 'ID-1.0', 'S-200', 'M-300', 'FP-1.0']); fs.rmSync(tmp);
   assert.equal(plans.keepThrough(map), 82); assert.equal(plans.keepThrough(['M-1', null]), null);
   const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('CK Bunnell','GC','Bunnell','Accepted','ckb1') RETURNING id`);
-  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, bytes, est, 'CK Combined.pdf')).status, 200);
+  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, bytes, est, 'CK Combined BID SET.pdf')).status, 200);
   const r = await plans.preparePlans(lead);
-  assert.deepEqual(r.docs.map((x) => x.name), ['CK Combined (pages 1-40 of 125).pdf', 'CK Combined (pages 41-80 of 125).pdf', 'CK Combined (pages 81-83 of 125).pdf']);
-  assert.deepEqual(r.notes, ['CK Combined.pdf: pages 1-83 were sent (cover through the architectural and structural sheets); pages 84-125 (MEP, fire protection, specs and anything after) were left out, as byOther\'s rule for large sets says.']);
+  assert.deepEqual(r.docs.map((x) => x.name), ['CK Combined BID SET (pages 1-40 of 125).pdf', 'CK Combined BID SET (pages 41-80 of 125).pdf', 'CK Combined BID SET (pages 81-83 of 125).pdf']);
+  assert.deepEqual(r.notes, ['CK Combined BID SET.pdf: pages 1-83 were sent (cover through the architectural and structural sheets); pages 84-125 (MEP, fire protection, specs and anything after) were left out, as byOther\'s rule for large sets says.']);
   script = [textAnswer('Noted.')]; const x = await call('POST', `/api/opportunities/${lead}/estimate-chat`, { text: 'Read the plans.' }, est); assert.equal(x.status, 200); await settle();
-  assert.match(requests.at(-1).body.messages[0].content.at(-1).text, /\[Large plan sets: CK Combined\.pdf: pages 1-83 were sent .* Mention this to the estimator once\.\]/);
+  assert.match(requests.at(-1).body.messages[0].content.at(-1).text, /\[Large plan sets: CK Combined BID SET\.pdf: pages 1-83 were sent .* Mention this to the estimator once\.\]/);
 });
 
 test('a conversation keeps the instructions it started with; a change made later reaches it once, as a platform note after the estimator\'s message, and nothing earlier is resent differently', async () => {

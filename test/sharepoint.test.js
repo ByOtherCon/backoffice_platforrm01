@@ -192,19 +192,21 @@ test('the GC list fills itself from the GC folders already in the year folder: n
 test('Upload plans: a zip is streamed to disk, filed with the opportunity, copied to 01. DL in the background, and the local copy is then removed', async () => {
   const id = await mk({ name: 'Plans job', gc: 'Plans GC', addr: await addrOk('11 Plan St', 'Orlando', '32801') }); await call('POST', `/api/opportunities/${id}/status`, { status: 'Accepted' }, est);
   const zip = (mb) => Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(mb * 1024 * 1024, 7)]); const up = (b, name, who = est) => call('POST', `/api/opportunities/${id}/plans`, b, who, name);
-  assert.equal((await up(Buffer.from('MZ not a zip'), 'plans.zip')).status, 400); assert.equal((await up(zip(0), 'plans.exe')).status, 400); assert.equal((await up(zip(0), 'plans.zip', pm)).status, 403); assert.equal((await up(Buffer.alloc(0), 'plans.zip')).status, 400);
-  const big = zip(9); const r = await up(big, 'Plans Set.zip'); assert.deepEqual([r.status, r.body.size, r.body.sharepoint], [200, big.length, true]);
+  assert.equal((await up(Buffer.from('MZ not a zip'), 'plans BID SET.zip')).status, 400);
+  const noBid = await up(zip(0), 'plans.zip'); assert.equal(noBid.status, 400); assert.match(noBid.body.error, /only plans with BID SET in the file name are used/i);   // only the bid set is the plans
+  assert.equal((await up(zip(0), 'plans.exe')).status, 400); assert.equal((await up(zip(0), 'plans BID SET.zip', pm)).status, 403); assert.equal((await up(Buffer.alloc(0), 'plans BID SET.zip')).status, 400);
+  const big = zip(9); const r = await up(big, 'Plans Bid Set.zip'); assert.deepEqual([r.status, r.body.size, r.body.sharepoint], [200, big.length, true]);
   const o0 = await opp(id); assert.equal(o0.files[0].kind, 'Plans');
   // the copy runs after the answer: first the local file is released, then the "copied" note is written, so wait for both
   for (let i = 0; i < 200 && !((await q('SELECT storage_key FROM opportunity_files WHERE opportunity_id=$1', [id]))[0].storage_key === null && (await q(`SELECT 1 FROM opportunity_notes WHERE opportunity_id=$1 AND body LIKE '%copied to the 01. DL folder%'`, [id])).length); i++) await new Promise((ok) => setTimeout(ok, 50));
   const row = (await q('SELECT storage_key, sp_url FROM opportunity_files WHERE opportunity_id=$1', [id]))[0]; assert.equal(row.storage_key, null); assert.match(row.sp_url, /byother\.sharepoint\.com/);
-  const o = await opp(id); const code = o.proposalId; const f = find('ByOther', YEAR, 'Plans GC', `${code}_Plans job_Orlando`, '01. DL', 'Plans Set.zip'); assert.ok(f); assert.equal(f.size, big.length);   // came up in pieces
-  assert.deepEqual([o.files[0].local, !!o.files[0].spUrl], [false, true]); const nb = o.notes.map((n) => n.body); assert.ok(nb.some((b) => /Plans "Plans Set\.zip" \(9\.0 MB\) uploaded by est\. Copying/.test(b))); assert.ok(nb.some((b) => /Plans "Plans Set\.zip" copied to the 01\. DL folder/.test(b)));
+  const o = await opp(id); const code = o.proposalId; const f = find('ByOther', YEAR, 'Plans GC', `${code}_Plans job_Orlando`, '01. DL', 'Plans Bid Set.zip'); assert.ok(f); assert.equal(f.size, big.length);   // came up in pieces
+  assert.deepEqual([o.files[0].local, !!o.files[0].spUrl], [false, true]); const nb = o.notes.map((n) => n.body); assert.ok(nb.some((b) => /Plans "Plans Bid Set\.zip" \(9\.0 MB\) uploaded by est\. Copying/.test(b))); assert.ok(nb.some((b) => /Plans "Plans Bid Set\.zip" copied to the 01\. DL folder/.test(b)));
   const dl = await fetch(`${base}/api/opportunity-files/${o.files[0].id}`, { headers: { cookie: est } }); assert.equal(dl.status, 404);                                       // the open link for such a file is its SharePoint link
   // when SharePoint is down the app keeps its own copy, and says so
-  graphDown = true; const r2 = await up(zip(1), 'More plans.zip'); assert.equal(r2.status, 200); await new Promise((ok) => setTimeout(ok, 400)); graphDown = false;
-  const kept = (await q(`SELECT storage_key FROM opportunity_files WHERE name='More plans.zip'`))[0]; assert.ok(kept.storage_key); assert.ok((await opp(id)).notes.some((n) => /Saved in the app, but not copied to SharePoint/.test(n.body)));
-  const dl2 = await fetch(`${base}/api/opportunity-files/${(await opp(id)).files.find((x) => x.name === 'More plans.zip').id}`, { headers: { cookie: est } }); assert.equal(dl2.status, 200); assert.equal(dl2.headers.get('content-type'), 'application/zip');
+  graphDown = true; const r2 = await up(zip(1), 'More plans BID SET.zip'); assert.equal(r2.status, 200); await new Promise((ok) => setTimeout(ok, 400)); graphDown = false;
+  const kept = (await q(`SELECT storage_key FROM opportunity_files WHERE name='More plans BID SET.zip'`))[0]; assert.ok(kept.storage_key); assert.ok((await opp(id)).notes.some((n) => /Saved in the app, but not copied to SharePoint/.test(n.body)));
+  const dl2 = await fetch(`${base}/api/opportunity-files/${(await opp(id)).files.find((x) => x.name === 'More plans BID SET.zip').id}`, { headers: { cookie: est } }); assert.equal(dl2.status, 200); assert.equal(dl2.headers.get('content-type'), 'application/zip');
 });
 
 test('a job bundled under several GCs has a folder under each GC once it is Accepted; plans go into all of them, each GC keeps its own proposal, and the GC that awards it gets the C folder', async () => {
@@ -251,11 +253,41 @@ test('plans that live in SharePoint are read from there for the estimating chat:
   const body = Buffer.from('%PDF-1.4\n% bid set from the app\n%%EOF'); assert.equal((await call('POST', `/api/opportunities/${id}/plans`, body, est, 'BID SET.pdf')).status, 200);
   for (let i = 0; i < 200 && (await q('SELECT storage_key FROM opportunity_files WHERE opportunity_id=$1', [id]))[0].storage_key !== null; i++) await new Promise((ok) => setTimeout(ok, 50));
   assert.equal((await q('SELECT storage_key FROM opportunity_files WHERE opportunity_id=$1', [id]))[0].storage_key, null);   // the app's own copy is gone; SharePoint has it
-  const o = await opp(id), dl = find('ByOther', YEAR, 'SP Plans GC', `${o.proposalId}_SP plans job_Orlando`, '01. DL'); const extra = Buffer.from('%PDF-1.4\n% dropped into the folder by hand\n%%EOF'); add(dl.id, 'Addendum 2.pdf', false, { size: extra.length, bytes: extra });
-  const src = await plans.planSources(id); assert.deepEqual(src.map((x) => [x.name, x.where, !!x.spId]), [['BID SET.pdf', 'SharePoint', true], ['Addendum 2.pdf', 'SharePoint', true]]);
-  const prep = await plans.preparePlans(id); assert.deepEqual(prep.problems, []); assert.deepEqual(prep.docs.map((d) => [d.name, d.fileId]), [['BID SET.pdf', 'file_sp_1'], ['Addendum 2.pdf', 'file_sp_2']]);
-  assert.deepEqual(sent.map((x) => x[0]), ['BID SET.pdf', 'Addendum 2.pdf']); assert.match(sent[0][1], /bid set from the app/); assert.match(sent[1][1], /dropped into the folder by hand/);
+  const o = await opp(id), dl = find('ByOther', YEAR, 'SP Plans GC', `${o.proposalId}_SP plans job_Orlando`, '01. DL'); const extra = Buffer.from('%PDF-1.4\n% dropped into the folder by hand\n%%EOF'); add(dl.id, 'Addendum 2 BID SET.pdf', false, { size: extra.length, bytes: extra });
+  // a download saved into 01. DL without BID SET in its name is not the plans: listed as not read, never sent
+  add(dl.id, 'FullSet (3).pdf', false, { size: 40, bytes: Buffer.from('%PDF-1.4\n% a download, not the bid set\n%%EOF') });
+  const src = await plans.planSources(id); assert.deepEqual(src.map((x) => [x.name, x.where, !!x.spId]), [['BID SET.pdf', 'SharePoint', true], ['Addendum 2 BID SET.pdf', 'SharePoint', true]]);
+  assert.deepEqual((await plans.planFiles(id)).skipped, [{ name: 'FullSet (3).pdf', where: 'SharePoint' }]);
+  const side = (await call('GET', `/api/opportunities/${id}/estimate-chat`, null, est)).body; assert.deepEqual([side.plans.map((p) => p.name), side.skippedPlans], [['BID SET.pdf', 'Addendum 2 BID SET.pdf'], [{ name: 'FullSet (3).pdf', where: 'SharePoint' }]]);
+  const prep = await plans.preparePlans(id); assert.deepEqual(prep.problems, []); assert.deepEqual(prep.docs.map((d) => [d.name, d.fileId]), [['BID SET.pdf', 'file_sp_1'], ['Addendum 2 BID SET.pdf', 'file_sp_2']]);
+  assert.deepEqual(sent.map((x) => x[0]), ['BID SET.pdf', 'Addendum 2 BID SET.pdf']); assert.match(sent[0][1], /bid set from the app/); assert.match(sent[1][1], /dropped into the folder by hand/);
   const again = await plans.preparePlans(id); assert.equal(again.docs.length, 2); assert.equal(sent.length, 2);   // nothing is fetched or sent a second time
+});
+
+test('plans: BID SET in the name is the rule everywhere; the same file under another name is read once; a renamed or missing file is handled', async () => {
+  const plans = await import('../server/plans.js');
+  const id = await mk({ name: 'Winter Garden Plans Job', gc: 'WG Plans GC', addr: await addrOk('5 Garden Rd', 'Winter Garden', '34787') }); await call('POST', `/api/opportunities/${id}/status`, { status: 'Accepted' }, est);
+  const o = await opp(id), dl = find('ByOther', YEAR, 'WG Plans GC', `${o.proposalId}_Winter Garden Plans Job_Winter Garden`, '01. DL'); assert.ok(dl);
+  // Add Revised Plans takes only a BID SET file too
+  const rev = await call('POST', `/api/opportunities/${id}/plans?revision=1`, Buffer.from('%PDF-1.4 rev'), est, 'Rev 2.pdf'); assert.equal(rev.status, 400); assert.match(rev.body.error, /BID SET/);
+  // the same download saved twice under other names (SharePoint gives the same content fingerprint) is listed once; Bid_Set and Bid-Set count
+  add(dl.id, '1756 Winter Garden Bid_Set.pdf', false, { size: 2000000, hash: 'H-full' }); add(dl.id, '1756 Winter Garden Bid-Set (2) copy.pdf', false, { size: 2000000, hash: 'H-full' });
+  // the same size but other content (a different set) is kept
+  add(dl.id, 'Winter Garden Addendum 1 BID SET.pdf', false, { size: 500, hash: 'H-a1' }); add(dl.id, 'Winter Garden Addendum 2 BID SET.pdf', false, { size: 500, hash: 'H-a2' });
+  let pf = await plans.planFiles(id); assert.deepEqual(pf.plans.map((p) => p.name), ['1756 Winter Garden Bid_Set.pdf', 'Winter Garden Addendum 1 BID SET.pdf', 'Winter Garden Addendum 2 BID SET.pdf']);
+  // a plan row on the lead whose file was renamed in 01. DL to add BID SET counts, under its new name; a row kept only in the app without BID SET is "not read" with where 'app'
+  const old = add(dl.id, 'Old Plans.pdf', false, { size: 77, hash: 'H-old' });
+  await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,mime,size,sp_item_id,sp_url) VALUES ($1,'Plans','Old Plans.pdf','application/pdf',77,$2,'https://byother.sharepoint.com/x/Old%20Plans.pdf')`, [id, old.id]);
+  await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,mime,size,storage_key) VALUES ($1,'Plans','Local Plans.pdf','application/pdf',9,'nothing-here.pdf')`, [id]);
+  pf = await plans.planFiles(id); assert.deepEqual(pf.skipped, [{ name: 'Old Plans.pdf', where: 'SharePoint' }, { name: 'Local Plans.pdf', where: 'app' }]);
+  old.name = 'Old Plans BID SET.pdf'; pf = await plans.planFiles(id);
+  assert.ok(pf.plans.some((p) => p.name === 'Old Plans BID SET.pdf' && p.spId === old.id)); assert.deepEqual(pf.skipped, [{ name: 'Local Plans.pdf', where: 'app' }]);
+  // a plan recorded on the lead but no longer found does not hide the same plans saved again in 01. DL
+  await q(`INSERT INTO opportunity_files(opportunity_id,kind,name,mime,size,sp_item_id) VALUES ($1,'Plans','Gone BID SET.pdf','application/pdf',3000000,'no-such-item')`, [id]);
+  add(dl.id, 'Gone BID SET (1).pdf', false, { size: 3000000, hash: 'H-gone' });
+  pf = await plans.planFiles(id); assert.ok(pf.plans.some((p) => p.name === 'Gone BID SET.pdf' && p.missing)); assert.ok(pf.plans.some((p) => p.name === 'Gone BID SET (1).pdf' && !p.missing));
+  // Open Plans and the lead's plans list use the same rule
+  const ff = (await call('GET', `/api/opportunities/${id}/folder-files`, null, est)).body; assert.ok(ff.plans.some((p) => p.name === '1756 Winter Garden Bid_Set.pdf'));
 });
 
 // ---------------------------------------------------------------- the lead and its library folder kept in step
@@ -333,7 +365,7 @@ test('Submittal Tracker: the latest proposal PDF only (never Word or plans), new
   const latest = async (id) => { folders.forgetLatestPdfs(); return (await call('GET', `/api/opportunities/${id}/latest-pdfs`, null, est)).body; };
   const id = await mk({ name: 'Tracker job', gc: 'Tracker GC', addr: await addrOk('2 List Ave', 'Orlando', '32801') }); await call('POST', `/api/opportunities/${id}/status`, { status: 'Accepted' }, est);
   assert.deepEqual(await latest(id), { pdfs: [], perGc: false, error: null });
-  await call('POST', `/api/opportunities/${id}/plans`, mkPdf(), est, 'Site Plan.pdf'); await call('POST', `/api/opportunities/${id}/files?kind=Proposal`, mkPdf(), est, 'Tracker v1.pdf'); await call('POST', `/api/opportunities/${id}/files?kind=Proposal`, mkPdf(), est, 'Tracker v2.pdf');
+  await call('POST', `/api/opportunities/${id}/plans`, mkPdf(), est, 'Site Plan BID SET.pdf'); await call('POST', `/api/opportunities/${id}/files?kind=Proposal`, mkPdf(), est, 'Tracker v1.pdf'); await call('POST', `/api/opportunities/${id}/files?kind=Proposal`, mkPdf(), est, 'Tracker v2.pdf');
   let r = await latest(id); assert.deepEqual(r.pdfs.map((x) => [x.gc, x.name, x.where]), [['Tracker GC', 'Tracker v2.pdf', 'SharePoint']]); assert.equal(r.perGc, false);
   const o = await opp(id), prop = find('ByOther', YEAR, 'Tracker GC', `${o.proposalId}_Tracker job_Orlando`, '02. Proposal'); add(prop.id, 'Tracker v3 by hand.docx', false, { size: 9 }); add(prop.id, 'Tracker v3 by hand.pdf', false, { size: 9 });
   r = await latest(id); assert.deepEqual(r.pdfs.map((x) => x.name), ['Tracker v3 by hand.pdf']); assert.match(r.pdfs[0].href, /02\.%20Proposal\/Tracker%20v3%20by%20hand\.pdf$/);
@@ -490,14 +522,16 @@ test('plans: SharePoint\'s own second copy of a plan file ("name 1.pdf", same si
   const plans = await import('../server/plans.js');
   const id = await mk({ name: 'Bunnell Plans Job', gc: 'Plans GC', addr: await addrOk('9 Plan St', 'Bunnell', '32110') }); await call('POST', `/api/opportunities/${id}/status`, { status: 'Accepted' }, est);
   const o = await opp(id), dl = find('ByOther', YEAR, 'Plans GC', `${o.proposalId}_Bunnell Plans Job_Bunnell`, '01. DL'); assert.ok(dl);
-  const body = Buffer.from('%PDF-1.4 combined set'), mine = add(dl.id, '01 CK Bunnell, FL- Combined- OTB.pdf', false, { size: body.length, bytes: body });
+  const body = Buffer.from('%PDF-1.4 combined set'), mine = add(dl.id, '01 CK Bunnell, FL- Combined- OTB BID SET.pdf', false, { size: body.length, bytes: body });
   // the estimator's upload of the same file: linked to the one already there, not copied as "… 1.pdf"
-  const r = await call('POST', `/api/opportunities/${id}/plans`, body, est, '01 CK Bunnell, FL- Combined- OTB.pdf'); assert.equal(r.status, 200); await new Promise((res) => setTimeout(res, 300));
-  assert.deepEqual(kids(dl.id).map((n) => n.name), ['01 CK Bunnell, FL- Combined- OTB.pdf']);
+  const r = await call('POST', `/api/opportunities/${id}/plans`, body, est, '01 CK Bunnell, FL- Combined- OTB BID SET.pdf'); assert.equal(r.status, 200); await new Promise((res) => setTimeout(res, 300));
+  assert.deepEqual(kids(dl.id).map((n) => n.name), ['01 CK Bunnell, FL- Combined- OTB BID SET.pdf']);
   assert.equal((await q('SELECT sp_item_id FROM opportunity_files WHERE id=$1', [r.body.fileId]))[0].sp_item_id, mine.id);
   // a copy SharePoint made earlier is left alone in the folder but listed once
-  add(dl.id, '01 CK Bunnell, FL- Combined- OTB 1.pdf', false, { size: body.length, bytes: body }); add(dl.id, 'A-2.0 Other Sheet.pdf', false, { size: 9, bytes: Buffer.from('%PDF-1.4 ') });
-  assert.deepEqual((await plans.planSources(id)).map((p) => p.name), ['01 CK Bunnell, FL- Combined- OTB.pdf', 'A-2.0 Other Sheet.pdf']);
+  add(dl.id, '01 CK Bunnell, FL- Combined- OTB BID SET 1.pdf', false, { size: body.length, bytes: body }); add(dl.id, 'A-2.0 Other Sheet BID SET.pdf', false, { size: 9, bytes: Buffer.from('%PDF-1.4 ') });
+  add(dl.id, '01 CK Bunnell, FL- Combined- OTB BID SET (2) (3).pdf', false, { size: body.length, bytes: body });   // saved again from Downloads
+  add(dl.id, 'A-3.0 Sheet BID SET 1.pdf', false, { size: 12, bytes: Buffer.from('%PDF-1.4 abc') }); add(dl.id, 'A-3.0 Sheet BID SET 2.pdf', false, { size: 13, bytes: Buffer.from('%PDF-1.4 abcd') });   // not copies: different sizes
+  assert.deepEqual((await plans.planSources(id)).map((p) => p.name), ['01 CK Bunnell, FL- Combined- OTB BID SET.pdf', 'A-2.0 Other Sheet BID SET.pdf', 'A-3.0 Sheet BID SET 1.pdf', 'A-3.0 Sheet BID SET 2.pdf']);
 });
 
 test('a subcontractor\'s W-9 and insurance are filed in ByOther / Subcontractors / <name>, never a project folder; an old project copy is moved there', async () => {

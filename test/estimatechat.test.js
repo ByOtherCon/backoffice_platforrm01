@@ -14,6 +14,8 @@ const { hashPassword } = await import('../server/auth.js');
 const ai = await import('../server/ai.js');
 const ec = await import('../server/estimateChat.js');
 const plans = await import('../server/plans.js');
+const pz = await import('../server/planZoom.js');
+const sr = await import('../server/sheetRender.js');
 const addr = await import('../server/address.js');
 const { todayEastern, shift } = await import('../src/lib/estimating.ts');
 const today = todayEastern();
@@ -37,6 +39,9 @@ const service = async (url, init = {}) => {
   if (next.status) return { ok: false, status: next.status, json: async () => ({ error: { message: next.message } }) };
   return { ok: true, status: 200, text: async () => next };
 };
+// the AI calls zoom_sheet (one or more calls in one answer)
+const zoomAnswer = (...inputs) => zoomAnswerAt(undefined, ...inputs);
+const zoomAnswerAt = (usage, ...inputs) => sse([startMsg(usage), ...inputs.flatMap((input, i) => [{ type: 'content_block_start', index: i, content_block: { type: 'tool_use', id: 'toolu_z' + (++fileSeq), name: 'zoom_sheet', input: {} } }, { type: 'content_block_delta', index: i, delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) } }, { type: 'content_block_stop', index: i }]), ...endMsg('tool_use')]);
 let pending = Promise.resolve(); const settle = () => pending;
 
 // a small zip made by hand: one entry stored, one deflated, plus things that are not plans
@@ -135,7 +140,7 @@ test('the plans already on the lead are used: nothing is asked for again, each f
   assert.deepEqual(first.filter((b) => b.type === 'document').map((b) => [b.source.type, b.source.file_id, b.title]), [['file', 'file_1', 'G-0.0 Cover BID SET.pdf'], ['file', 'file_2', 'A-1.0 Floor Plan.pdf'], ['file', 'file_3', 'A-2.0 RCP.pdf']]);
   assert.deepEqual(first[2].cache_control, { type: 'ephemeral' });   // the plans are cached for the turns that follow
   const txt = first.at(-1).text; assert.match(txt, /Project: Wingstop - St Cloud/); assert.match(txt, /GC: CW Hayes Construction/); assert.match(txt, /Read these plans and list the demolition scope\./);
-  assert.deepEqual(rq.tools.map((t) => t.name), ['preview_proposal']); assert.equal(rq.tool_choice, undefined);
+  assert.deepEqual(rq.tools.map((t) => t.name), ['preview_proposal', 'zoom_sheet']); assert.equal(rq.tool_choice, undefined);
   c = await chat(); assert.equal(c.chatId, ids.chatId); assert.deepEqual(c.messages.map((m) => [m.role, m.status, m.text]), [['user', 'done', 'Read these plans and list the demolition scope.'], ['assistant', 'done', 'Here is the demolition scope.']]);
   assert.equal(c.messages[0].who, 'Juliana'); assert.equal(c.working, false);
   const [use] = await q(`SELECT kind, model, input_tokens, output_tokens, cache_write_tokens FROM ai_usage WHERE kind='estimate'`); assert.deepEqual([use.model, use.input_tokens, use.output_tokens, use.cache_write_tokens], ['claude-opus-5-6', 9120, 50, 9000]);
@@ -451,4 +456,333 @@ test('Admin, AI Estimating: the model and effort are chosen in one place; only t
   script = [textAnswer('Priced.')]; await say('Price the paint.');
   const rq = requests.at(-1).body; assert.equal(rq.model, 'claude-fable-5-2'); assert.deepEqual(rq.output_config, { effort: 'xhigh' }); assert.equal(await ai.chatModel(), 'claude-fable-5-2');
   await q(`DELETE FROM app_settings WHERE key='estimate_model'`); assert.equal(await ai.chatModel(), 'claude-opus-5-6');
+});
+
+// ---------------------------------------------------------------- sheet zoom
+// made-up sheets, 36 x 24 inches: a border, a few dimension notes in small text, and the sheet number in the title block
+const sheetSet = async (codes, { size = [2592, 1728], onlyCorner = [], each = false } = {}) => {   // each: every page differs on its left side too
+  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib'); const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica);
+  for (const c of codes) { const [w, h] = size, p = d.addPage(size), corner = onlyCorner.includes(c);
+    if (!corner) { p.drawRectangle({ x: 36, y: 36, width: w - 72, height: h - 72, borderColor: rgb(0, 0, 0), borderWidth: 2 }); for (let i = 0; i < 24; i++) p.drawText(`${10 + i}'-${i % 12}" GWB PARTITION TYPE P${i % 5}`, { x: 80 + (i % 6) * (w / 6.5), y: h - 120 - Math.floor(i / 6) * (h / 4.6), size: 6.75, font: f }); }
+    else p.drawText('GENERAL NOTES: SEE SPECIFICATIONS', { x: 60, y: h - 90, size: 9, font: f });
+    if (each) p.drawText(`KEY PLAN ${c}`, { x: 80, y: 70, size: 11, font: f });
+    p.drawText(c, corner ? { x: 60, y: h - 60, size: 26, font: f } : { x: w - 260, y: 60, size: 30, font: f }); }
+  return Buffer.from(await d.save()); };
+const lastUser = () => requests.at(-1).body.messages.at(-1);
+
+test('sheet zoom, how a sheet is cut: a whole sheet at 150 dots per inch in up to 6 close-ups, a part of it at up to 300, a very large sheet a little smaller', () => {
+  const plan = (w, h, o) => { const p = sr.tilePlan(w, h, o); return p && [Math.round(p.ppi), p.cols, p.rows, p.tiles.length]; };
+  assert.deepEqual(plan(36, 24), [150, 3, 2, 6]); assert.deepEqual(plan(24, 36), [150, 2, 3, 6]); assert.deepEqual(plan(11, 8.5), [150, 1, 1, 1]); assert.deepEqual(plan(17, 11), [150, 2, 1, 2]);
+  const big = sr.tilePlan(42, 30); assert.equal(big.tiles.length, 6); assert.ok(big.ppi < 150 && big.ppi > 110, String(big.ppi));
+  assert.deepEqual(plan(18, 12, { area: true }), [300, 3, 2, 6]); assert.deepEqual(plan(6, 4, { area: true }), [300, 1, 1, 1]);
+  assert.equal(sr.tilePlan(36, 24, { maxTiles: 1 }), null); assert.equal(sr.tilePlan(200, 100), null);   // too few close-ups left, or too large, to be worth drawing
+  // no close-up is over 1900 pixels a side, neighbours overlap, and together they cover the sheet edge to edge
+  for (const p of [sr.tilePlan(36, 24), big, sr.tilePlan(18, 12, { area: true })]) { assert.ok(p.tiles.every((t) => t.w <= 1900 && t.h <= 1900 && t.x >= 0 && t.y >= 0 && t.x + t.w <= p.w && t.y + t.h <= p.h));
+    const row = p.tiles.filter((t) => t.row === 0); assert.equal(row[0].x, 0); assert.equal(row.at(-1).x + row.at(-1).w, p.w); for (let i = 1; i < row.length; i++) assert.ok(row[i].x < row[i - 1].x + row[i - 1].w && row[i].x > row[i - 1].x); }
+  // a part of the sheet is given in percent from the top-left; swapped ends are put right, a sliver is widened, the whole sheet is no part
+  assert.deepEqual(sr.areaOf({ left: 50, top: 50 }), { left: 0.5, top: 0.5, right: 1, bottom: 1 }); assert.deepEqual(sr.areaOf({ left: 80, right: 20, top: 0, bottom: 100 }), { left: 0.2, top: 0, right: 0.8, bottom: 1 });
+  assert.equal(sr.areaOf({ left: 0, top: 0, right: 100, bottom: 100 }), null); assert.equal(sr.areaOf(null), null); const sl = sr.areaOf({ left: 40, right: 41, top: 0, bottom: 100 }); assert.ok(Math.abs(sl.right - sl.left - 0.05) < 1e-9);
+  assert.ok(sr.sameSheet('A2.1', 'a-2.1')); assert.ok(sr.sameSheet('A-2-1', 'A 2.1')); assert.ok(!sr.sameSheet('A-2.1', 'A-2.2')); assert.ok(!sr.sameSheet('', null));
+  assert.ok(!sr.sameSheet('A-2.1', 'A-21')); assert.ok(!sr.sameSheet('A-1.10', 'A-11.0')); assert.ok(!sr.sameSheet('A-2.1', 'A-2.10'));   // the point inside the number counts
+  // the plan file the AI names: its exact name, a revised set by its mark, the only close match, or the only file
+  const docs = [{ name: 'Plans BID SET.pdf' }, { name: 'Plans BID SET.pdf', revision: true }, { name: 'Addendum 1 BID SET.pdf' }];
+  assert.equal(pz.pickDoc(docs, 'plans bid set.pdf'), docs[0]); assert.equal(pz.pickDoc(docs, 'Plans BID SET.pdf (revised plans, added 12/24/2026)'), docs[1]); assert.equal(pz.pickDoc(docs, '"Addendum 1 BID SET"'), docs[2]);
+  assert.equal(pz.pickDoc(docs, 'Specs.pdf'), null); assert.equal(pz.pickDoc([docs[2]], 'whatever.pdf'), docs[2]);
+  const named = [{ name: 'Revised Plans BID SET.pdf' }, { name: 'Revised Plans BID SET.pdf', revision: true }]; assert.equal(pz.pickDoc(named, 'Revised Plans BID SET.pdf'), named[0]);   // "revised" in a file's own name is not the mark of a revised set
+  // how many pixels a picture is, from its first bytes
+  assert.deepEqual(sr.pictureSize(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]), Buffer.from('IHDR'), Buffer.from([0, 0, 0x0f, 0xa0, 0, 0, 0x0b, 0xb8])])), { w: 4000, h: 3000 }); assert.equal(sr.pictureSize(Buffer.from('not a picture, only some words here')), null);
+});
+
+test('sheet zoom: the AI asks for a sheet and gets sharp close-ups after the result of its call; the same picture is sent to the AI service once; the answer shows which sheets were zoomed', async () => {
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Job','GC','Bunnell','Accepted','zoom1') RETURNING id`);
+  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await sheetSet(['A-1.0', 'A-2.0', 'A-3.0'], { onlyCorner: ['A-3.0'] }), est, 'Zoom Set BID SET.pdf')).status, 200);
+  const say2 = async (text, extra = {}) => { const x = await call('POST', `/api/opportunities/${lead}/estimate-chat`, { text, ...extra }, est); assert.equal(x.status, 200, JSON.stringify(x.body)); await settle(); return x.body; };
+  const view = async () => (await call('GET', `/api/opportunities/${lead}/estimate-chat`, null, est)).body;
+  let n = uploads.length; script = [zoomAnswer({ file: 'Zoom Set BID SET.pdf', page: 1, sheet: 'A-1.0' }), textAnswer('The partitions on A-1.0 are type P0 to P4.')]; await say2('Count the partitions on the floor plan.');
+  // the plan PDF, then six pictures of sheet A-1.0
+  assert.deepEqual(uploads.slice(n).map((u) => [u.name, u.head === '%PDF-' ? 'pdf' : u.head.slice(1, 4)]), [['Zoom Set BID SET.pdf', 'pdf'], ...[1, 2, 3, 4, 5, 6].map((k) => [`Sheet A-1.0 close-up ${k}.png`, 'PNG'])]);
+  const first = requests.at(-2).body; assert.deepEqual(first.tools.map((t) => t.name), ['preview_proposal', 'zoom_sheet']); assert.match(first.tools[1].description, /6 pictures at about 150 dots per inch/);
+  let u = lastUser(); assert.equal(u.role, 'user'); assert.deepEqual(u.content.map((b) => b.type), ['tool_result', ...Array(6).fill(['text', 'image']).flat()]);
+  assert.equal(u.content[0].is_error, undefined);
+  assert.match(u.content[0].content, /^Sheet A-1\.0, page 1 of Zoom Set BID SET\.pdf, 36 x 24 inches: the whole sheet as 6 close-ups at about 150 dots per inch, in reading order \(left to right, top to bottom\); neighbours overlap a little\. They follow these results\. For a part you still cannot read, call again with "area"\. Close-ups left: 30 in this answer\.$/);
+  assert.match(u.content[1].text, /^Sheet A-1\.0, close-up 1 of 6: top left \(0% to 3\d(\.\d)?% across, 0% to 5\d(\.\d)?% down the sheet\)$/); assert.match(u.content[11].text, /^Sheet A-1\.0, close-up 6 of 6: bottom right \(6\d(\.\d)?% to 100% across, 4\d(\.\d)?% to 100% down the sheet\)$/);
+  const ids = u.content.filter((b) => b.type === 'image').map((b) => b.source.file_id); assert.equal(new Set(ids).size, 6); assert.ok(u.content.filter((b) => b.type === 'image').every((b) => b.source.type === 'file'));
+  assert.deepEqual(u.content.at(-1).cache_control, { type: 'ephemeral' });   // what follows in the conversation reads the close-ups from the cache
+  let c = await view(); assert.deepEqual(c.messages.at(-1).files, [{ zoom: true, name: 'Sheet A-1.0', tiles: 6 }]); assert.equal(c.messages.at(-1).text, 'The partitions on A-1.0 are type P0 to P4.');
+  assert.deepEqual(fs.readdirSync(path.join(process.env.UPLOAD_DIR, '.plans-tmp')).filter((x) => x.startsWith('zoom-')), []);   // nothing is left on the server
+  // the next message still carries the close-ups (they stay in the conversation)
+  // two calls in one answer: a page that turns out to be another sheet (the sheet named is found), and one part of a sheet at twice the detail
+  n = uploads.length; script = [zoomAnswer({ file: 'Zoom Set BID SET.pdf', page: 1, sheet: 'A3.0' }, { file: 'zoom set bid set.pdf', page: 2, area: { left: 50, top: 50, right: 100, bottom: 100 } }), textAnswer('Done.')]; await say2('Now the notes sheet and the lower right of A-2.0.');
+  u = lastUser(); assert.deepEqual(u.content.slice(0, 2).map((b) => b.type), ['tool_result', 'tool_result']); assert.ok(requests.at(-1).body.messages.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === 'image' && b.source.file_id === ids[0])));
+  // sheet A-3.0 has only its notes in the top-left corner: the blank close-ups are not sent
+  assert.match(u.content[0].content, /^Sheet A-3\.0, page 3 of Zoom Set BID SET\.pdf, 36 x 24 inches: the whole sheet as 1 close-up at about 150 dots per inch, in reading order[^.]*\. It follows these results\. 5 close-ups were blank paper and are not sent\. The page you gave \(page 1\) is sheet A-1\.0; sheet A-3\.0 was found on page 3 of Zoom Set BID SET\.pdf and that is what is shown\./);
+  assert.match(u.content[1].content, /^Sheet A-2\.0, page 2 of Zoom Set BID SET\.pdf, 36 x 24 inches: the part from 50% to 100% across and 50% to 100% down as 6 close-ups at about 300 dots per inch/);
+  assert.deepEqual(u.content.slice(2).map((b) => b.type), Array(7).fill(['text', 'image']).flat()); assert.match(u.content[2].text, /^Sheet A-3\.0, close-up 1 of 6: top left/); assert.match(u.content[4].text, /^Sheet A-2\.0, close-up 1 of 6: top left \(50% to 6\d/);
+  assert.ok(uploads.length > n + 1 && uploads.length <= n + 7, String(uploads.length - n));   // two close-ups that look the same (a bare border line) are one picture
+  c = await view(); assert.deepEqual(c.messages.at(-1).files, [{ zoom: true, name: 'Sheet A-3.0', tiles: 1 }, { zoom: true, name: 'Sheet A-2.0 (part)', tiles: 6 }]);
+  assert.equal(await pz.zoomUsed(c.chatId), 13);
+  // the same sheet asked for again: drawn again, but the pictures are already at the AI service and are not sent a second time
+  n = uploads.length; script = [zoomAnswer({ file: 'Zoom Set BID SET.pdf', page: 1 }), textAnswer('Same.')]; await say2('Look at A-1.0 again.');
+  assert.equal(uploads.length, n); assert.deepEqual(lastUser().content.filter((b) => b.type === 'image').map((b) => b.source.file_id), ids);
+  // a mistake in the call is said back to the AI as the result, and the answer goes on
+  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await sheetSet(['A-9.0'], { size: [792, 612] }), est, 'Detail BID SET.pdf')).status, 200);
+  script = [zoomAnswer({ file: 'Specs.pdf', page: 1 }, { file: 'Zoom Set BID SET.pdf', page: 9 }, { file: 'Detail BID SET.pdf', page: 1 }), textAnswer('Sorted.')]; await say2('Zoom the specs.');
+  u = lastUser(); assert.deepEqual(u.content.slice(0, 3).map((b) => !!b.is_error), [true, true, false]);
+  assert.equal(u.content[0].content, 'No plan file here is called "Specs.pdf". The plan files are: "Zoom Set BID SET.pdf"; "Detail BID SET.pdf".'); assert.equal(u.content[1].content, 'Zoom Set BID SET.pdf has 3 pages. Give a page from 1 to 3.');
+  assert.match(u.content[2].content, /^Sheet A-9\.0, page 1 of Detail BID SET\.pdf, 11 x 8\.5 inches: the whole sheet as 1 close-up at about 150 dots per inch\. It follows these results\./); assert.equal(u.content.filter((b) => b.type === 'image').length, 1);
+});
+
+test('sheet zoom has limits, so a conversation does not fill up: per answer and per conversation; a file too large for the server, or a sheet too heavy to draw, is said plainly', async () => {
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Limits Job','GC','Bunnell','Accepted','zoom2') RETURNING id`);
+  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await sheetSet(['A-1.0', 'A-2.0']), est, 'Limits BID SET.pdf')).status, 200);
+  const docs = (await plans.preparePlans(lead)).docs; assert.equal(docs[0].src.startsWith('file:'), true);
+  const msg = async (p) => { try { await p; return null; } catch (e) { return e.message; } };
+  const keep = { ...pz.ZOOM };
+  try {
+    // per answer: 8 close-ups allowed here; the first sheet takes 6, the second is drawn smaller in the 2 that are left, the third is refused
+    pz.ZOOM.perAnswer = 8; let z = pz.zoomSession(lead, docs, { used: 0 });
+    let r = await z.sheet({ file: 'Limits BID SET.pdf', page: 1 }); assert.equal(r.entry.tiles, 6); assert.match(r.text, /Close-ups left: 2 in this answer\.$/);
+    r = await z.sheet({ file: 'Limits BID SET.pdf', page: 2 }); assert.equal(r.entry.tiles, 2); assert.match(r.text, /as 2 close-ups at about 7\d dots per inch.*Only 2 close-ups were left, so this is less sharp than usual: use "area" for any part you cannot read\. Close-ups left: 0 in this answer\.$/);
+    assert.equal(await msg(z.sheet({ file: 'Limits BID SET.pdf', page: 1 })), 'This answer has reached its limit of 8 close-ups. Finish the answer from what you have and say which sheets are still to be looked at closely; the estimator can ask you to go on.');
+    assert.equal(z.count, 8); await z.close();
+    // per conversation: counted across its answers
+    pz.ZOOM.perAnswer = keep.perAnswer; z = pz.zoomSession(lead, docs, { used: keep.perChat - 1 });
+    assert.equal(await msg(z.sheet({ file: 'Limits BID SET.pdf', page: 1 })), 'Only 1 close-up is left, too few to show this sheet sharply. Ask for a smaller "area", or go on without it.');
+    r = await z.sheet({ file: 'Limits BID SET.pdf', page: 1, area: { left: 0, top: 0, right: 10, bottom: 20 } }); assert.equal(r.entry.tiles, 1); assert.equal(r.entry.name, 'Sheet A-1.0 (part)');
+    assert.equal(await msg(z.sheet({ file: 'Limits BID SET.pdf', page: 1 })), `This conversation has reached its limit of ${keep.perChat} close-ups. Work from what you have. If more sheets must be zoomed, tell the estimator to press New Conversation and ask again there.`);
+    await z.close();
+    // a part of the sheet with nothing drawn on it
+    z = pz.zoomSession(lead, docs);
+    // a large part of a large sheet cannot be shown at twice the detail in 6 close-ups: it is shown as sharp as they allow, and the AI is told
+    r = await z.sheet({ file: 'Limits BID SET.pdf', page: 1, area: { left: 0, top: 0, right: 100, bottom: 60 } }); assert.match(r.text, /the part from 0% to 100% across and 0% to 60% down as [3-6] close-ups at about 1\d\d dots per inch.*A part this large is shown at about 1\d\d dots per inch; ask for a smaller part to see it sharper\./);
+    assert.match(await msg(z.sheet({ file: 'Limits BID SET.pdf', page: 1, area: { left: 40, top: 56, right: 50, bottom: 66 } })), /^Sheet A-1\.0 \(page 1 of Limits BID SET\.pdf\) is blank where you asked: nothing is drawn there\.$/);
+    assert.equal(await msg(z.sheet({ file: 'Limits BID SET.pdf', page: 1.5 })), 'Give "page" as a whole number. The first page of a file is 1.');
+    // the server has no room to hold the file: it is not tried
+    const room = pz.roomToZoom; assert.deepEqual([room(1000).ok, room(1000).ever, room(1e13).ok, room(1e13).ever], [true, true, false, false]);   // a file larger than the server's memory can never be drawn
+    pz.setRoomToZoom(() => ({ ok: false, spare: 0, ever: false }));
+    try { assert.match(await msg(z.sheet({ file: 'Limits BID SET.pdf', page: 1 })), /^Limits BID SET\.pdf \(0 MB\) is too large for this server to draw a sheet from\. Work from the pages as attached, and tell the estimator: to zoom these sheets, upload them as a smaller PDF with BID SET in its name/);
+      // room on this server, only not at this moment: said as that, not as a file that is too large
+      pz.setRoomToZoom(() => ({ ok: false, spare: 0, ever: true })); assert.equal(await msg(z.sheet({ file: 'Limits BID SET.pdf', page: 1 })), 'The server is short of memory at the moment, so this sheet cannot be drawn right now. Work from the page as attached, and tell the estimator to ask again in a few minutes.');
+    } finally { pz.setRoomToZoom(room); }
+    // the drawing took more memory than the server has to spare and was stopped: the platform keeps running, and the AI is told
+    pz.setDraw(async () => ({ error: 'memory' }));
+    try { assert.match(await msg(z.sheet({ file: 'Limits BID SET.pdf', page: 1 })), /^That sheet is too heavy for this server to draw \(it ran out of memory\)\./); assert.equal(pz.zoomAvailable(), true);
+      // the drawing library is missing on the server: said once, and zoom is not offered to the AI after that
+      pz.setDraw(async () => ({ error: 'canvas', detail: 'not installed' })); const quiet = console.error; console.error = () => {};
+      try { assert.match(await msg(z.sheet({ file: 'Limits BID SET.pdf', page: 1 })), /^Sheet zoom is not available on this server/); } finally { console.error = quiet; }
+      assert.equal(pz.zoomAvailable(), false);
+      script = [textAnswer('No zoom.')]; const x = await call('POST', `/api/opportunities/${lead}/estimate-chat`, { text: 'Hello.' }, est); assert.equal(x.status, 200); await settle(); assert.deepEqual(requests.at(-1).body.tools.map((t) => t.name), ['preview_proposal']);
+    } finally { pz.setDraw(null); pz.setZoomAvailable(true); }
+    await z.close();
+    // nothing on the lead to zoom
+    const [{ id: bare }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('No Plans Job','GC','Bunnell','Accepted','zoom3') RETURNING id`);
+    assert.equal(await msg(pz.zoomSession(bare, []).sheet({ file: 'x.pdf', page: 1 })), 'There are no plan PDFs on this lead, so there is nothing to zoom into.');
+  } finally { Object.assign(pz.ZOOM, keep); }
+});
+
+test('sheet zoom finds the sheet in the file it came from: a large set sent in parts (the page of the part is the right page of the whole set), and a PDF inside a zip', async () => {
+  const codes = Array.from({ length: 120 }, (_, i) => `A-${101 + i}`);
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Parts Job','GC','Bunnell','Accepted','zoom4') RETURNING id`);
+  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await sheetSet(codes, { size: [1224, 792] }), est, 'Parts BID SET.pdf')).status, 200);
+  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, zipOf([['drawings/Inside.pdf', await sheetSet(['ID-1.0'], { size: [1224, 792] }), true], ['readme.txt', Buffer.from('x')]]), est, 'Zipped BID SET.zip')).status, 200);
+  const docs = (await plans.preparePlans(lead)).docs; assert.deepEqual(docs.map((d) => d.name), ['Parts BID SET (pages 1-40 of 120).pdf', 'Parts BID SET (pages 41-80 of 120).pdf', 'Parts BID SET (pages 81-120 of 120).pdf', 'Inside.pdf']);
+  const z = pz.zoomSession(lead, docs);
+  try {
+    // page 3 of the second part is page 43 of the set: sheet A-143
+    let r = await z.sheet({ file: 'Parts BID SET (pages 41-80 of 120).pdf', page: 3, sheet: 'A-143' });
+    assert.match(r.text, /^Sheet A-143, page 3 of Parts BID SET \(pages 41-80 of 120\)\.pdf \(page 43 of the whole set\), 17 x 11 inches: the whole sheet as 2 close-ups at about 150 dots per inch/); assert.equal(r.blocks.length, 4);
+    // the AI is off by one: the sheet it named is found by its number, here in the same part
+    r = await z.sheet({ file: 'Parts BID SET (pages 41-80 of 120).pdf', page: 4, sheet: 'A-143' }); assert.match(r.text, /The page you gave \(page 4\) is sheet A-144; sheet A-143 was found on page 3 of Parts BID SET \(pages 41-80 of 120\)\.pdf \(page 43 of the whole set\) and that is what is shown\./);
+    // a page past the end of the part is refused before anything is drawn
+    await assert.rejects(z.sheet({ file: 'Parts BID SET (pages 41-80 of 120).pdf', page: 41 }), /has 40 pages\. Give a page from 1 to 40\./);
+    r = await z.sheet({ file: 'Inside.pdf', page: 1 }); assert.match(r.text, /^Sheet ID-1\.0, page 1 of Inside\.pdf, 17 x 11 inches/);
+  } finally { await z.close(); }
+  assert.deepEqual(fs.readdirSync(path.join(process.env.UPLOAD_DIR, '.plans-tmp')), []);   // the PDF taken out of the zip is removed again
+});
+
+test('sheet zoom, a call that cannot be answered as asked is said plainly: a sheet number on two pages, a page with no sheet number, an "area" in fractions, a file named wrong, a conversation that is nearly full, a scanned sheet too large for the server', async () => {
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Words Job','GC','Bunnell','Accepted','zoom5') RETURNING id`);
+  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await sheetSet(['A-1.0', 'A-2.1', 'A-2.1', 'NOTES'], { size: [1224, 792] }), est, 'Twice BID SET.pdf')).status, 200);
+  const docs = (await plans.preparePlans(lead)).docs, msg = async (p) => { try { await p; return null; } catch (e) { return e.message; } };
+  const z = pz.zoomSession(lead, docs);
+  try {
+    // the sheet was issued twice in the set: neither is drawn, and the AI is told where they are
+    assert.equal(await msg(z.sheet({ file: 'Twice BID SET.pdf', page: 1, sheet: 'A-2.1' })), 'Sheet A-2.1 is on more than one page: page 2 of Twice BID SET.pdf and page 3 of Twice BID SET.pdf. The page you gave (page 1) is sheet A-1.0. Call again with the page you want.');
+    let r = await z.sheet({ file: 'Twice BID SET.pdf', page: 3, sheet: 'A2.1' }); assert.match(r.text, /^Sheet A-2\.1, page 3 of Twice BID SET\.pdf, 17 x 11 inches: the whole sheet as 2 close-ups/); assert.doesNotMatch(r.text, /The page you gave|you expected/);
+    // a page with no sheet number is named by its page in the estimator's file, on the screen too
+    r = await z.sheet({ file: 'Twice BID SET.pdf', page: 4 }); assert.match(r.text, /^Page 4 of Twice BID SET\.pdf, 17 x 11 inches: the whole sheet as 2 close-ups/); assert.equal(r.entry.name, 'Page 4 of Twice BID SET.pdf'); assert.match(r.blocks[0].text, /^Page 4 of Twice BID SET\.pdf, close-up 1 of 2: left /);
+    r = await z.sheet({ file: 'Twice BID SET.pdf', page: 4, sheet: 'A-9.9' }); assert.match(r.text, /Note: you expected sheet A-9\.9, but this page has no sheet number that can be read, and no other page reads as that number: check you have the right page\./);
+    r = await z.sheet({ file: 'Twice BID SET.pdf', page: 1, sheet: 'A-21' }); assert.match(r.text, /^Sheet A-1\.0, .*Note: you expected sheet A-21, but this page reads as sheet A-1\.0, and no other page reads as that number/);   // A-21 is not A-2.1
+    // "area" is in percent: fractions, or words, are sent back with how to write it; an empty one is the whole sheet
+    const help = 'Give "area" in percent of the sheet, from 0 to 100, measured from its top-left corner: for the right half, left 50 and right 100. Leave "area" out for the whole sheet.';
+    assert.equal(await msg(z.sheet({ file: 'Twice BID SET.pdf', page: 1, area: { left: 0, top: 0, right: 0.5, bottom: 0.5 } })), help); assert.equal(await msg(z.sheet({ file: 'Twice BID SET.pdf', page: 1, area: 'top right' })), help); assert.equal(await msg(z.sheet({ file: 'Twice BID SET.pdf', page: 1, area: { left: 'a' } })), help);
+    r = await z.sheet({ file: 'Twice BID SET.pdf', page: 1, area: {} }); assert.match(r.text, /the whole sheet as 2 close-ups/);
+    r = await z.sheet({ file: 'Twice BID SET.pdf', page: 1, area: { left: 0, top: 0, right: 100, bottom: 60 } }); assert.match(r.text, /the part from 0% to 100% across and 0% to 60% down as 6 close-ups at about 300 dots per inch/); assert.doesNotMatch(r.text, /A part this large/);
+    // the only plan file, named wrong: shown, and the AI is told which file it was
+    r = await z.sheet({ file: 'Floor Plans.pdf', page: 2 }); assert.match(r.text, /You wrote "Floor Plans\.pdf"; the only plan file here is "Twice BID SET\.pdf", and that is what is shown\./);
+    r = await z.sheet({ file: 'twice bid set', page: 2 }); assert.doesNotMatch(r.text, /You wrote/);
+    // a sheet number written in a way that cannot be checked: the page is shown, and the AI is told it was not checked
+    r = await z.sheet({ file: 'Twice BID SET.pdf', page: 1, sheet: 'A-1001' }); assert.match(r.text, /^Sheet A-1\.0, .*Note: "A-1001" is not a sheet number that can be checked here, so the page you gave is shown as it is/);
+    assert.doesNotMatch(r.blocks[0].text, / of Twice BID SET/);   // one plan file: the pictures do not repeat its name
+  } finally { await z.close(); }
+  // how full the conversation is counts: close-ups are added only while there is room for them
+  const full = pz.zoomSession(lead, docs);
+  try { full.room(pz.ZOOM.fullAt - 2 * pz.ZOOM.tileTokens - 100); let r = await full.sheet({ file: 'Twice BID SET.pdf', page: 1 }); assert.match(r.text, /as 2 close-ups.*Close-ups left: 0 in this answer\.$/);
+    assert.equal(await msg(full.sheet({ file: 'Twice BID SET.pdf', page: 2 })), 'This conversation is nearly full: the plans and what has been said take almost all the room there is, so no more close-ups can be added. Work from what you have. If more sheets must be zoomed, tell the estimator to press New Conversation and ask again there.');
+    full.room(100000); r = await full.sheet({ file: 'Twice BID SET.pdf', page: 2 }); assert.match(r.text, /Close-ups left: 32 in this answer\.$/);   // measured again after the next answer: there is room
+  } finally { await full.close(); }
+  // a picture the drawing program says it wrote somewhere else is not sent anywhere
+  const n = uploads.length; pz.setDraw(async (job) => (job.probe ? { pages: 4 } : { page: 1, pages: 4, sheet: 'A-1.0', asked: 1, askedSheet: 'A-1.0', widthIn: 17, heightIn: 11, ppi: 150, cols: 1, rows: 1, area: null, tiles: [{ row: 0, col: 0, left: 0, top: 0, right: 100, bottom: 100, file: path.join(process.env.UPLOAD_DIR, 'x.png'), mime: 'image/png' }] }));
+  const odd = pz.zoomSession(lead, docs);
+  try { assert.match(await msg(odd.sheet({ file: 'Twice BID SET.pdf', page: 1 })), /is blank where you asked/); assert.equal(uploads.length, n); } finally { pz.setDraw(null); await odd.close(); }
+  // a scanned sheet: one large picture. With little memory to spare it is not attempted, and the AI is told it is a scan.
+  const { createCanvas } = await import('@napi-rs/canvas'), { PDFDocument } = await import('pdf-lib');
+  const cv = createCanvas(2400, 1600), cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, 2400, 1600); cx.fillStyle = '#000'; for (let i = 0; i < 60; i++) cx.fillRect(40 + i * 39, 40 + (i * 53) % 1500, 30, 3);
+  const sd = await PDFDocument.create(), sp = sd.addPage([1224, 792]); sp.drawImage(await sd.embedJpg(cv.toBuffer('image/jpeg', 80)), { x: 0, y: 0, width: 1224, height: 792 });
+  const [{ id: scanLead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Scan Job','GC','Bunnell','Accepted','zoom6') RETURNING id`);
+  assert.equal((await call('POST', `/api/opportunities/${scanLead}/plans`, Buffer.from(await sd.save()), est, 'Scan BID SET.pdf')).status, 200);
+  const sdocs = (await plans.preparePlans(scanLead)).docs, room = pz.roomToZoom, scan = pz.zoomSession(scanLead, sdocs);
+  try { let r = await scan.sheet({ file: 'Scan BID SET.pdf', page: 1 }); assert.match(r.text, /^Page 1 of Scan BID SET\.pdf, 17 x 11 inches: the whole sheet as 2 close-ups/);   // with room, a scan is drawn like any sheet
+    pz.setRoomToZoom(() => ({ ok: true, ever: true, spare: 170 * 1048576 }));   // room for a picture of about a million pixels; this one is 3.8 million
+    assert.match(await msg(scan.sheet({ file: 'Scan BID SET.pdf', page: 1 })), /^This sheet is mostly one picture \(a scanned sheet, most likely\) too large for this server to draw, so it cannot be zoomed\. Work from the page as attached, and tell the estimator: this sheet looks like a scan/);
+    pz.setRoomToZoom(() => ({ ok: true, ever: true, spare: 170 * 1048576, idle: 2000 * 1048576 }));   // the same, on a server that has the room when it is doing nothing else: not now, ask again
+    assert.match(await msg(scan.sheet({ file: 'Scan BID SET.pdf', page: 1 })), /^This sheet is mostly one large picture \(a scanned sheet, most likely\), and the server does not have the memory free to draw it right now\. Work from the page as attached, and tell the estimator to ask again in a few minutes/);
+  } finally { pz.setRoomToZoom(room); await scan.close(); }
+  // a file left behind by a restart in the middle of an answer is cleared the next time the server zooms, once it is hours old
+  const tmp = path.join(process.env.UPLOAD_DIR, '.plans-tmp'), stale = path.join(tmp, 'left-behind.pdf'), recent = path.join(tmp, 'in-use.pdf'); fs.writeFileSync(stale, 'x'); fs.writeFileSync(recent, 'x'); fs.utimesSync(stale, new Date(Date.now() - 7 * 3600000), new Date(Date.now() - 7 * 3600000));
+  pz.setSwept(false); const sw = pz.zoomSession(lead, docs); try { await sw.sheet({ file: 'Twice BID SET.pdf', page: 1 }); } finally { await sw.close(); }
+  assert.equal(fs.existsSync(stale), false); assert.equal(fs.existsSync(recent), true); fs.rmSync(recent);
+});
+
+test('an answer takes a limited number of steps and says so when it stops; a zoomed sheet does not lose the saved part of the conversation; a phone photo is made smaller before it is sent', async () => {
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Steps Job','GC','Bunnell','Accepted','zoom7') RETURNING id`);
+  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await sheetSet(['A-1.0', 'A-2.0', 'A-3.0', 'A-4.0']), est, 'Steps BID SET.pdf')).status, 200);
+  const send = async (text, extra = {}) => { const x = await call('POST', `/api/opportunities/${lead}/estimate-chat`, { text, ...extra }, est); assert.equal(x.status, 200, JSON.stringify(x.body)); await settle(); return x.body; };
+  const view = async () => (await call('GET', `/api/opportunities/${lead}/estimate-chat`, null, est)).body;
+  // a phone photo, 4000 x 3000: the AI reads at most 2,576 pixels on the longer side, so that is what is sent
+  const { createCanvas, loadImage } = await import('@napi-rs/canvas');
+  const cv = createCanvas(4000, 3000), cx = cv.getContext('2d'); cx.fillStyle = '#ddd'; cx.fillRect(0, 0, 4000, 3000); for (let i = 0; i < 4000; i++) { cx.fillStyle = `rgb(${i % 255},${(i * 7) % 255},${(i * 13) % 255})`; cx.fillRect((i * 37) % 4000, (i * 91) % 3000, 60, 60); }
+  const photo = cv.toBuffer('image/jpeg', 92); assert.ok(photo.length < 5 * 1024 * 1024);
+  const att = (await call('POST', `/api/opportunities/${lead}/estimate-chat/attachments?purpose=reference`, photo, est, 'Site photo.jpeg')).body; assert.ok(att.id);
+  let n = uploads.length; script = [textAnswer('I see the storefront.')]; await send('Here is the storefront.', { attachments: [att.id] });
+  const up = uploads.slice(n).find((u) => u.name === 'Site photo.jpg'); assert.ok(up, JSON.stringify(uploads.slice(n))); assert.ok(up.size < photo.length);
+  const photoId = requests.at(-1).body.messages.at(-1).content.find((b) => b.type === 'image').source.file_id;
+  // two sheets zoomed in one round add more blocks than the AI service looks back over: the place where the last request ended is marked too
+  script = [zoomAnswer({ file: 'Steps BID SET.pdf', page: 1 }, { file: 'Steps BID SET.pdf', page: 2 }), zoomAnswer({ file: 'Steps BID SET.pdf', page: 3 }), textAnswer('Read.')]; await send('Zoom the plans.');
+  const marks = (rq) => rq.body.messages.flatMap((m, i) => (Array.isArray(m.content) ? m.content.map((b, k) => (b.cache_control ? `${i}:${k === m.content.length - 1 ? 'last' : b.type}` : null)) : [])).filter(Boolean);
+  const [r1, r2, r3] = requests.slice(-3), users = (rq) => rq.body.messages.map((m, i) => (m.role === 'user' ? i : -1)).filter((i) => i >= 0);
+  assert.equal(marks(r1).length, 3); assert.equal(marks(r2).length, 3); assert.equal(marks(r3).length, 3);   // with the instructions: four, the most a request may carry
+  assert.ok(marks(r2).includes(`${users(r2).at(-1)}:last`) && marks(r2).includes(`${users(r2).at(-2)}:last`)); assert.equal(users(r2).at(-2), users(r1).at(-1));   // the end of this request, and the end of the one before it
+  assert.ok(marks(r3).includes(`${users(r3).at(-2)}:last`)); assert.equal(users(r3).at(-2), users(r2).at(-1));
+  assert.equal(r2.body.messages[users(r2).at(-1)].content.filter((b) => b.type === 'image').length, 12);
+  // a photo sent at full size before photos were made smaller: when the request has more than 20 pictures it is sent again smaller, and that copy takes its place for good
+  const [a] = await q('SELECT storage_key, ai_file_id FROM estimate_attachments WHERE id=$1', [att.id]); assert.equal(a.ai_file_id, photoId);
+  const pictures = (rq) => rq.body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content.filter((b) => b.type === 'image').map((b) => b.source.file_id) : []));
+  n = uploads.length; script = [zoomAnswer({ file: 'Steps BID SET.pdf', page: 4 }), textAnswer('Done.')]; await send('And the last sheet.');
+  assert.equal(pictures(requests.at(-1)).length, 25); assert.ok(pictures(requests.at(-1)).includes(photoId)); assert.equal(uploads.filter((u, i) => i >= n && /photo/i.test(u.name)).length, 0);   // the AI already has the smaller copy: nothing is sent again
+  await q('UPDATE ai_files SET size=$2 WHERE file_id=$1', [photoId, photo.length]);   // as it was when photos went out whole: the AI's copy is the file kept here
+  n = uploads.length; script = [zoomAnswer({ file: 'Steps BID SET.pdf', page: 1, area: { left: 0, top: 0, right: 30, bottom: 30 } }), textAnswer('Closer.')]; await send('Closer on the corner of A-1.0.');
+  const again = uploads.slice(n).filter((u) => u.name === 'Site photo.jpg'); assert.equal(again.length, 1); assert.ok(again[0].size < photo.length);
+  const [a2] = await q('SELECT ai_file_id FROM estimate_attachments WHERE id=$1', [att.id]); assert.notEqual(a2.ai_file_id, photoId);
+  for (const rq of requests.slice(-2)) { assert.ok(pictures(rq).includes(a2.ai_file_id)); assert.ok(!pictures(rq).includes(photoId)); }
+  assert.equal((await q(`SELECT count(*)::int AS n FROM estimate_messages WHERE blocks::text LIKE '%"' || $1 || '"%'`, [photoId]))[0].n, 0); assert.equal((await q(`SELECT count(*)::int AS n FROM estimate_messages WHERE blocks::text LIKE '%"' || $1 || '"%'`, [a2.ai_file_id]))[0].n, 1);
+  n = uploads.length; script = [textAnswer('Yes.')]; await send('Anything else?'); assert.equal(uploads.length, n); assert.ok(pictures(requests.at(-1)).includes(a2.ai_file_id));   // once only
+  // a photo the server cannot make smaller (damaged here): it is left out of that request, which the AI service would refuse with it, and the estimator is told
+  fs.writeFileSync(path.join(process.env.UPLOAD_DIR, a.storage_key), photo.subarray(0, 700)); await q('UPDATE ai_files SET size=(SELECT size FROM estimate_attachments WHERE id=$2) WHERE file_id=$1', [a2.ai_file_id, att.id]);
+  n = uploads.length; script = [textAnswer('Without the photo.')]; await send('What about the photo?');
+  assert.ok(!pictures(requests.at(-1)).includes(a2.ai_file_id)); assert.ok(pictures(requests.at(-1)).length > 20); assert.equal(uploads.length, n);   // nothing is sent again
+  assert.equal(requests.at(-1).body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === 'text' && b.text === '[Photo Site photo.jpeg: left out of this request. It is too large to send together with this many pictures and could not be made smaller.]').length, 1);
+  assert.equal((await view()).messages.at(-1).text, '_One photo was left out of this answer: too large to send together with this many pictures, and the server could not make it smaller._ (Site photo.jpeg)\n\nWithout the photo.');
+  assert.equal((await q('SELECT ai_file_id FROM estimate_attachments WHERE id=$1', [att.id]))[0].ai_file_id, a2.ai_file_id);   // the saved conversation keeps the photo
+  fs.writeFileSync(path.join(process.env.UPLOAD_DIR, a.storage_key), photo); await q('UPDATE ai_files SET size=1 WHERE file_id=$1', [a2.ai_file_id]);   // as before: the AI has the smaller copy
+  // steps: twelve rounds of calls and no answer. Before the last, the AI is told to write; when it still does not, the estimator is told the answer stopped.
+  const area = (k) => zoomAnswer({ file: 'Steps BID SET.pdf', page: 1, area: { left: 0, top: 0, right: 10, bottom: 10 + k } });
+  const before = requests.length; script = Array.from({ length: 12 }, (_, k) => area(k)); await send('Keep zooming.');
+  assert.equal(requests.length - before, 12); const told = requests.at(-1).body.messages.at(-1).content.at(-1); assert.equal(told.type, 'text'); assert.match(told.text, /^\[That was the last round of calls this answer can make\. Write your answer now/);
+  assert.equal(requests.at(-2).body.messages.at(-1).content.at(-1).type, 'image');   // only before the last round
+  const c = await view(); assert.equal(c.messages.at(-1).text, '_The answer stopped here: it reached the number of steps one answer can take. Ask it to go on._'); assert.equal(c.messages.at(-1).files.filter((f) => f.zoom).length, 12);
+  script = [textAnswer('Going on.')]; await send('Go on.'); assert.equal((await view()).messages.at(-1).text, 'Going on.');   // the conversation continues
+  // a phone held upright records a picture lying on its side plus a note saying how it was held: the smaller photo is upright
+  const exif = Buffer.concat([Buffer.from([0xff, 0xe1, 0x00, 0x22]), Buffer.from('Exif\0\0MM\0*\0\0\0\x08', 'latin1'), Buffer.from([0x00, 0x01, 0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])]);
+  const turned = path.join(process.env.UPLOAD_DIR, 'turned-test.jpg'), out = path.join(process.env.UPLOAD_DIR, 'small-test.jpg'); fs.writeFileSync(turned, Buffer.concat([photo.subarray(0, 2), exif, photo.subarray(2)]));
+  assert.deepEqual(sr.pictureSize(fs.readFileSync(turned)), { w: 4000, h: 3000 });
+  const sm = await pz.shrinkPicture(turned, out, 2576); assert.deepEqual([sm.w, sm.h, sm.mime], [1932, 2576, 'image/jpeg']);
+  const im = await loadImage(fs.readFileSync(out)); assert.deepEqual([im.width, im.height], [1932, 2576]); fs.rmSync(out); fs.rmSync(turned);
+});
+
+test('sheet zoom draws what a careful reader needs: text in a font the PDF does not carry, a sheet with one picture too large for the server, a sheet number on many pages; with several plan files each picture says which file; a plan file replaced since is read again', async () => {
+  const msg = async (p) => { try { await p; return null; } catch (e) { return e.message; } };
+  const newLead = async (key) => (await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ($1,'GC','Bunnell','Accepted',$2) RETURNING id`, ['Zoom ' + key, key]))[0].id;
+  const plan = async (lead, bytes, name) => assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, bytes, est, name)).status, 200);
+  // Many PDF printers leave fonts like Century Gothic out of the file. The page here is nothing but text in such a font, all over a 36 x 24 inch sheet.
+  const W = 2592, H = 1728; let content = 'BT /F1 9 Tf 0 0 0 rg\n';
+  for (let i = 0; i < 40; i++) content += `1 0 0 1 ${100 + (i % 8) * 300} ${1600 - Math.floor(i / 8) * 300} Tm (${10 + i}'-${i % 12}" GWB PARTITION P${i % 5}) Tj\n`;
+  content += '1 0 0 1 2300 60 Tm /F1 30 Tf (A-2.1) Tj ET\n';
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>`, `<< /Length ${content.length} >>\nstream\n${content}endstream`,
+    `<< /Type /Font /Subtype /TrueType /BaseFont /CenturyGothic /FirstChar 32 /LastChar 126 /Widths [${Array(95).fill(556).join(' ')}] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>`, '<< /Type /FontDescriptor /FontName /CenturyGothic /Flags 32 /FontBBox [-200 -250 1200 950] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 >>'];
+  let raw = '%PDF-1.4\n'; const at = []; objs.forEach((o, i) => { at.push(raw.length); raw += `${i + 1} 0 obj\n${o}\nendobj\n`; }); const xref = raw.length;
+  raw += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((a) => String(a).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  const fontLead = await newLead('zoom8'); await plan(fontLead, Buffer.from(raw, 'latin1'), 'Font BID SET.pdf');
+  let z = pz.zoomSession(fontLead, (await plans.preparePlans(fontLead)).docs);
+  try { const r = await z.sheet({ file: 'Font BID SET.pdf', page: 1 }); assert.match(r.text, /^Sheet A-2\.1, page 1 of Font BID SET\.pdf, 36 x 24 inches: the whole sheet as 6 close-ups at about 150 dots per inch/); assert.doesNotMatch(r.text, /blank|could not be drawn/); assert.equal(r.blocks.length, 12); }
+  finally { await z.close(); }
+  // A sheet drawn in lines and text with one large photo on it: with little memory the photo is left out, the drawing is still shown, and the AI is told.
+  const { createCanvas } = await import('@napi-rs/canvas'), { PDFDocument, StandardFonts } = await import('pdf-lib');
+  const cv = createCanvas(2400, 1600), cx = cv.getContext('2d'); cx.fillStyle = '#888'; cx.fillRect(0, 0, 2400, 1600);
+  const pd = await PDFDocument.create(), pg = pd.addPage([1224, 792]), font = await pd.embedFont(StandardFonts.Helvetica);
+  for (let i = 0; i < 30; i++) { pg.drawLine({ start: { x: 40 + i * 38, y: 60 }, end: { x: 40 + i * 38, y: 730 }, thickness: 1 }); pg.drawText(`P${i}`, { x: 44 + i * 38, y: 400, size: 8, font }); }
+  pg.drawText('A-3.0', { x: 1100, y: 30, size: 24, font }); pg.drawText('N', { x: 1200, y: 40, size: 12, font }); pg.drawImage(await pd.embedJpg(cv.toBuffer('image/jpeg', 80)), { x: 500, y: 300, width: 240, height: 160 });
+  const photoLead = await newLead('zoom9'); await plan(photoLead, Buffer.from(await pd.save()), 'Photo BID SET.pdf');
+  const room = pz.roomToZoom; z = pz.zoomSession(photoLead, (await plans.preparePlans(photoLead)).docs);
+  try { let r = await z.sheet({ file: 'Photo BID SET.pdf', page: 1 }); assert.match(r.text, /^Sheet A-3\.0, .*the whole sheet as 2 close-ups/); assert.doesNotMatch(r.text, /left out/);
+    pz.setRoomToZoom(() => ({ ok: true, ever: true, spare: 170 * 1048576 }));
+    r = await z.sheet({ file: 'Photo BID SET.pdf', page: 1 }); assert.match(r.text, /^Sheet A-3\.0, .*the whole sheet as 2 close-ups.*A picture on this sheet \(a photo, a rendering or a scanned part\) was too large for this server and is left out of the close-ups: where a close-up is empty, work from the page as attached\./);
+    // a part of that sheet is shown as it is (half of it blank paper says nothing about the whole sheet), and a part where nothing is drawn says a picture may be why
+    r = await z.sheet({ file: 'Photo BID SET.pdf', page: 1, area: { left: 96, top: 0, right: 100, bottom: 100 } }); assert.match(r.text, /^Sheet A-3\.0, .*the part from 95% to 100% across and 0% to 100% down as 1 close-up .*1 close-up had nothing that could be drawn and is not sent\. A picture on this sheet/);
+    assert.match(await msg(z.sheet({ file: 'Photo BID SET.pdf', page: 1, area: { left: 0, top: 0, right: 50, bottom: 4 } })), /^Sheet A-3\.0 \(page 1 of Photo BID SET\.pdf\): nothing could be drawn where you asked\. A picture on this sheet \(a photo, a rendering or a scanned part\) is too large for this server and is left out/);
+  } finally { pz.setRoomToZoom(room); await z.close(); }
+  // A sheet number that reads on many pages: the search stops after four, and says there may be more. Two plan files: each result and each picture names its file.
+  const manyLead = await newLead('zoom10'); await plan(manyLead, await sheetSet(['A-1.0', 'A-1.0', 'A-1.0', 'A-1.0', 'A-1.0', 'A-1.0', 'A-2.0'], { size: [1224, 792] }), 'Many BID SET.pdf'); await plan(manyLead, await sheetSet(['A-1.0', 'A-5.0'], { size: [1224, 792] }), 'Addendum BID SET.pdf');
+  const docs = (await plans.preparePlans(manyLead)).docs; z = pz.zoomSession(manyLead, docs);
+  try { assert.equal(await msg(z.sheet({ file: 'Many BID SET.pdf', page: 7, sheet: 'A-1.0' })), 'Sheet A-1.0 is on more than one page: page 3 of Many BID SET.pdf, page 4 of Many BID SET.pdf, page 5 of Many BID SET.pdf and page 6 of Many BID SET.pdf, and perhaps more. The page you gave (page 7) is sheet A-2.0. Call again with the page you want.');
+    let r = await z.sheet({ file: 'Addendum BID SET.pdf', page: 1 }); assert.match(r.text, /^Sheet A-1\.0, page 1 of Addendum BID SET\.pdf, /); assert.match(r.blocks[0].text, /^Sheet A-1\.0 of Addendum BID SET\.pdf, close-up 1 of 2: left /);
+    r = await z.sheet({ file: 'Many BID SET.pdf', page: 1 }); assert.match(r.blocks[0].text, /^Sheet A-1\.0 of Many BID SET\.pdf, close-up 1 of 2: left /); assert.equal(r.entry.name, 'Sheet A-1.0');
+  } finally { await z.close(); }
+  assert.equal((await q('SELECT count(*)::int AS n FROM ai_files WHERE close_up')).at(0).n > 0, true); assert.equal((await q(`SELECT count(*)::int AS n FROM ai_files WHERE close_up AND name !~ ' close-up [0-9]+[.](png|jpg)$'`))[0].n, 0);
+  // The plan file is replaced after the conversation read it: its sheets are not drawn from another file than the AI has, and what was worked out for the old file is forgotten, so the next message reads the new one.
+  const [f] = await q(`SELECT id, storage_key FROM opportunity_files WHERE opportunity_id=$1 AND name='Addendum BID SET.pdf'`, [manyLead]);
+  fs.writeFileSync(path.join(process.env.UPLOAD_DIR, path.basename(f.storage_key)), await sheetSet(['A-9.0', 'A-9.1'], { size: [1224, 792] }));
+  assert.equal((await q('SELECT count(*)::int AS n FROM plan_sources WHERE opportunity_id=$1', [manyLead]))[0].n, 2);
+  z = pz.zoomSession(manyLead, docs);
+  try { assert.equal(await msg(z.sheet({ file: 'Addendum BID SET.pdf', page: 1 })), 'Addendum BID SET.pdf has changed since the AI was given it, so its sheets cannot be zoomed from the copy you have. Work from the pages as attached, and tell the estimator: this plan file was replaced after the conversation read it; the new copy is read with their next message, and New Conversation starts clean with it.'); }
+  finally { await z.close(); }
+  assert.deepEqual((await q('SELECT source_key FROM plan_sources WHERE opportunity_id=$1', [manyLead])).map((r) => r.source_key.startsWith('file:')), [true]);   // only the other file's is kept
+  const again = (await plans.preparePlans(manyLead)).docs; assert.equal(again.length, 2); assert.notEqual(again.find((d) => d.name === 'Addendum BID SET.pdf').sha256, docs.find((d) => d.name === 'Addendum BID SET.pdf').sha256);
+  z = pz.zoomSession(manyLead, again); try { const r = await z.sheet({ file: 'Addendum BID SET.pdf', page: 1 }); assert.match(r.text, /^Sheet A-9\.0, page 1 of Addendum BID SET\.pdf, /); } finally { await z.close(); }
+});
+
+test('sheet zoom in a conversation: how full it is is measured from each answer; a close-up the AI service cannot read is named as a close-up; a failed answer lists no zoomed sheets, and close-ups the service lost are made again', async () => {
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Talk Job','GC','Bunnell','Accepted','zoom11') RETURNING id`);
+  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await sheetSet(['T-1.0', 'T-2.0', 'T-3.0'], { size: [1224, 792], each: true }), est, 'Talk BID SET.pdf')).status, 200);
+  const send = async (text, extra = {}) => { const x = await call('POST', `/api/opportunities/${lead}/estimate-chat`, { text, ...extra }, est); assert.equal(x.status, 200, JSON.stringify(x.body)); await settle(); return x.body; };
+  const view = async () => (await call('GET', `/api/opportunities/${lead}/estimate-chat`, null, est)).body;
+  const results = (rq) => rq.body.messages.at(-1).content.filter((b) => b.type === 'tool_result');
+  // the AI service says how much the request held: with the conversation nearly full, the call is answered with that, and nothing is drawn
+  let n = uploads.length; script = [zoomAnswerAt({ input_tokens: 2000, cache_creation_input_tokens: 0, cache_read_input_tokens: pz.ZOOM.fullAt - 3000, output_tokens: 1 }, { file: 'Talk BID SET.pdf', page: 1 }), textAnswer('No room.')]; await send('Zoom page 1.');
+  assert.match(results(requests.at(-1))[0].content, /^This conversation is nearly full: /); assert.equal(results(requests.at(-1))[0].is_error, true); assert.equal(uploads.filter((u, i) => i >= n && /close-up/.test(u.name)).length, 0);
+  // a close-up the AI service cannot read: found, left out, and named to the estimator as a close-up (not as a file of theirs to save again)
+  n = uploads.length; unreadable.add(`file_${n + 1}`);   // the first picture made next
+  script = [zoomAnswer({ file: 'Talk BID SET.pdf', page: 1 }), { status: 400, message: 'Could not process image' }, textAnswer('Read from the other one.')]; await send('Zoom page 1 now.');
+  let c = await view(); assert.equal(c.messages.at(-1).text, '_One close-up could not be read by the AI service and was left out of this answer._ (Sheet T-1.0 close-up 1)\n\nRead from the other one.');
+  const last = requests.at(-1).body.messages.at(-1).content; assert.equal(last.filter((b) => b.type === 'image').length, 1); assert.ok(last.some((b) => b.type === 'text' && /left out, the AI service could not read this file/.test(b.text)));
+  assert.deepEqual((await q('SELECT close_up, unreadable IS NOT NULL AS bad FROM ai_files WHERE file_id=$1', [`file_${n + 1}`]))[0], { close_up: true, bad: true });
+  assert.deepEqual(c.messages.at(-1).files.map((f) => [f.name, f.tiles]), [['Sheet T-1.0', 2]]);
+  // the AI service lost files: the answer fails, it lists no zoomed sheets (their close-ups are not kept), and the close-ups it was sent are forgotten so they are made again
+  const photoBytes = (await import('@napi-rs/canvas')).createCanvas(300, 200).toBuffer('image/png'), att = (await call('POST', `/api/opportunities/${lead}/estimate-chat/attachments?purpose=reference`, photoBytes, est, 'wall close-up 2.png')).body;   // a photo of the estimator's with a name like a close-up's
+  n = uploads.length; script = [zoomAnswer({ file: 'Talk BID SET.pdf', page: 2 }), { status: 404, message: 'File file_9 not found' }]; await send('And page 2, with my photo.', { attachments: [att.id] });
+  c = await view(); assert.equal(c.messages.at(-1).status, 'error'); assert.deepEqual(c.messages.at(-1).files, []);
+  const made = uploads.slice(n).filter((u) => /^Sheet T-2\.0 close-up/.test(u.name)).length; assert.equal(made, 2);
+  assert.equal((await q(`SELECT count(*)::int AS n FROM ai_files WHERE name LIKE 'Sheet T-2.0 close-up%'`))[0].n, 0); assert.equal((await q(`SELECT count(*)::int AS n FROM ai_files WHERE name = 'wall close-up 2.png'`))[0].n, 1);   // the estimator's photo is not one of them
+  n = uploads.length; script = [zoomAnswer({ file: 'Talk BID SET.pdf', page: 2 }), textAnswer('Got it.')]; await send('Try page 2 again.');
+  assert.equal(uploads.slice(n).filter((u) => /^Sheet T-2\.0 close-up/.test(u.name)).length, 2); assert.equal((await view()).messages.at(-1).text, 'Got it.');
 });

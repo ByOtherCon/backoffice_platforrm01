@@ -168,6 +168,24 @@ The proposal is made on the byOther proposal template (or the one the owner load
 - What an estimator types in the chat ("use $2.40 for drywall on this job") counts for that conversation only. To change a price for every job, put a new version of the estimating sheet in SharePoint and have the owner choose it in Admin, **AI Estimating**.
 - **New Conversation** starts with the instructions as they are now.
 
+#### Sheet Zoom
+
+The AI gets each plan page as its text and a small picture of the page. The picture is too small to read a dimension, a partition tag or a schedule cell off a drawing. So when the AI has to count or measure off a sheet, or cannot read something for certain, it zooms in: the platform draws that sheet sharply and gives it to the AI as up to 6 close-up pictures. It can also zoom into one part of a sheet, at up to twice the detail.
+
+- It does this on its own. You can also ask: "zoom in on A-2.1" or "zoom in on the finish schedule".
+- While it works, the answer says **Zooming in on…**. Under the answer, **Zoomed In** lists the sheets it looked at closely.
+- What it costs: a zoomed sheet costs about as much as seven ordinary plan pages the first time it is read, and it stays in the conversation. So the AI zooms the sheets that decide the trades being estimated (floor plan, demolition plan, ceiling plan, finish plan, partition types, schedules), not the whole set.
+- Limits: 36 close-ups in one answer (6 whole sheets) and 90 in one conversation (15 whole sheets). A conversation that is already nearly full of plans gets fewer. When an answer reaches its limit, ask the AI to go on. When a conversation reaches its limit, click **New Conversation**.
+- Blank parts of a sheet are left out, so they cost nothing.
+- If the AI names the wrong page for a sheet, the platform finds the sheet by the number in its title block. When that number is on more than one page, the AI is told which pages and picks one.
+- A sheet too heavy for the server cannot be zoomed, and the AI says so. This happens with a plan file too large for the server to open, a very dense drawing, and most scanned sheets (a scan is one large picture). For a large file, upload the sheets you need as a smaller PDF with BID SET in its name. For a scan, a PDF saved straight from the drawing program can be zoomed.
+- When the server is only busy, the AI says to ask again in a few minutes.
+- A large photo or rendering placed on a drawn sheet may be left out of the close-ups. The lines and text are still shown, and the AI says a picture was left out.
+- With more than one plan file on the lead (an addendum, or revised plans), every close-up says which file it is from.
+- If a plan file is replaced in SharePoint after the conversation has read it, its sheets are not zoomed from the new file, because the pages would not match what the AI has. The AI says so. Your next message reads the new file, and **New Conversation** starts clean with it.
+- A quantity measured from close-ups is still an estimate. A PlanSwift takeoff comes first.
+- Photos you attach are sent to the AI at the size it reads them (a phone photo is made smaller first). Nothing is lost, and a conversation with many zoomed sheets keeps working.
+
 ### See past jobs and a rough price
 
 Click **Past Jobs** in the estimating chat. It needs the lead's **Square Feet**.
@@ -323,6 +341,8 @@ A saved lead opens with its old boxes moved into the new ones where that can be 
 - The estimating chat runs on the one Claude model and effort the owner chooses in Admin, AI Estimating, for every conversation, with no fallback model. A change reaches open conversations with their next answer; that answer sends the plans again without the saved copy (the cache belongs to one model) and without the earlier working out, so it costs more, and it is best to change the model between estimates. Why: the owner decides the trade-off between care and cost, and every estimate at a given time comes from the same model.
 - Only the owner sees what an answer cost. Why: AI spending is the owner's to watch.
 - A conversation keeps the instructions it started with, and a later change reaches it as a note with the next message. Why: the plans stay in the AI's short-term memory, which keeps each answer cheap, and the AI's earlier reasoning stays valid, so a price change in the middle of an estimate is announced, not missed.
+- Sheet Zoom gives the AI up to 6 close-ups for one sheet (or one part of a sheet), 36 in one answer and 90 in one conversation, fewer when the conversation is nearly full, and a quantity measured from close-ups is still an estimate. Why: a zoomed sheet costs about as much as seven ordinary plan pages and stays in the conversation, and a conversation that is too full stops answering; a drawing read by the AI is never as sure as a PlanSwift takeoff.
+- One answer takes up to 12 steps (each round of zooming or making a preview is one). At the limit the answer says it stopped and asks you to tell it to go on. Why: an answer that never ends would keep spending.
 - Every preview gets the Math Check, and it never changes a price by itself. Why: the AI can make an arithmetic slip or use a rate that is not on the sheet; the estimator decides, with the numbers in front of them.
 - The AI, the Price Calculator and the Math Check price from the estimating sheet version the owner chose; once one is chosen, the other files in the folder are not read (until then every file is read, and the calculator uses the highest version). Why: a new version can wait in the folder until it is ready, and every estimate uses the same prices.
 - The Price Calculator takes every rate from the Excel estimating sheet in SharePoint and never a number of its own. Why: the sheet is the only pricing authority; a rate it cannot find is flagged, not guessed.

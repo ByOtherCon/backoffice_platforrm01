@@ -17,7 +17,9 @@ import JSZip from 'jszip';
 import { q, tx } from './db.js';
 import { bad, text, HttpError } from './http.js';
 import { streamClaude, aiConnected, uploadAiFile, countTokens, estimateSetup, ESTIMATE_MODELS, ESTIMATE_EFFORTS } from './ai.js';
-import { planFiles, preparePlans, forgetPlans, fixFor } from './plans.js';
+import { planFiles, preparePlans, forgetPlans, fixFor, tmpFile } from './plans.js';
+import { ZOOM_TOOL, zoomSession, zoomUsed, zoomAvailable, shrinkPicture } from './planZoom.js';
+import { pictureSize } from './sheetRender.js';
 import { proposalSpec, proposalDocx, proposalPdf, priceText, defaultTemplate, defaultCoTemplate, checkTemplate } from './proposalDoc.js';
 import { saveFile, checkFile, sha256 as shaOf, UPLOAD_DIR } from './documents.js';
 import { matchTrades } from './estimating.js';
@@ -295,7 +297,8 @@ async function findUnreadable(system, msgs) {
   const bad = [];
   for (const [fileId, b] of fileBlocks(msgs)) {
     const { cache_control, ...blk } = b, r = await countTokens({ system: 'Check.', messages: [{ role: 'user', content: [blk, { type: 'text', text: 'Read this file.' }] }] });
-    if (!r.ok && r.status === 400) { const [f] = await q('SELECT size FROM ai_files WHERE file_id=$1', [fileId]); bad.push({ fileId, name: b.title || 'a picture', size: f?.size ?? 0, why: r.message }); }
+    if (!r.ok && r.status === 400) { const [f] = await q('SELECT size, name, close_up FROM ai_files WHERE file_id=$1', [fileId]), tile = !!f?.close_up;   // a close-up made by sheet zoom (planZoom.js) is not a file of the estimator's
+      bad.push({ fileId, name: tile ? f.name.replace(/\.(png|jpg)$/, '') : b.title || 'a picture', tile, size: f?.size ?? 0, why: r.message }); }
   }
   for (const x of bad) await q('UPDATE ai_files SET unreadable=$2 WHERE file_id=$1', [x.fileId, String(x.why || 'Could not process the file').slice(0, 300)]);
   return bad;
@@ -306,9 +309,12 @@ async function scrub(msgs) {
   return msgs.map((m) => (Array.isArray(m.content) && m.content.some((b) => ids.has(b?.source?.file_id)) ? { ...m, content: m.content.map((b) => (ids.has(b?.source?.file_id) ? { type: 'text', text: `[${b.title || 'A picture'}: left out, the AI service could not read this file.]` } : b)) } : m));
 }
 
+// One answer takes up to this many requests to the AI (each round of tool calls is one). Before the last, the AI is told to write its answer.
+const STEPS = 12;
+const LAST_ROUND = '[That was the last round of calls this answer can make. Write your answer now from what you have, without calling a tool, and say what is still to be done so the estimator can ask you to go on.]';
 // Produces one answer: gets the plans to the AI service, sends the conversation, makes a preview when the AI hands one over, and stores the result.
 export async function runTurn(user, o, { chatId, userMessageId, assistantMessageId }) {
-  let shown = '', last = 0, saving = Promise.resolve(); const files = [];
+  let shown = '', last = 0, saving = Promise.resolve(), zoom = null, sentPictures = []; const files = [];
   const show = (force = false) => { const now = Date.now(); if (!force && now - last < 700) return; last = now; const body = shown; saving = saving.then(() => q(`UPDATE estimate_messages SET body=$2, updated_at=now() WHERE id=$1 AND status='working'`, [assistantMessageId, body])).catch(() => {}); };
   const note = (s) => { shown = s; show(true); };
   let spent = 0;   // what this answer has cost so far, kept even if a later step fails
@@ -351,52 +357,69 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
     msgs.push({ role: 'user', content: parts }); if (sysNote) msgs.push({ role: 'system', content: sysNote }); msgs = await scrub(msgs);
     let checked = false;
     const turn = []; let texts = [];
+    // sheet zoom: the AI may ask for sharp close-ups of a plan sheet (planZoom.js); they follow the results of its calls
+    zoom = zoomSession(o.id, prep.docs, { used: await zoomUsed(chatId), onStep: (s) => note([texts.join('\n\n'), s].filter(Boolean).join('\n\n')) });
     note(prep.docs.length ? 'Reading the plans…' : 'Thinking…');
-    for (let step = 0; step < 6; step++) {
-      // two cache marks: after the first set of plans (the big, unchanging part) and at the very end of what is sent
+    let finished = false, fitted = false;
+    for (let step = 0; step < STEPS; step++) {
+      // many pictures in one request (zoomed sheets get there): a photo sent at full size earlier is made smaller first, once
+      if (!fitted && pictureCount([...msgs, ...turn]) > MANY_PICTURES) { fitted = true; const fit = await fitPictures(msgs); msgs = fit.msgs;
+        if (fit.left.length) texts.unshift(`_${fit.left.length === 1 ? 'One photo was' : `${fit.left.length} photos were`} left out of this answer: too large to send together with this many pictures, and the server could not make ${fit.left.length === 1 ? 'it' : 'them'} smaller._ (${fit.left.join(', ')})`); }   // the names outside the slanted text: a name with an underscore would break it
+      // three cache marks: after the first set of plans (the big, unchanging part), at the very end of what is sent, and where the end
+      // was in the request before this one (a zoomed sheet adds more blocks than the AI service looks back over to find its last copy)
       const out = [...msgs, ...turn].map((m) => ({ role: m.role, content: Array.isArray(m.content) ? m.content.map((c) => ({ ...c })) : m.content }));
       const firstDocs = out.find((m) => m.role === 'user' && Array.isArray(m.content) && m.content.some((c) => c.type === 'document'));
       if (firstDocs) { const i = firstDocs.content.map((c) => c.type).lastIndexOf('document'); firstDocs.content[i].cache_control = { type: 'ephemeral' }; }
-      const tail = out.findLast((m) => m.role !== 'system'); if (Array.isArray(tail.content) && tail.content.length) { const lastBlock = tail.content[tail.content.length - 1]; if (!lastBlock.cache_control && ['text', 'tool_result', 'document'].includes(lastBlock.type)) lastBlock.cache_control = { type: 'ephemeral' }; }
+      const mark = (m) => { if (m && Array.isArray(m.content) && m.content.length) { const lastBlock = m.content[m.content.length - 1]; if (!lastBlock.cache_control && ['text', 'tool_result', 'document', 'image'].includes(lastBlock.type)) lastBlock.cache_control = { type: 'ephemeral' }; } };
+      const tailAt = out.findLastIndex((m) => m.role !== 'system'); mark(out[tailAt]); mark(out.slice(0, tailAt).findLast((m) => m.role === 'user'));
+      sentPictures = [...fileBlocks(out)].filter(([, b]) => b.type === 'image').map(([id]) => id);
       const before = texts.join('\n\n'); let live = '';
       let r;
-      try { r = await streamClaude({ userId: user.id, kind: 'estimate', label: o.name, system, messages: out, tools: [PREVIEW_TOOL], onThinking: () => { if (!live) note([before, 'Working it through…'].filter(Boolean).join('\n\n')); }, onText: (t) => { live += t; shown = [before, live].filter(Boolean).join('\n\n'); show(); } }); }
+      try { r = await streamClaude({ userId: user.id, kind: 'estimate', label: o.name, system, messages: out, tools: zoomAvailable() ? [PREVIEW_TOOL, ZOOM_TOOL] : [PREVIEW_TOOL], onThinking: () => { if (!live) note([before, 'Working it through…'].filter(Boolean).join('\n\n')); }, onText: (t) => { live += t; shown = [before, live].filter(Boolean).join('\n\n'); show(); } }); }
       catch (e) {
         // one file the service cannot open: find it, leave it out, say so, and try again once
         if (checked || e?.api?.status !== 400 || !/pdf|document|image|file/i.test(e.api.message || '')) throw e;
         checked = true; note([before, 'One of the files could not be read by the AI service. Finding which one…'].filter(Boolean).join('\n\n'));
         const bad = await findUnreadable(system, [...msgs, ...turn]); if (!bad.length) throw e;
-        texts.unshift(bad.map((b) => `_${b.name} was left out of this answer: ${fixFor(b.name, b.size)}_`).join('\n\n'));
+        texts.unshift(bad.map((b) => (b.tile ? `_One close-up could not be read by the AI service and was left out of this answer._ (${b.name})` : `_${b.name} was left out of this answer: ${fixFor(b.name, b.size)}_`)).join('\n\n'));
         msgs = await scrub(msgs); turn.splice(0, turn.length, ...(await scrub(turn))); step--; continue;
       }
       spent += r.usage?.cost || 0;
+      zoom.room((r.usage?.input || 0) + (r.usage?.cacheRead || 0) + (r.usage?.cacheWrite || 0) + (r.usage?.output || 0));   // how full the conversation is now
       const said = r.content.filter((c) => c.type === 'text').map((c) => c.text).join('').trim(); if (said) texts.push(said);
       turn.push({ role: 'assistant', content: r.content });
       if (r.stopReason === 'tool_use') {
-        const results = [];
+        const results = [], closeUps = [];
         for (const c of r.content.filter((x) => x.type === 'tool_use')) {
-          if (c.name !== PREVIEW_TOOL.name || r.invalidTools.includes(c.id)) { results.push({ type: 'tool_result', tool_use_id: c.id, is_error: true, content: r.invalidTools.includes(c.id) ? 'The proposal content did not arrive complete. Send preview_proposal again with the full content.' : 'That tool is not available here.' }); continue; }
+          if (c.name === ZOOM_TOOL.name && !r.invalidTools.includes(c.id)) {
+            try { const z = await zoom.sheet(c.input); results.push({ type: 'tool_result', tool_use_id: c.id, content: z.text }); closeUps.push(...z.blocks); files.push(z.entry); }
+            catch (e) { if (!(e instanceof HttpError)) console.error('sheet zoom', e); results.push({ type: 'tool_result', tool_use_id: c.id, is_error: true, content: e instanceof HttpError ? e.message : 'That sheet could not be zoomed. Work from the page as attached, and tell the estimator this sheet could not be zoomed.' }); }
+            continue; }
+          if (c.name !== PREVIEW_TOOL.name || r.invalidTools.includes(c.id)) { results.push({ type: 'tool_result', tool_use_id: c.id, is_error: true, content: !r.invalidTools.includes(c.id) ? 'That tool is not available here.' : c.name === ZOOM_TOOL.name ? 'The request did not arrive complete. Call zoom_sheet again.' : 'The proposal content did not arrive complete. Send preview_proposal again with the full content.' }); continue; }
           try { note([texts.join('\n\n'), 'Making the preview…'].filter(Boolean).join('\n\n')); const d = await createDraft(user, o, chatId, assistantMessageId, c.input); files.push({ preview: d.id, seq: d.seq, kind: 'Preview', name: `Preview ${d.seq}` });
             results.push({ type: 'tool_result', tool_use_id: c.id, content: `Preview ${d.seq} is on the estimator's screen, marked PREVIEW, with a Create Final Proposal button: ${d.spec.trades.map((t) => `${t.title} ${priceText(t.total)}`).join('; ')}.${d.blank.length ? ` No price yet: ${d.blank.join(', ')}.` : ''}${d.spec.needsUpdate.length ? ` ${d.spec.needsUpdate.length} needs-update item${d.spec.needsUpdate.length === 1 ? ' was' : 's were'} added to the company list.` : ''} The final files are made only when the estimator presses the button.${checkNote(d.problems)} Do not repeat the proposal text; say in a sentence or two what still needs their attention.` }); }
           catch (e) { results.push({ type: 'tool_result', tool_use_id: c.id, is_error: true, content: `No preview made: ${String(e?.message || e).slice(0, 300)}` }); }
         }
-        turn.push({ role: 'user', content: results }); continue;
+        // the results first, then the close-ups they speak of; before the last round the AI is told to write its answer
+        turn.push({ role: 'user', content: [...results, ...closeUps, ...(step === STEPS - 2 ? [{ type: 'text', text: LAST_ROUND }] : [])] }); continue;
       }
       if (r.stopReason === 'pause_turn') continue;
       if (r.stopReason === 'refusal') texts.push('_Claude declined to answer this. Rephrase the request and send it again._');
       if (r.stopReason === 'max_tokens') texts.push('_The answer was cut off because it got too long. Ask it to continue._');
-      break;
+      finished = true; break;
     }
+    if (!finished) texts.push('_The answer stopped here: it reached the number of steps one answer can take. Ask it to go on._');
     await saving;
-    await q(`UPDATE estimate_messages SET body=$2, blocks=$3, files=$4, status='done', error=NULL, cost_usd=$5, updated_at=now() WHERE id=$1`, [assistantMessageId, texts.join('\n\n') || (files.length ? 'The preview is ready.' : '(no answer)'), JSON.stringify(turn), JSON.stringify(files), spent || null]);
+    await q(`UPDATE estimate_messages SET body=$2, blocks=$3, files=$4, status='done', error=NULL, cost_usd=$5, updated_at=now() WHERE id=$1`, [assistantMessageId, texts.join('\n\n') || (files.some((f) => f.preview) ? 'The preview is ready.' : '(no answer)'), JSON.stringify(turn), JSON.stringify(files), spent || null]);
     if (sysNote) await q('UPDATE estimate_chats SET told=$2 WHERE id=$1', [chatId, JSON.stringify(now)]);   // the AI has the current version now
   } catch (e) {
     await saving;
     const msg = e instanceof HttpError ? e.message : 'Something went wrong while answering. Send your message again.'; if (!(e instanceof HttpError)) console.error('estimate chat', e);
-    if (/file/i.test(msg) && /(not found|expired|deleted|invalid)/i.test(msg)) await forgetPlans(o.id).catch(() => {});   // the service lost a plan file: it is sent again next time
+    if (/file/i.test(msg) && /(not found|expired|deleted|invalid)/i.test(msg)) { await forgetPlans(o.id).catch(() => {});   // the service lost a plan file: it is sent again next time
+      if (sentPictures.length) await q('DELETE FROM ai_files WHERE file_id = ANY($1::text[]) AND close_up', [sentPictures]).catch(() => {}); }   // and so is a close-up of a sheet, the next time that sheet is zoomed
     await q('UPDATE estimate_messages SET system_note=NULL WHERE id=$1', [userMessageId]).catch(() => {});   // not answered: the next message carries the note
-    await q(`UPDATE estimate_messages SET status='error', error=$2, files=$3, cost_usd=$4, updated_at=now() WHERE id=$1`, [assistantMessageId, msg, JSON.stringify(files), spent || null]).catch(() => {});
-  }
+    await q(`UPDATE estimate_messages SET status='error', error=$2, files=$3, cost_usd=$4, updated_at=now() WHERE id=$1`, [assistantMessageId, msg, JSON.stringify(files.filter((f) => !f.zoom)), spent || null]).catch(() => {});   // the close-ups of an answer that failed are not kept in the conversation, so they are not listed
+  } finally { await zoom?.close().catch(() => {}); }   // the plan files fetched for zooming are removed
 }
 
 // ------------------------------------------------------------------ previews and the final files
@@ -524,6 +547,46 @@ export async function removeAttachment(user, id) {
   await fs.promises.rm(path.join(UPLOAD_DIR, path.basename(a.storage_key)), { force: true }).catch(() => {});
   return { ok: true };
 }
+// A photo goes to the AI no larger than it reads one (2,576 pixels on the longer side): the AI sees no less, and a request with more than
+// 20 pictures (a conversation with zoomed sheets gets there) is refused when one of them is over 3,000 pixels a side. A phone photo is
+// about 4,000. Made smaller by the drawing program (planZoom.js); when that cannot be done the photo is sent as it is.
+const PHOTO_SIDE = 2576, MANY_PICTURES = 20, MANY_SIDE = 3000;
+const sideOf = async (file) => { try { const s = pictureSize(await fs.promises.readFile(file)); return s ? Math.max(s.w, s.h) : 0; } catch { return 0; } };
+// The picture made smaller and sent: { id (the file at the AI service), size (of what was sent) }, or null when it could not be made
+// smaller (nothing is sent then).
+async function sendSmaller(file, name) {
+  const out = await tmpFile('.jpg');
+  try { const r = await shrinkPicture(file, out, PHOTO_SIDE); if (r?.error || !r?.file) { console.error('photo not made smaller:', r?.error, r?.detail || ''); return null; }
+    return { id: await uploadAiFile(out, name.replace(/\.[a-z0-9]+$/i, '') + '.jpg', 'image/jpeg'), size: (await fs.promises.stat(out)).size }; }
+  catch (e) { console.error('photo not made smaller:', e?.message || e); return null; }
+  finally { await fs.promises.rm(out, { force: true }).catch(() => {}); }
+}
+// A photo as it goes to the AI: smaller when it is over `side` pixels, as it is otherwise (or when it cannot be made smaller).
+async function sendPhoto(file, name, mime, side) {
+  const small = (await sideOf(file)) > side ? await sendSmaller(file, name) : null;
+  return small || { id: await uploadAiFile(file, name, mime), size: (await fs.promises.stat(file)).size };
+}
+const pictureCount = (msgs) => msgs.reduce((n, m) => n + (Array.isArray(m.content) ? m.content.filter((b) => b?.type === 'image').length : 0), 0);
+// A conversation that already holds a photo sent at full size (the AI's copy is as large as the file kept here): before a request with
+// many pictures, each such photo over 3,000 pixels a side is sent again smaller, and the smaller one takes its place in the saved
+// conversation (so this is done once). One that cannot be made smaller is left out of this request, which would be refused with it.
+// Returns { msgs, left: [names of photos left out] }.
+async function fitPictures(msgs) {
+  const ids = [...fileBlocks(msgs)].filter(([, b]) => b.type === 'image').map(([id]) => id); if (!ids.length) return { msgs, left: [] };
+  const swap = new Map(), drop = new Map();
+  for (const a of await q(`SELECT DISTINCT ON (a.ai_file_id) a.name, a.mime, a.storage_key, a.size, a.sha256, a.ai_file_id, f.size AS sent_size FROM estimate_attachments a LEFT JOIN ai_files f ON f.file_id = a.ai_file_id WHERE a.ai_file_id = ANY($1::text[]) AND a.mime LIKE 'image/%'`, [ids])) {
+    if (a.sent_size != null && Number(a.sent_size) !== Number(a.size)) continue;   // the AI already has a smaller copy
+    const file = path.join(UPLOAD_DIR, path.basename(a.storage_key)); if ((await sideOf(file)) <= MANY_SIDE) continue;
+    const fresh = await sendSmaller(file, a.name); if (!fresh) { drop.set(a.ai_file_id, a.name); continue; }
+    try { await q('INSERT INTO ai_files(sha256,file_id,name,size) VALUES ($1,$2,$3,$4) ON CONFLICT (sha256) DO UPDATE SET file_id=$2, size=$4', [a.sha256, fresh.id, a.name.slice(0, 200), fresh.size]);   // size: of the copy the AI has now
+      await q('UPDATE estimate_attachments SET ai_file_id=$2 WHERE ai_file_id=$1', [a.ai_file_id, fresh.id]);
+      await q(`UPDATE estimate_messages SET blocks = replace(blocks::text, $1, $2)::jsonb WHERE blocks::text LIKE '%' || $1 || '%'`, [`"${a.ai_file_id}"`, `"${fresh.id}"`]); swap.set(a.ai_file_id, fresh.id); }
+    catch (e) { console.error('photo not made smaller:', e?.message || e); drop.set(a.ai_file_id, a.name); }
+  }
+  if (!swap.size && !drop.size) return { msgs, left: [] };
+  const fix = (b) => { const id = b?.source?.file_id; return swap.has(id) ? { ...b, source: { ...b.source, file_id: swap.get(id) } } : drop.has(id) ? { type: 'text', text: `[Photo ${drop.get(id)}: left out of this request. It is too large to send together with this many pictures and could not be made smaller.]` } : b; };
+  return { msgs: msgs.map((m) => (Array.isArray(m.content) && m.content.some((b) => swap.has(b?.source?.file_id) || drop.has(b?.source?.file_id)) ? { ...m, content: m.content.map(fix) } : m)), left: [...drop.values()] };
+}
 // What an attached file becomes in the message: a PDF or picture sent to the AI service once, or the text of a sheet, Word or text file.
 async function attachmentBlock(a) {
   const file = path.join(UPLOAD_DIR, path.basename(a.storage_key)), ext = path.extname(a.name).toLowerCase(), label = `${PURPOSE[a.purpose].label}: ${a.name}`;
@@ -532,7 +595,8 @@ async function attachmentBlock(a) {
   if (bad) return { type: 'text', text: `[${label}: left out, the AI service could not read this file.]` };
   let fileId = a.ai_file_id;
   if (!fileId) { const [known] = await q('SELECT file_id FROM ai_files WHERE sha256=$1', [a.sha256]); fileId = known?.file_id;
-    if (!fileId) { fileId = await uploadAiFile(file, a.name, a.mime); await q('INSERT INTO ai_files(sha256,file_id,name,size) VALUES ($1,$2,$3,$4) ON CONFLICT (sha256) DO UPDATE SET file_id=$2', [a.sha256, fileId, a.name.slice(0, 200), Number(a.size)]); }
+    if (!fileId) { const sent = /^image\//.test(a.mime) ? await sendPhoto(file, a.name, a.mime, PHOTO_SIDE) : { id: await uploadAiFile(file, a.name, a.mime), size: Number(a.size) }; fileId = sent.id;
+      await q('INSERT INTO ai_files(sha256,file_id,name,size) VALUES ($1,$2,$3,$4) ON CONFLICT (sha256) DO UPDATE SET file_id=$2, size=$4', [a.sha256, fileId, a.name.slice(0, 200), sent.size]); }   // size: of the copy the AI has
     await q('UPDATE estimate_attachments SET ai_file_id=$2 WHERE id=$1', [a.id, fileId]); }
   return a.mime === 'application/pdf' ? { type: 'document', source: { type: 'file', file_id: fileId }, title: label.slice(0, 250) } : { type: 'image', source: { type: 'file', file_id: fileId } };
 }

@@ -114,9 +114,11 @@ export async function estimateChatView(oppId, canWrite) {
     if (m.role === 'user') { const att = (m.files || []).filter((f) => f.attachment);
       return h('div', { class: 'chat-msg me' }, h('div', { class: 'chat-who' }, `${m.who || 'You'} · ${when(m.at)}`), h('div', { class: 'chat-bubble' }, m.text.split('\n').flatMap((t, k) => (k ? [h('br'), t] : [t])),
         att.length ? h('div', { class: 'chat-files' }, att.map((f) => h('a', { class: 'chat-file', href: `/api/estimate-attachments/${f.attachment}`, target: '_blank', rel: 'noopener' }, h('strong', {}, LABEL[f.purpose] || 'File'), ' ', f.name))) : '')); }
-    const previews = (m.files || []).filter((f) => f.preview), other = (m.files || []).filter((f) => !f.preview);
+    const previews = (m.files || []).filter((f) => f.preview), zooms = [...new Set((m.files || []).filter((f) => f.zoom).map((f) => f.name))], other = (m.files || []).filter((f) => !f.preview && !f.zoom);
     const body = h('div', { class: 'chat-bubble' }, m.text ? markdown(m.text) : '', m.status === 'working' ? h('div', { class: 'chat-dots' }, h('i'), h('i'), h('i')) : '',
       m.status === 'error' ? h('div', { class: 'err' }, m.error || 'This answer failed. Send your message again.') : '', other.length ? h('div', { class: 'chat-files' }, other.map(fileChip)) : '',
+      // sheets the AI drew sharp close-ups of for this answer (sheet zoom)
+      zooms.length ? h('div', { class: 'muted', style: 'font-size:12px;margin-top:.4rem' }, h('strong', { style: 'color:var(--ink)' }, 'Zoomed In: '), zooms.join(' · ')) : '',
       previews.map((f) => previewCard((data.drafts || []).find((d) => d.id === f.preview), canWrite, afterFinal, err)));
     return h('div', { class: 'chat-msg ai' }, h('div', { class: 'chat-who' }, `AI Estimator · ${when(m.at)}${m.cost != null ? ' · cost $' + m.cost.toFixed(2) : ''}`), body);
   };

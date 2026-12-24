@@ -2,7 +2,7 @@
 // (standard at the sheet price, any other at a live price), install labor per SF, clips and hanger wire as a percent of the material,
 // seismic bracing and the lift.
 import { right, rightPct, inRow, pct, grab } from '../sheet.js';
-import { line, pctLine, sum, n0, fmt, per, known } from '../common.js';
+import { line, pctLine, sum, n0, fmt } from '../common.js';
 
 const S = 'ACT';
 export default {
@@ -13,16 +13,15 @@ export default {
     { key: 'specialtyGrid', type: 'check', label: 'Specialty grid (adds the waste)' },
     { key: 'tileRate', type: 'number', unit: '$/SF', label: 'Tile, live price per SF', help: 'Blank: the standard tile price on the sheet.' },
     { key: 'tileName', type: 'text', label: 'Tile and grid on the plans', help: 'Blank: none listed; the standard tile is priced and the proposal says so.' },
-    { key: 'seismic', type: 'check', label: 'Seismic bracing' },
-    { key: 'lift', type: 'check', label: 'Lift' },
+    { key: 'seismic', type: 'check', label: 'Seismic bracing', help: 'Only when the plans or the city call for it.' },
+    { key: 'lift', type: 'check', label: 'Lift', help: 'Leave off when Framing carries the one shared lift.' },
   ],
   rates: [
     { key: 'labor', label: 'ACT install labor per SF (grid and tile)', read: right(S, /^labor \(install/i) },
     { key: 'tile', label: 'Standard tile per SF', read: right(S, /^tiles$/i) },
     { key: 'clips', label: 'Clips and hanger wire (% of material)', read: rightPct(S, /^clips/i) },
     { key: 'specialtyWaste', label: 'Specialty grid waste (%)', read: (wb) => pct(grab(wb.sheet(S)?.rowText(wb.sheet(S)?.find(/^specialty grid$/i)), /\+\s*(\d+(?:\.\d+)?)\s*%/)) },
-    { key: 'seismic', label: 'Seismic price', read: inRow(S, /^seismic$/i, /\$\s?([\d,.]+)/) },
-    { key: 'seismicSf', label: 'Seismic SF divisor', read: inRow(S, /^seismic$/i, /\/\s*(\d+)\s*\)/) },
+    { key: 'seismic', label: 'Seismic package per SF', read: inRow(S, /^seismic$/i, /\$\s?([\d,.]+)\s*\/\s*sq ft/i) },
     { key: 'lift', label: 'ACT lift', read: right(S, /^lift$/i) },
   ],
   price(x, r, { flag, src }) {
@@ -35,7 +34,7 @@ export default {
     out.push(line('Material', tile ? `Tile${x.tileName ? `: ${String(x.tileName).slice(0, 80)}` : ''} (live price)` : 'Tile, standard (sheet price)', sf, 'SF', tile ?? r.tile, tile ? 'Live price entered by the estimator' : src));
     out.push(line('Labor', 'Install grid and tile', sf, 'SF', r.labor, src));
     out.push(pctLine('Material', 'Clips and hanger wire (on the material)', sum(out.filter((l) => l.group === 'Material')), r.clips, src));
-    if (x.seismic) out.push(line('Extras', `Seismic: ${fmt(sf)} SF ÷ ${known(r.seismicSf)}, rounded up`, per(sf, r.seismicSf), 'EA', r.seismic, src));
+    if (x.seismic) out.push(line('Extras', 'Seismic suspension and bracing package', sf, 'SF', r.seismic, src));
     if (x.lift) out.push(line('Extras', 'Lift', 1, 'EA', r.lift, src));
     return out;
   },

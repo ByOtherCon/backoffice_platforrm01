@@ -5,7 +5,7 @@
 This skill reads architectural and MEP permit sets as a complete drawing package and produces:
 1. A **proposal draft** (.docx + .pdf) in byOther's format with scope language pulled directly from plan keynotes, fixture schedules, and finish schedules
 2. A **Flagged Items list** (appended to the same document) covering anything outside byOther's standard trades or requiring scope ownership clarification
-3. **Pricing** for any trade when requested, based on current Florida commercial market rates
+3. **Pricing** for any trade when requested, from the current estimating sheet
 
 When plan PDFs are uploaded, read them as one complete set before generating anything.
 
@@ -161,12 +161,12 @@ When the user asks to price out a trade, provide a **line-item breakdown** in th
 - Unit price
 - Extended cost
 - Subtotal
-- Overhead & margin (byOther standard: 15%)
+- Overhead & Insurance, as OVERALL RULES on the estimating sheet says (none on Demolition or Concrete Cutting)
 - **TRADE TOTAL**
 
 Then ask if the user wants to update the proposal document with the total. When confirmed, regenerate the .docx and .pdf with the price dropped into the corresponding Total cell.
 
-**Market rate guidance**: Read `references/pricing-guide.md` for Florida commercial market rates by trade. Naples/Mercato is a Class A premium market — use the upper band of ranges. Always flag assumptions (quantities estimated vs. measured, allowances vs. hard counts) so the user can validate before submitting.
+**Rates**: every rate comes from the estimating sheet, never a market range. Read `references/pricing-guide.md` for how each trade is priced. Always flag assumptions (quantities estimated vs. measured, allowances vs. hard counts) so the user can validate before submitting.
 
 ---
 
@@ -185,5 +185,5 @@ Both files identical in content. Copy to `/mnt/user-data/outputs/` and present t
 | File | When to Read |
 |---|---|
 | `references/trade-writing-guide.md` | Writing detailed scope language for any trade; edge cases and examples |
-| `references/pricing-guide.md` | When pricing out a trade; Florida market rates, crew rates, material costs |
+| `references/pricing-guide.md` | When pricing out a trade; the rules each trade follows |
 | `references/docx-template.md` | When generating the .docx; Node.js boilerplate, color constants, helper functions |

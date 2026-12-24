@@ -37,7 +37,7 @@ export class Sheet {
       // a label with nothing beside it (the next section's title) or a new grid's header ends the grid; a row of N/A is kept, with no prices
       if (!this.rows[r].slice(1).some(Boolean) || header.test(this.rows[r][0])) break;
       const o = {}; cols.forEach((label, c) => { if (c && label) o[label] = num(this.rows[r][c]); });
-      out[this.rows[r][0]] = o;
+      out[this.rows[r][0].replace(/^(\d+)\.0+$/, '$1')] = o;   // a Google Sheets export writes the gauge 20 as 20.0
     }
     return out;
   }
@@ -47,8 +47,8 @@ export class Workbook {
   constructor(sheets = [], name = '', modified = null) { this.sheets = sheets.map((s) => new Sheet(s.name, s.rows)); this.name = name; this.modified = modified; }
   // a sheet by name, ignoring case and spaces ("Metal Framing", "metal framing ")
   sheet(name) { const n = norm(name).toLowerCase(); return this.sheets.find((s) => s.name.toLowerCase() === n) || this.sheets.find((s) => s.name.toLowerCase().startsWith(n)) || null; }
-  // "v2.3" from the file name
-  get version() { return (this.name.match(/\bv\s?\d+(?:\.\d+)*/i) || [])[0]?.replace(/\s/g, '') || null; }
+  // "v3.0" from the file name ("Estimating v3.0.xlsx", or "Estimating_v3_0_-_11282026.xlsx" as a download names it)
+  get version() { const m = this.name.match(/(?:^|[^a-z0-9])(v\s?\d+(?:[._]\d+)*)/i); return m ? m[1].replace(/\s/g, '').replace(/_/g, '.') : null; }
 }
 
 // Reads a list of rates: [{ key, label, read(wb) → number|object|null }] (an object for a price grid). Returns { v: { key: number|null }, missing: [{ key, label }] }.

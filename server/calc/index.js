@@ -6,7 +6,7 @@ import path from 'node:path';
 import { q } from '../db.js';
 import { bad, HttpError } from '../http.js';
 import { Workbook, readRates } from './sheet.js';
-import { COMMON_RATES, JOB_INPUTS, HOTEL_INPUT, finish, fmt, usd, rateText } from './common.js';
+import { COMMON_RATES, JOB_INPUTS, HOTEL_INPUT, NIGHT_INPUT, finish, fmt, usd, rateText } from './common.js';
 import { xlsxGrid } from '../xlsx.js';
 import { estimatingSheet } from '../estimateChat.js';
 import * as H from '../priceHistory.js';
@@ -22,7 +22,8 @@ export const TRADES = [demolition, framing, act, concrete, carpentry, painting, 
 const byKey = new Map(TRADES.map((t) => [t.key, t]));   // a Map: a key such as "constructor" is not a trade
 const tradeKeys = (on) => [...new Set(Array.isArray(on) ? on.map(String) : [])].filter((k) => byKey.has(k));   // each trade once
 export const MAX_ROWS = 300, MAX_TAKEOFF = 2000;
-const inputsOf = (t) => [...t.inputs, HOTEL_INPUT];
+export const RULES_VERSION = 3;   // the version of the estimating sheet whose rules the trades below follow; an older sheet is flagged
+const inputsOf = (t) => [...t.inputs, ...(t.hasAllIn ? [NIGHT_INPUT] : []), HOTEL_INPUT];
 
 // The calculator's form, as the screen draws it.
 export const definitions = () => ({ job: JOB_INPUTS, trades: TRADES.map((t) => ({ key: t.key, title: t.title, sheet: t.sheet, overhead: t.overhead, inputs: inputsOf(t).map(({ words, read, ...i }) => ({ ...i, takeoff: i.takeoff || false })) })) });
@@ -55,7 +56,7 @@ const cleanOne = (i, v) => {
 // Prices the job: { job: { mall, far }, on: [trade keys], trades: { key: inputs } } against a workbook.
 export function priceJob(wb, inputs = {}) {
   const job = { mall: !!inputs.job?.mall, far: !!inputs.job?.far }, where = label(wb);
-  const common = readRates(wb, COMMON_RATES), trades = [];
+  const common = readRates(wb, COMMON_RATES), trades = [], old = wb?.version && parseFloat(wb.version.slice(1)) < RULES_VERSION;
   for (const key of tradeKeys(inputs.on)) {
     const t = byKey.get(key), given = inputs.trades?.[key], x = clean(t, given), own = readRates(wb, t.rates), r = { ...common.v, ...own.v }, flags = [];
     // more rows than the calculator takes: the rest are not priced, so the trade is not complete
@@ -63,6 +64,8 @@ export function priceJob(wb, inputs = {}) {
     for (const i of cut) flags.push(`${i.label}: only the first ${MAX_ROWS} rows are priced; the other ${given[i.key].length - MAX_ROWS} are not.`);
     const lines = t.price(x, r, { flag: (m) => flags.push(m), src: `${where}: ${t.sheet}`, where });
     const done = finish(lines, { r, job, input: x, overhead: t.overhead, where });
+    if (job.mall && lines.some((l) => l.allIn) && !x.nightLabor) flags.push('Night work: the differential is on labor only. Enter how much of the all-in prices is labor.');
+    if (old) flags.push(`The estimating sheet is ${wb.version}. This calculator follows the v${RULES_VERSION} rules: put the v${RULES_VERSION} sheet in SharePoint.`);
     const missing = [...own.missing, ...common.missing.filter((m) => (m.key === 'overhead' && t.overhead) || (m.key === 'mall' && job.mall) || ((m.key === 'hotel' || m.key === 'rooms') && job.far))];
     const unpriced = done.lines.filter((l) => l.amount === null).map((l) => l.description);
     trades.push({ key, title: t.title, overhead: t.overhead, lines: done.lines, total: done.total, complete: done.complete && !cut.length, flags, missing: missing.map((m) => m.label), unpriced });
@@ -73,7 +76,7 @@ export function priceJob(wb, inputs = {}) {
 
 // The prices as text for the estimating chat: the AI uses them as they are and writes the scope.
 export function chatText(result) {
-  const out = [`Use these prices from the Price Calculator (worked out by the platform from ${result.sheet ? result.sheet.name : 'the estimating sheet'}, no AI). Put each trade's lines in the preview's pricing method exactly as given, with the same totals; do not reprice them. A percentage line goes in as its base for the quantity, % for the unit and the percent for the rate. Write the scope for each trade from the plans.${result.job.mall ? ' The job is in an enclosed mall or at night.' : ''}${result.job.far ? ' The job is more than 60 miles from Davenport.' : ''}`];
+  const out = [`Use these prices from the Price Calculator (worked out by the platform from ${result.sheet ? result.sheet.name : 'the estimating sheet'}, no AI). Put each trade's lines in the preview's pricing method exactly as given, with the same totals; do not reprice them. A percentage line goes in as its base for the quantity, % for the unit and the percent for the rate. Write the scope for each trade from the plans.${result.job.mall ? ' The plans require night work.' : ''}${result.job.far ? ' The job is more than 60 driving miles from Davenport.' : ''}`];
   for (const t of result.trades) {
     out.push('', `${t.title}: ${usd(t.total)}${t.complete ? '' : ' (not complete: see below)'}${t.overhead ? '' : ' (at cost, no Overhead & Insurance)'}`);
     for (const l of t.lines) out.push(`- ${l.description}: ${l.unit === '%' ? `${l.rate ?? '?'}% of ${usd(l.quantity)}` : `${l.quantity === null ? '?' : fmt(l.quantity)} ${l.unit} × ${l.rate === null ? 'no rate' : rateText(l.rate)}`} = ${l.amount === null ? 'not priced' : usd(l.amount)} (${l.source})`);

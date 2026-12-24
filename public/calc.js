@@ -37,7 +37,7 @@ export async function calcModal(oppId, { canWrite, onSend }) {
   };
   const tradeBox = (t) => {
     const body = h('div', { class: 'row', style: 'gap:.6rem;flex-wrap:wrap;margin-top:.5rem' });
-    const fill = () => body.replaceChildren(...t.inputs.filter((i) => !i.far || st.job.far).map((i) => (i.type === 'rows' ? rowsField(t, i) : field(i, () => st.trades[t.key][i.key], (v) => { st.trades[t.key][i.key] = v; }))));
+    const fill = () => body.replaceChildren(...t.inputs.filter((i) => (!i.far || st.job.far) && (!i.mall || st.job.mall)).map((i) => (i.type === 'rows' ? rowsField(t, i) : field(i, () => st.trades[t.key][i.key], (v) => { st.trades[t.key][i.key] = v; }))));
     fill(); t.redraw = fill;
     return h('details', { class: 'card', style: 'margin:.5rem 0;padding:.6rem .8rem', open: st.on.has(t.key) ? true : null },
       h('summary', { style: 'cursor:pointer;font-weight:600' }, h('label', { style: 'display:inline-flex;gap:.4rem;align-items:center', onclick: (e) => e.stopPropagation() },
@@ -97,7 +97,7 @@ export async function calcModal(oppId, { canWrite, onSend }) {
     h('p', { class: 'muted', style: 'margin-top:0' }, 'Prices a takeoff by the estimating sheet with no AI. Enter the quantities or load a PlanSwift takeoff, press Work Out Prices, then put the prices in the chat so the AI writes the scope.'),
     sheet.name ? h('p', { style: 'margin:.2rem 0' }, 'Rates from ', h('strong', {}, sheet.name), sheet.modified ? ` (changed ${when(sheet.modified)})` : '', ' in SharePoint.') : '',
     ...(sheet.problems || []).map((p) => h('p', { class: 'err' }, p)),
-    h('div', { class: 'row', style: 'gap:1rem;flex-wrap:wrap;margin:.4rem 0' }, ...defs.job.map((i) => field(i, () => st.job[i.key], (v) => { st.job[i.key] = v; if (i.key === 'far') defs.trades.forEach((t) => t.redraw?.()); })),
+    h('div', { class: 'row', style: 'gap:1rem;flex-wrap:wrap;margin:.4rem 0' }, ...defs.job.map((i) => field(i, () => st.job[i.key], (v) => { st.job[i.key] = v; if (i.key === 'far' || i.key === 'mall') defs.trades.forEach((t) => t.redraw?.()); })),
       canWrite ? h('button', { class: 'small', type: 'button', onclick: () => pick.click() }, 'Load PlanSwift Takeoff') : ''),
     takeoffBox, tradesBox, msg,
     h('div', { class: 'row', style: 'gap:.5rem;justify-content:flex-end;margin-top:.6rem' }, canWrite ? h('button', { type: 'button', class: 'primary', onclick: work }, 'Work Out Prices') : '', canWrite ? sendBtn : ''),

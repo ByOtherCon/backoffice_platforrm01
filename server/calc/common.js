@@ -1,5 +1,5 @@
 // What every trade in the Price Calculator shares: pricing lines, rounding, and the rules from OVERALL RULES on the estimating sheet
-// (Overhead & Insurance on every trade except Demolition; the mall/night differential and the hotel for far jobs, per trade).
+// (Overhead & Insurance on every trade except Demolition and Concrete Cutting; the night differential and the hotel for far jobs, per trade).
 import { wholeUp } from '../proposalDoc.js';
 import { inRow, inRowPct } from './sheet.js';
 
@@ -23,27 +23,40 @@ export const sum = (lines) => r2(lines.reduce((a, l) => a + (l.amount || 0), 0))
 // The rates every trade uses, from OVERALL RULES.
 export const COMMON_RATES = [
   { key: 'overhead', label: 'Overhead & Insurance (OVERALL RULES)', read: inRowPct('OVERALL RULES', /overhead\s*&\s*insurance/i, /(\d+(?:\.\d+)?)\s*%/) },
-  { key: 'mall', label: 'Mall/night differential (OVERALL RULES)', read: inRowPct('OVERALL RULES', /mall\/night differential/i, /\+\s*(\d+(?:\.\d+)?)\s*%/) },
-  { key: 'hotel', label: 'Hotel per room per day (OVERALL RULES)', read: inRow('OVERALL RULES', /hotel/i, /\$\s?(\d[\d,]*(?:\.\d+)?)/) },
-  { key: 'rooms', label: 'Hotel rooms (OVERALL RULES)', read: inRow('OVERALL RULES', /hotel/i, /×\s*(\d+)\s*rooms?/i) },
+  { key: 'mall', label: 'Night/after-hours differential (OVERALL RULES)', read: inRowPct('OVERALL RULES', /^night\/after-hours/i, /\+\s*(\d+(?:\.\d+)?)\s*%/) },
+  { key: 'hotel', label: 'Hotel per room per night (OVERALL RULES)', read: inRow('OVERALL RULES', /travel: hotel when/i, /\$\s?(\d[\d,]*(?:\.\d+)?)\s*\/\s*(?:night|day)/i) },
+  { key: 'rooms', label: 'Hotel rooms (OVERALL RULES)', read: inRow('OVERALL RULES', /travel: hotel when/i, /×\s*(\d+)\s*rooms?/i) },
 ];
 
 // The job-wide answers every trade uses.
 export const JOB_INPUTS = [
-  { key: 'mall', type: 'check', label: 'Enclosed mall or night work', help: 'Adds the mall/night differential to every trade.' },
-  { key: 'far', type: 'check', label: 'More than 60 miles from Davenport, FL 33897', help: 'Adds hotel days per trade (enter them in each trade).' },
+  { key: 'mall', type: 'check', label: 'Night work required by the plans', help: 'Only when a plan note restricts the work to nights or 3rd shift. Adds the night differential to every trade.' },
+  { key: 'far', type: 'check', label: 'More than 60 driving miles from Davenport, FL 33897', help: 'Adds hotel nights per trade (enter them in each trade).' },
 ];
-export const HOTEL_INPUT = { key: 'hotelDays', type: 'number', unit: 'days', label: 'Hotel days for this trade', help: 'Only when the job is more than 60 miles away. The rooms a day are as the sheet says.', far: true };
+export const NIGHT_INPUT = { key: 'nightLabor', type: 'number', unit: '$', label: 'Labor inside the all-in prices, for the night differential', help: 'Night work only. The sheet gives one price for material and labor on some lines; enter how much of them is labor.', mall: true };
+export const HOTEL_INPUT = { key: 'hotelDays', type: 'number', unit: 'nights', label: 'Hotel nights for this trade', help: 'Only when the job is more than 60 driving miles away and the trade is there 2 crew days or more. The rooms a night are as the sheet says.', far: true };
 
-// Finishes a trade: the mall/night differential and the hotel when they apply, then Overhead & Insurance (not on Demolition).
+// Fixed-price extras a tab lists one by one: { key, unit, label, group?, find, pattern?, words? } → the box, the rate and the line.
+export const extraInputs = (list) => list.map((e) => ({ key: e.key, type: 'number', unit: e.unit, label: e.label, ...(e.words ? { takeoff: true, words: e.words } : {}), ...(e.help ? { help: e.help } : {}) }));
+export const extraRates = (sheet, list) => list.map((e) => ({ key: `x_${e.key}`, label: e.label, read: inRow(sheet, e.find, e.pattern || /\$\s?([\d,]*\.?\d+)/) }));
+// A line whose one price holds material and labor together: the night differential cannot tell its labor by itself.
+export const allIn = (l) => ({ ...l, allIn: true });
+export const extraLines = (list, x, r, src) => list.filter((e) => n0(x[e.key])).map((e) => (e.allIn ? allIn : (l) => l)(line(e.group || 'Labor', e.label, n0(x[e.key]), e.unit, r[`x_${e.key}`], src)));
+
+// Finishes a trade: the night differential, then Overhead & Insurance (not on Demolition or Concrete Cutting), then the hotel, which
+// carries no Overhead & Insurance. The night differential is on labor only: never on material, rentals, lifts or add-ons. The labor
+// inside an all-in price is what the estimator enters; until then that part is left unpriced.
 // Returns the lines, the price (whole dollars, rounded up) and whether every line is priced.
 export function finish(lines, { r, job = {}, input = {}, overhead = true, where }) {
-  const out = lines.filter((l) => l.amount === null || l.amount > 0);
-  const base = sum(out);
-  if (job.mall && base) out.push(pctLine('Extras', 'Mall/night differential', base, r.mall, `${where}: OVERALL RULES`));
-  const days = n0(input.hotelDays);
-  if (job.far && days) out.push(line('Extras', `Hotel: ${fmt(days)} day${days === 1 ? '' : 's'} × ${r.rooms === null ? '?' : fmt(r.rooms, 0)} rooms`, days * (r.rooms ?? 0), 'room-day', r.rooms === null ? null : r.hotel, `${where}: OVERALL RULES`));
+  const kept = lines.filter((l) => l.amount === null || l.amount > 0), out = kept.map(({ allIn: _, ...l }) => l);
+  if (job.mall) {
+    const labor = sum(kept.filter((l) => l.group === 'Labor' && !l.allIn)), mixed = kept.some((l) => l.allIn), given = mixed ? n0(input.nightLabor) : 0;
+    if (labor + given) out.push(pctLine('Extras', 'Night differential, on labor only', labor + given, r.mall, `${where}: OVERALL RULES`));
+    if (mixed && !given) out.push(pctLine('Extras', 'Night differential on the labor inside the all-in prices (labor not entered)', 0, null, `${where}: OVERALL RULES`));
+  }
   if (overhead) { const s = sum(out); if (s) out.push(pctLine('Extras', 'Overhead & Insurance', s, r.overhead, `${where}: OVERALL RULES`)); }
+  const days = n0(input.hotelDays);
+  if (job.far && days) out.push(line('Extras', `Hotel: ${fmt(days)} night${days === 1 ? '' : 's'} × ${r.rooms === null ? '?' : fmt(r.rooms, 0)} rooms (no Overhead & Insurance)`, days * (r.rooms ?? 0), 'room-night', r.rooms === null ? null : r.hotel, `${where}: OVERALL RULES`));
   const complete = out.every((l) => l.amount !== null);
   return { lines: out, total: out.length ? wholeUp(sum(out)) : 0, complete };
 }

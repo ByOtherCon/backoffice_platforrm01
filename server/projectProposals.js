@@ -88,12 +88,12 @@ export async function previewPdf(projectId, b) {
   let number = text(b?.number, 'Number', { max: 40, required: false }), rev = 0;
   if (b?.proposalId) { const [x] = await q('SELECT number, (SELECT COALESCE(MAX(rev),-1)+1 FROM project_proposal_revisions WHERE proposal_id=pp.id) AS next FROM project_proposals pp WHERE id=$1 AND project_id=$2', [b.proposalId, projectId]); if (!x) throw new HttpError(404, 'Proposal not found.'); number = x.number; rev = x.next; }
   const spec = specOf(p, number, input, rev);
-  return { bytes: await proposalPdf(spec, (await getTemplate()).bytes, { preview: true }), name: `Preview - ${cleanFileName(`${number} ${input.title}`)}.pdf` };
+  return { bytes: await proposalPdf(spec, (await getTemplate('co')).bytes, { preview: true }), name: `Preview - ${cleanFileName(`${number} ${input.title}`)}.pdf` };
 }
 
 // Makes the .docx and .pdf of one revision and keeps them as project documents (copied to the project's SharePoint folder too).
 async function makeFiles(user, p, number, input, rev) {
-  const spec = specOf(p, number, input, rev), tpl = await getTemplate();
+  const spec = specOf(p, number, input, rev), tpl = await getTemplate('co');
   const [docx, pdf] = await Promise.all([proposalDocx(spec, tpl.bytes), proposalPdf(spec, tpl.bytes)]);
   const d = input.date, stem = cleanFileName(`byOther Proposal-${[p.proposal_id, number, input.title].filter(Boolean).join('_')}_${d.slice(5, 7)}-${d.slice(8, 10)}-${d.slice(0, 4)}${rev ? ` Rev ${rev}` : ''}`);
   const made = [];

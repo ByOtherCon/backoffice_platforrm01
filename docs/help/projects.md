@@ -46,7 +46,7 @@ Under the project name you see its contract code (C plus a number), and its GC, 
 The project has these tabs:
 
 - **Trade Overview** — each trade, with its description in small print under the name, its original contract, approved change orders, billing, cost and profit. Trades, change orders and proposals can be added from here.
-- **Change Orders** — change orders and the proposals we write on the official template.
+- **Change Orders** — change orders and the proposals we write on the change order template.
 - **Labor** — hours from the time clock and the jobsite location.
 - **Costs & Payables** — subcontractors, vendor invoices, deliveries and labor cost.
 - **Progress Billing** — invoices to the GC, payments, retainage and billing notes.
@@ -159,6 +159,8 @@ Click **Add To Project**. Each trade kept as a change order gets its own change 
 1. Click **New Proposal / Change Order** on **Change Orders**, or **+ Proposal** on **Trade Overview**.
 2. Fill **Title**, **Number** and **Date**. For each trade, pick the **Trade** and fill **Price**, **Scope** (one line per bullet) and **Exclusions / Notes**. **+ Add Trade** adds another.
 3. Click **Preview PDF** and check it. Then click **Save Proposal**.
+
+The Word file and PDF are made on the **Change Order Template** the owner loads in Admin, **AI Estimating**, or on the proposal template until one is loaded.
 
 **Edit** saves a new revision; earlier files stay. Use **Mark Sent**, **Mark Rejected** or **Mark Approved**. Mark Approved asks for the **Approved Date** and adds one approved change order per trade.
 

@@ -50,10 +50,32 @@ export async function callClaude({ userId, kind, label = null, system, bytes, mi
 // ------------------------------------------------------------------ conversations (the estimating chat)
 const baseHeaders = () => ({ 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', ...(process.env.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': process.env.ANTHROPIC_WORKSPACE_ID } : {}) });
 const said = async (res) => res.json().then((j) => String(j?.error?.message || j?.error?.type || '').replace(/\s+/g, ' ').slice(0, 300)).catch(() => '');
-// Estimate With AI always runs on Claude Opus 5.6 at high effort (the owner's rule; Opus 5.5 until Dec 23): no setting or fallback swaps it
-// for another model. Opus 5.6 needs the Anthropic organization to keep data 30 days (no zero data retention); the service says so if not.
-export const ESTIMATE_MODEL = 'claude-opus-5-6', ESTIMATE_EFFORT = 'high';
-export const chatModel = () => ESTIMATE_MODEL;
+// The model and effort Estimate With AI runs on. The owner chooses them in Admin, AI Estimating (app_settings 'estimate_model'); until then
+// it runs on the first model below at high effort. A change reaches a running conversation with its next answer. Every model here takes
+// the same request (adaptive thinking, effort, the thinking-binding beta); the newer models need the Anthropic organization to keep data
+// 30 days (no zero data retention), and the service says so if not. There is no fallback model: a refusal is shown to the estimator.
+export const ESTIMATE_MODELS = [
+  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6', note: 'The default. Strong at reading plans and pricing, at $4 in / $20 out per million tokens.' },
+  { id: 'claude-fable-5-2', label: 'Claude Fable 5.2', note: 'Anthropic\'s most capable model. About twice the cost of Opus ($8 / $40) and slower on a full plan set.' },
+  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', note: 'The earlier Opus, at the same price as Opus 5.6.' },
+  { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6', note: 'Half the price of Opus ($2 / $10) and quicker; less careful on large plan sets.' },
+];
+export const ESTIMATE_EFFORTS = ['medium', 'high', 'xhigh', 'max'];
+export const ESTIMATE_MODEL = ESTIMATE_MODELS[0].id, ESTIMATE_EFFORT = 'high';
+export const modelLabel = (id) => ESTIMATE_MODELS.find((m) => m.id === id)?.label || id;
+export async function estimateSetup() {
+  const [s] = await q(`SELECT value FROM app_settings WHERE key='estimate_model'`); const v = s?.value || {};
+  const model = ESTIMATE_MODELS.some((m) => m.id === v.model) ? v.model : ESTIMATE_MODEL, effort = ESTIMATE_EFFORTS.includes(v.effort) ? v.effort : ESTIMATE_EFFORT;
+  return { model, label: modelLabel(model), effort, custom: !!s, setAt: v.setAt ?? null, setBy: v.setBy ?? null };
+}
+export async function saveEstimateSetup(user, body) {
+  const model = String(body?.model || ''), effort = String(body?.effort || '');
+  if (!ESTIMATE_MODELS.some((m) => m.id === model)) throw bad('Choose one of the models in the list.');
+  if (!ESTIMATE_EFFORTS.includes(effort)) throw bad('Choose an effort: medium, high, xhigh or max.');
+  await q(`INSERT INTO app_settings(key,value) VALUES ('estimate_model',$1) ON CONFLICT (key) DO UPDATE SET value=$1, updated_at=now()`, [{ model, effort, setAt: new Date().toISOString(), setBy: user.name || user.email }]);
+  return estimateSetup();
+}
+export const chatModel = async () => (await estimateSetup()).model;
 // Sends a file to the AI service once, so a long conversation can keep referring to it instead of sending it again every time.
 export async function uploadAiFile(filePath, name, mime = 'application/pdf') {
   if (!aiConnected()) throw new HttpError(503, 'AI is not connected yet. Connect the Anthropic API key on the server.');
@@ -65,12 +87,13 @@ export async function uploadAiFile(filePath, name, mime = 'application/pdf') {
 // One answer in a conversation, streamed. `onText` gets each piece of text as it arrives; `onThinking` is called while the model is
 // working something through before it writes. Returns the full content blocks exactly as the service sent them (thinking included: they go
 // back unchanged on the next request), why it stopped, and what it used. The model thinks as much as the task needs (adaptive) at the
-// effort given; Opus 5.6 cannot turn thinking off. Earlier thinking is checked against the conversation it came from: when the instructions
-// or the estimating sheet changed since (they are read fresh for every answer), or a chat began on Opus 5.5, that earlier thinking is left out
+// effort given (both from the Admin setting unless passed); thinking cannot be turned off on these models. Earlier thinking is checked against the conversation it came from: when the instructions
+// or the estimating sheet changed since (they are read fresh for every answer), or the chat began on another model, that earlier thinking is left out
 // instead of the request being refused ("drop_block"). The answer still sees every message and file.
-export async function streamClaude({ userId, kind, label = null, system, messages, tools = [], maxTokens = 64000, effort = ESTIMATE_EFFORT, onText = () => {}, onThinking = () => {} }) {
+export async function streamClaude({ userId, kind, label = null, system, messages, tools = [], maxTokens = 64000, model = null, effort = null, onText = () => {}, onThinking = () => {} }) {
   if (!aiConnected()) throw new HttpError(503, 'AI is not connected yet. Connect the Anthropic API key on the server.');
-  const model = chatModel(), body = { model, max_tokens: maxTokens, stream: true, thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } }, output_config: { effort }, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages, ...(tools.length ? { tools } : {}) };
+  const setup = await estimateSetup(); model ||= setup.model; effort ||= setup.effort;
+  const body = { model, max_tokens: maxTokens, stream: true, thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } }, output_config: { effort }, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages, ...(tools.length ? { tools } : {}) };
   const ctl = new AbortController(); let idle; const alive = () => { clearTimeout(idle); idle = setTimeout(() => ctl.abort(), 5 * 60000); }; alive();
   const send = () => fetchImpl('https://api.anthropic.com/v1/messages', { method: 'POST', signal: ctl.signal, headers: { ...baseHeaders(), 'content-type': 'application/json', 'anthropic-beta': 'thinking-binding-controls-2026-08-01' }, body: JSON.stringify(body) });
   const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: null }; const blocks = []; let stop = null, served = model;
@@ -102,7 +125,7 @@ export async function streamClaude({ userId, kind, label = null, system, message
 
 // Counts the tokens of a request without running it (no charge). Used to find which file the AI service cannot read.
 export async function countTokens({ system, messages }) {
-  const res = await fetchImpl('https://api.anthropic.com/v1/messages/count_tokens', { method: 'POST', signal: AbortSignal.timeout(180000), headers: { ...baseHeaders(), 'content-type': 'application/json' }, body: JSON.stringify({ model: chatModel(), system, messages }) });
+  const res = await fetchImpl('https://api.anthropic.com/v1/messages/count_tokens', { method: 'POST', signal: AbortSignal.timeout(180000), headers: { ...baseHeaders(), 'content-type': 'application/json' }, body: JSON.stringify({ model: await chatModel(), system, messages }) });
   if (res.ok) return { ok: true, tokens: (await res.json().catch(() => ({})))?.input_tokens ?? null };
   return { ok: false, status: res.status, message: await said(res) };
 }

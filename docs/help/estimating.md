@@ -158,11 +158,11 @@ The **Send Bid Date** bookmark does the same in one click: drag it to your bookm
 5. Click **Create Final Proposal** to save the Word and PDF on the lead as the next version.
 
 - **New Conversation** starts a fresh chat; the old one stays on the lead.
-- **Estimating Instructions**, **Needs Update List** and **What The AI Learned** show what the AI follows and has learned.
-- The chat always runs on Claude Opus 5.6 at high effort. The line under the title says so.
+- **Estimating Instructions**, **Needs Update List** and **What The AI Learned** show what the AI follows and has learned. The instructions are changed in Admin, AI Estimating; the owner still marks items **Updated** in the **Needs Update List** here.
+- The lines under the title show what is in use: **Pricing from** names the estimating sheet version, and the **AI** line names the Claude model and effort and the instructions version. The owner chooses all of them, and the proposal template, in Admin, **AI Estimating**; the owner and Sub Admins get a link to it under those lines.
 - The owner also sees what each answer cost, next to its time, and what the whole conversation has cost so far.
 - A conversation keeps the instructions it started with: the estimating sheet, the **Estimating Instructions** and **What The AI Learned** as they were at its first message. If any of them changes while the conversation is going, the AI is given the new version once, with the next message, and says what changed and whether a price it already gave would change. It does not reprice on its own; ask it to.
-- What an estimator types in the chat ("use $2.40 for drywall on this job") counts for that conversation only. To change a price for every job, change the estimating sheet in SharePoint or the **Estimating Instructions**.
+- What an estimator types in the chat ("use $2.40 for drywall on this job") counts for that conversation only. To change a price for every job, put a new version of the estimating sheet in SharePoint and have the owner choose it in Admin, **AI Estimating**.
 - **New Conversation** starts with the instructions as they are now.
 
 ### See past jobs and a rough price
@@ -176,7 +176,7 @@ Click **Past Jobs** in the estimating chat. It needs the lead's **Square Feet**.
 
 ### Price a takeoff with the Price Calculator
 
-The **Price Calculator** prices a job by the estimating sheet with no AI and no AI cost. It reads every rate from the Excel estimating sheet in SharePoint (ByOther, Estimating Sheet), so a new version of the sheet with new prices is used as soon as it is in the folder. The AI still reads the plans and writes the scope.
+The **Price Calculator** prices a job by the estimating sheet with no AI and no AI cost. It reads every rate from the Excel estimating sheet in SharePoint (ByOther, Estimating Sheet): the version the owner chose in Admin, **AI Estimating**. A new version with new prices is used once it is chosen there. Until a version is chosen, the calculator uses the highest version in the folder. The AI still reads the plans and writes the scope.
 
 1. In the estimating chat, click **Price Calculator**. The lead's trades are ticked to start with.
 2. Tick **Enclosed Mall Or Night Work** and **More Than 60 Miles From Davenport, FL 33897** when they apply.
@@ -224,12 +224,13 @@ How it prices, by the sheet:
 - The clean-up declines a New lead two days after its bid date, after 7 working days if nobody takes it up, and a Tier 3 or 4 lead when its week is over. Why: the Bid Opportunities list stays short and current. The numbers can be changed on Insights.
 - Accepted or Started work with nothing submitted shows Lead is expiring three days after the bid date and becomes Decided Not To Submit five days after. Why: unfinished work should not sit on the trackers.
 - The clean-up never moves a lead with no due date, a lead brought back or taken on by hand after its bid date, or anything submitted. Why: those were done on purpose.
-- Only the owner and Sub Admins change the clean-up rules and the target margin. Only the owner changes the AI instructions and the proposal template. Why: these affect every estimator's work.
+- Only the owner and Sub Admins change the clean-up rules and the target margin. Only the owner changes the estimating sheet version, the Claude model, the AI instructions and the templates, in Admin, AI Estimating. Why: these affect every estimator's work.
 - Keep your calendar link private. Why: anyone with the link can see the bid list.
-- The estimating chat always runs on Claude Opus 5.6 at high effort, with no setting to change it. Why: the owner chose the strongest model for pricing, and every estimate should come from the same one.
+- The estimating chat runs on the one Claude model and effort the owner chooses in Admin, AI Estimating, for every conversation, with no fallback model. A change reaches open conversations with their next answer; that answer sends the plans again without the saved copy (the cache belongs to one model) and without the earlier working out, so it costs more, and it is best to change the model between estimates. Why: the owner decides the trade-off between care and cost, and every estimate at a given time comes from the same model.
 - Only the owner sees what an answer cost. Why: AI spending is the owner's to watch.
 - A conversation keeps the instructions it started with, and a later change reaches it as a note with the next message. Why: the plans stay in the AI's short-term memory, which keeps each answer cheap, and the AI's earlier reasoning stays valid, so a price change in the middle of an estimate is announced, not missed.
 - Every preview gets the Math Check, and it never changes a price by itself. Why: the AI can make an arithmetic slip or use a rate that is not on the sheet; the estimator decides, with the numbers in front of them.
+- The AI, the Price Calculator and the Math Check price from the estimating sheet version the owner chose; once one is chosen, the other files in the folder are not read (until then every file is read, and the calculator uses the highest version). Why: a new version can wait in the folder until it is ready, and every estimate uses the same prices.
 - The Price Calculator takes every rate from the Excel estimating sheet in SharePoint and never a number of its own. Why: the sheet is the only pricing authority; a rate it cannot find is flagged, not guessed.
 - Takeoff matches are kept for the whole company. Why: PlanSwift names repeat from job to job, so each one is matched once.
 - The Past Jobs Check compares prices per square foot with byOther's own submitted proposals and never changes a price. Why: a price far from what we usually send is worth a second look, but the job may really be different; the estimator decides.

@@ -1,4 +1,4 @@
-// Estimate With AI: the conversation between an estimator and the AI (Claude Opus 5.6, high effort) on one lead. It reads the lead's
+// Estimate With AI: the conversation between an estimator and the AI (the model chosen in Admin, AI Estimating) on one lead. It reads the lead's
 // plans and any file attached here (PlanSwift takeoff, photos, documents, a proposal to check, revised plans), follows byOther's own
 // estimating instructions, and shows each proposal as a PREVIEW first: the pricing method of each trade, flagged items, items the
 // estimating sheet does not cover, and a Create Final Proposal button that saves the Word and PDF as a new version on the lead.
@@ -7,6 +7,7 @@ import { h, notice, guard, modal } from '/ui.js';
 import { learningModal } from '/aiVsSubmitted.js';
 import * as past from '/pastjobs.js';
 import * as calc from '/calc.js';
+import { instructionsModal } from '/estadmin.js';
 let C;
 export const init = (c) => { C = c; calc.init(c); };
 const api = (...a) => C.api(...a);
@@ -120,14 +121,9 @@ export async function estimateChatView(oppId, canWrite) {
     const plans = data.plans.length ? h('div', {}, data.plans.map((p) => h('div', { class: 'chat-plan' }, p.name, h('span', { class: 'muted' }, `${mb(p.size)}${p.zip ? ' · the PDFs inside are read' : ''}${p.missing ? ' · not found in SharePoint' : ''}`))))
       : h('p', { class: 'muted', style: 'margin:.2rem 0' }, 'No plans on this lead yet. Upload them and they are saved to the lead once; or ask a question without plans.');
     const up = h('input', { type: 'file', accept: '.pdf,.zip', style: 'display:none', onchange: guard(err, async () => { const f = up.files[0]; up.value = ''; if (!f) return; notice(err, `Uploading ${f.name}…`, 'ok'); await C.uploadFile(`/opportunities/${oppId}/plans`, f); notice(err, `${f.name} is saved on the lead and will be read with your next message.`, 'ok'); data = await load(); drawSide(); }) });
-    // the official proposal template the files are made from: everyone can download it, the owner can load a newer one
-    const sup = C.state.user?.role === 'Super Admin', tp = data.template;
-    const tplUp = h('input', { type: 'file', accept: '.docx', style: 'display:none', onchange: guard(err, async () => { const f = tplUp.files[0]; tplUp.value = ''; if (!f) return;
-      if (!confirm(`Use ${f.name} as the proposal template from now on?\n\nIt has to keep the "GC Name: Project Name – Project Location" line, the "Scope:" line and the table row with the trade, bullet lines and "$". Proposals already saved are not changed.`)) return;
-      const r = await C.uploadFile('/estimating/proposal-template', f); notice(err, `${r.name} is now the proposal template. The next proposal uses it.`, 'ok'); data = await load(); drawSide(); }) });
-    const template = tp ? h('div', { style: 'margin-top:.7rem' }, h('label', {}, 'Proposal template'), h('div', { class: 'chat-plan' }, tp.name, h('span', { class: 'muted' }, tp.custom ? ` · loaded ${when(tp.updatedAt)}${tp.updatedBy ? ' by ' + tp.updatedBy : ''}` : ' · the official template'), '  ',
-      h('a', { href: '/api/estimating/proposal-template/file', target: '_blank', rel: 'noopener' }, 'Download'),
-      sup ? [' ', tplUp, h('button', { class: 'small', type: 'button', onclick: () => tplUp.click() }, 'Load A New Template'), tp.custom ? [' ', h('button', { class: 'small', type: 'button', onclick: guard(err, async () => { if (!confirm('Go back to the original proposal template?')) return; await api('DELETE', '/estimating/proposal-template'); data = await load(); drawSide(); }) }, 'Back To The Original')] : ''] : '')) : '';
+    // the proposal template the files are made from: shown and downloadable here; the owner changes it in Admin, AI Estimating
+    const tp = data.template, template = tp ? h('div', { style: 'margin-top:.7rem' }, h('label', {}, 'Proposal template'), h('div', { class: 'chat-plan' }, tp.name, h('span', { class: 'muted' }, tp.custom ? ` · loaded ${when(tp.updatedAt)}` : ' · the original template'), '  ',
+      h('a', { href: '/api/estimating/proposal-template/file', target: '_blank', rel: 'noopener' }, 'Download'))) : '';
     side.replaceChildren(h('div', { class: 'card chat-side' },
       h('div', { class: 'row spread' }, h('label', { style: 'margin:0' }, 'Plans the AI reads'), canWrite ? h('span', {}, up, h('button', { class: 'small', type: 'button', onclick: () => up.click() }, data.plans.length ? 'Add Plans' : 'Upload Plans'), data.plans.length ? [' ', h('button', { class: 'small', type: 'button', title: 'Drop in a new set of plans: the AI compares it with the current set and lists the changes. The original proposal is kept; a revised one is saved as a revision.', onclick: () => pickFile('revised') }, 'Add Revised Plans')] : '') : ''), plans,
       latest.latestPdf || latest.latestWord || (latest.gcs || []).length ? h('div', { style: 'margin-top:.7rem' }, h('label', {}, 'Latest proposal'),
@@ -136,7 +132,7 @@ export async function estimateChatView(oppId, canWrite) {
   };
   // the line under the title: the model, what this conversation has cost so far (owner only) and the instructions it follows; redrawn with every answer
   const modelLine = h('p', { class: 'muted', style: 'font-size:13px;margin:.4rem 0 0' });
-  const drawModel = () => { modelLine.textContent = `AI: Claude Opus 5.6, ${data.effort || 'high'} effort${data.chatCost != null ? ` · this conversation cost $${Number(data.chatCost).toFixed(2)}` : ''} · Following: ${data.instructions.label}${data.instructions.updatedAt ? ' · updated ' + when(data.instructions.updatedAt) + (data.instructions.updatedBy ? ' by ' + data.instructions.updatedBy : '') : ''}.`; };
+  const drawModel = () => { modelLine.textContent = `AI: ${data.modelLabel || data.model}, ${({ xhigh: 'extra high' })[data.effort] || data.effort || 'high'} effort${data.chatCost != null ? ` · this conversation cost $${Number(data.chatCost).toFixed(2)}` : ''} · Following: ${data.instructions.label}${data.instructions.updatedAt ? ' · updated ' + when(data.instructions.updatedAt) + (data.instructions.updatedBy ? ' by ' + data.instructions.updatedBy : '') : ''}.`; };
   const draw = (stick) => {
     drawModel();
     list.replaceChildren(...(data.messages.length ? data.messages.map(bubble) : [h('div', { class: 'chat-empty' }, h('h2', {}, 'Estimate this job with the AI'),
@@ -191,7 +187,7 @@ export async function estimateChatView(oppId, canWrite) {
   // a new conversation starts with the next message; the one on screen stays saved on the lead
   const newChat = () => { if (data.messages.length && !confirm('Start a new conversation? This one stays saved on the lead and you can come back to it.')) return; startNew = true; data = { ...data, messages: [], working: false, chatCost: data.chatCost != null ? 0 : undefined }; draw(false); box.focus(); };
   const pick = data.chats.length > 1 ? h('select', { onchange: (e) => { C.state.estChatId = e.target.value; C.render(); } }, data.chats.map((c, k) => h('option', { value: c.id }, `${k === 0 ? 'Latest conversation' : 'Conversation'} · started ${when(c.startedAt)} · ${c.messages} messages`))) : ''; if (pick) pick.value = data.chatId;
-  const instr = h('button', { class: 'small', type: 'button', onclick: () => instructionsModal().catch((e) => notice(err, e.message)) }, 'Estimating Instructions');
+  const instr = h('button', { class: 'small', type: 'button', onclick: () => instructionsModal({ editable: false }).catch((e) => notice(err, e.message)) }, 'Estimating Instructions');
   const needs = h('button', { class: 'small', type: 'button', title: 'Items the AI could not find in the estimating sheet, from every job', onclick: () => needsUpdateModal().catch((e) => notice(err, e.message)) }, 'Needs Update List');
   // the Price Calculator (no AI): its prices go in the chat box for the estimator to send
   const toBox = (t) => { box.value = box.value.trim() ? `${box.value.trim()}\n\n${t}` : t; box.focus(); box.dispatchEvent(new Event('input')); };
@@ -205,17 +201,18 @@ export async function estimateChatView(oppId, canWrite) {
     data.aiConnected ? '' : h('p', { class: 'err' }, 'AI is not connected yet. The owner adds the Anthropic API key on the server; then this works.'),
     sheetLine(data.sheet),
     modelLine,
+    ['Super Admin', 'Sub Admin'].includes(C.state.user?.role) ? h('p', { class: 'muted', style: 'font-size:13px;margin:.1rem 0 0' }, 'The sheet version, model, instructions and templates are chosen in ', h('a', { href: '#/admin/estimating' }, 'Admin, AI Estimating'), '.') : '',
     tradesCard(), side, list, err,
     chips, h('div', { class: 'chat-compose' }, attach, box, send), h('p', { class: 'muted', style: 'font-size:12px;margin:.3rem 0 0' }, 'Enter sends, Shift+Enter starts a new line. Attach a PlanSwift takeoff, photos, a proposal to check, or revised plans. Every proposal shows as a preview first; the Word and PDF are made when you press Create Final Proposal. The first answer on a full plan set can take a few minutes.'))]);
 }
 
-// The estimating sheet the AI prices from: every file in the Estimating Sheet folder in SharePoint, by name and date, so it is clear which is in use.
+// The estimating sheet the AI prices from (the version chosen in Admin, or every file in the Estimating Sheet folder), by name and date.
 function sheetLine(sh) {
   if (!sh || !sh.connected) return '';
   const open = sh.folderUrl ? h('a', { href: sh.folderUrl, target: '_blank', rel: 'noopener' }, 'Open The Estimating Sheet Folder') : '';
   return h('div', { class: 'muted', style: 'font-size:13px;margin:.2rem 0 0' },
-    sh.files.length ? [h('strong', { style: 'color:var(--ink)' }, 'Pricing from: '), sh.files.map((f, k) => [k ? ' · ' : '', h('a', { href: f.webUrl, target: '_blank', rel: 'noopener' }, f.name), ` (changed ${when(f.modified)})`]), '  ', open]
-      : [h('strong', { class: 'err', style: 'display:inline' }, 'No estimating sheet in SharePoint yet. '), 'Put the current pricing file (Excel) in the Estimating Sheet folder. ', open],
+    sh.files.length ? [h('strong', { style: 'color:var(--ink)' }, sh.chosen ? 'Pricing from: ' : 'Pricing from (no version chosen in Admin, every file is read): '), sh.files.map((f, k) => [k ? ' · ' : '', h('a', { href: f.webUrl, target: '_blank', rel: 'noopener' }, f.name), ` (changed ${when(f.modified)})`]), '  ', open]
+      : [h('strong', { class: 'err', style: 'display:inline' }, 'No estimating sheet in SharePoint yet. '), 'Put the current pricing file (Excel) in the Estimating Sheet folder, then choose it in Admin, AI Estimating. ', open],
     sh.problems.length ? h('div', { class: 'err' }, sh.problems.join(' ')) : '');
 }
 
@@ -227,26 +224,7 @@ async function needsUpdateModal() {
       h('tbody', {}, rows.map((r) => h('tr', {}, h('td', {}, r.trade || '—'), h('td', { style: 'white-space:normal;font-weight:600' }, r.item), h('td', { style: 'white-space:normal' }, r.note || '—'), h('td', { style: 'white-space:normal' }, r.job || '—'), h('td', { class: 'n' }, String(r.seen)),
         h('td', {}, sup ? h('button', { class: 'small', type: 'button', title: 'The estimating sheet now covers this item', onclick: guard(msg, async () => { await api('POST', `/estimating/needs-update/${r.id}/done`); await draw(); }) }, 'Updated') : '')))))) : h('p', { class: 'muted' }, 'Nothing is waiting. Every item the AI priced was in the estimating sheet.')); };
   await draw();
-  const bg = modal('Estimating Sheet: Needs Update', h('div', {}, h('p', { class: 'muted' }, 'Items the AI could not find in the estimating sheet, with how it priced them this time. Add them to the sheet, load the new sheet in Estimating Instructions, then mark them Updated.', sup ? '' : ' Only the owner marks items updated.'),
+  const bg = modal('Estimating Sheet: Needs Update', h('div', {}, h('p', { class: 'muted' }, 'Items the AI could not find in the estimating sheet, with how it priced them this time. Add them to the sheet, put the new version in the Estimating Sheet folder and choose it in Admin, AI Estimating, then mark them Updated.', sup ? '' : ' Only the owner marks items updated.'),
     body, msg, h('div', { class: 'row', style: 'margin-top:.8rem;justify-content:flex-end;gap:.5rem' }, h('a', { class: 'chat-file', href: '/api/estimating/needs-update/report.pdf', target: '_blank', rel: 'noopener' }, h('strong', {}, 'Download Report'), ' (PDF)'), h('button', { type: 'button', onclick: () => bg.remove() }, 'Close'))));
 }
 
-// The instructions the AI follows. Everyone can read them. The app cannot see the estimating file kept in Claude chats, so when that file
-// changes the owner loads the new one here (from the file, or pasted) and names the version; every conversation uses it from then on.
-async function instructionsModal() {
-  const d = await api('GET', '/estimating/instructions'), sup = C.state.user?.role === 'Super Admin', msg = h('div');
-  const ta = h('textarea', { rows: 20, style: 'font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px', disabled: sup ? null : true }); ta.value = d.text;
-  const label = h('input', { placeholder: 'For example: Estimating 2.42', value: d.custom && d.label !== 'Edited in the app' ? d.label : '', disabled: sup ? null : true });
-  const pick = (append) => { const f = h('input', { type: 'file', accept: '.xlsx,.docx,.md,.markdown,.txt,.csv', style: 'display:none', onchange: guard(msg, async () => { const file = f.files[0]; if (!file) return; notice(msg, `Reading ${file.name}…`, 'ok');
-    const r = await C.uploadFile('/estimating/instructions/file', file); ta.value = append ? `${ta.value.trim()}\n\n---\n\n${r.text}` : r.text; if (!label.value) label.value = file.name.replace(/\.[^.]+$/, '');
-    notice(msg, `${file.name} was read (${r.text.length.toLocaleString()} characters) and ${append ? 'added to the end' : 'put in place of the text'}. Look it over, then press Save Instructions. Nothing changes until you save.`, 'ok'); }) }); document.body.append(f); f.click(); setTimeout(() => f.remove(), 60000); };
-  const bg = modal('Estimating Instructions', h('div', {},
-    h('p', { class: 'muted' }, h('strong', {}, `In use: ${d.label}`), d.updatedAt ? ` · updated ${when(d.updatedAt)}${d.updatedBy ? ' by ' + d.updatedBy : ''}` : '', '. ',
-      'Prices: the AI also reads every file in the Estimating Sheet folder in SharePoint (ByOther / Estimating Sheet) with each answer, and uses those prices where they differ from the text below. To change prices, replace the Excel file in that folder; the chat page shows which file is in use. ', sup ? 'For rules that are not in that file, load a file here (Excel, Word, text or Markdown) or paste it, name the version, and save.' : 'Only the owner can change the text below.'),
-    sup ? h('div', { class: 'row', style: 'gap:.5rem;flex-wrap:wrap;margin:.4rem 0;align-items:flex-end' }, h('div', { style: 'flex:1;min-width:14rem' }, h('label', {}, 'Version name'), label),
-      h('button', { type: 'button', class: 'small', title: 'Replaces everything in the box with the text of a file (Excel, Word, text or Markdown).', onclick: () => pick(false) }, 'Replace With A File'),
-      h('button', { type: 'button', class: 'small', title: 'Keeps what is in the box and adds the text of a file after it, for example a new pricing guide.', onclick: () => pick(true) }, 'Add A File To The End')) : '',
-    ta, msg, h('div', { class: 'row', style: 'margin-top:.8rem;justify-content:flex-end;gap:.5rem' }, h('button', { type: 'button', onclick: () => bg.remove() }, 'Close'),
-      sup && d.custom ? h('button', { type: 'button', onclick: guard(msg, async () => { if (!confirm('Go back to the original instructions? Your edited text is discarded.')) return; await api('PUT', '/estimating/instructions', { reset: true }); bg.remove(); C.render(); }) }, 'Back To The Original') : '',
-      sup ? h('button', { type: 'button', class: 'primary', onclick: guard(msg, async () => { await api('PUT', '/estimating/instructions', { text: ta.value, label: label.value }); bg.remove(); C.render(); }) }, 'Save Instructions') : '')), { mode: 'edit' });
-}

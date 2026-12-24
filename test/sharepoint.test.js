@@ -694,3 +694,34 @@ test('the bid set: the BID SET plans in the job folder (or the plans uploaded on
   await q(`INSERT INTO app_users(email,name,role,password_hash) SELECT 'pm2@x.net','pm2','Project Manager',password_hash FROM app_users WHERE email='pm@x.net'`); const outsider = await login('pm2@x.net');
   assert.equal((await call('GET', `/api/projects/${p.id}/bid-set`, null, outsider)).status, 403);
 });
+
+test('Admin, AI Estimating: the owner chooses which file in the Estimating Sheet folder is the sheet; only that one is read, until it is gone', async () => {
+  const ec = await import('../server/estimateChat.js'), { book: calcBook, SHEETS } = await import('./calcbook.js');
+  const dir = find('ByOther', 'Estimating Sheet'); for (const k of kids(dir.id)) drop(k.id);
+  const b = await calcBook(SHEETS()), v30 = add(dir.id, 'Estimating v3.0 - test.xlsx', false, { bytes: b, size: b.length }), v31 = add(dir.id, 'Estimating v3.1 - test.xlsx', false, { bytes: b, size: b.length });
+  add(dir.id, 'notes.pdf', false, { bytes: Buffer.from('%PDF'), size: 4 });
+  const setup = async (who = owner) => call('GET', '/api/estimating/setup', null, who);
+  // no version chosen: every readable file is read, as before
+  let s = (await setup()).body; assert.equal(s.sheet.choice, null); assert.deepEqual(s.sheet.all.map((f) => [f.name, f.version, f.readable, f.used]), [['Estimating v3.1 - test.xlsx', 'v3.1', true, true], ['Estimating v3.0 - test.xlsx', 'v3.0', true, true], ['notes.pdf', null, false, false]]);   // highest version first; a file that is not read is not marked read
+  assert.deepEqual(s.sheet.inUse, ['Estimating v3.0 - test.xlsx', 'Estimating v3.1 - test.xlsx']);
+  assert.equal((await setup(est)).status, 403);
+  assert.equal((await (await import('../server/calc/index.js')).workbookInUse(await ec.estimatingSheet({ fresh: true }))).wb.version, 'v3.1');   // with no choice the calculator uses the highest version
+  // only the owner chooses; a file that cannot be read or is not in the folder is refused
+  assert.equal((await call('PUT', '/api/estimating/setup/sheet', { id: v31.id }, est)).status, 403);
+  assert.match((await call('PUT', '/api/estimating/setup/sheet', { id: [...kids(dir.id)].find((k) => k.name === 'notes.pdf').id }, owner)).body.error, /notes\.pdf cannot be read/);
+  assert.match((await call('PUT', '/api/estimating/setup/sheet', { id: 'nope' }, owner)).body.error, /no longer in the Estimating Sheet folder/);
+  s = (await call('PUT', '/api/estimating/setup/sheet', { id: v31.id }, owner)).body; assert.deepEqual([s.sheet.choice.name, s.sheet.choice.setBy, s.sheet.inUse, s.sheet.problems], ['Estimating v3.1 - test.xlsx', 'owner', ['Estimating v3.1 - test.xlsx'], []]);
+  // the AI, the chat page and the Price Calculator use only the chosen version
+  const sys = await ec.systemPrompt(await ec.estimatingSheet()); assert.match(sys, /## File: Estimating v3\.1 - test\.xlsx/); assert.ok(!/Estimating v3\.0/.test(sys));
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Version Job','GC','Orlando','Accepted','ver1') RETURNING id`);
+  const page = (await call('GET', `/api/opportunities/${lead}/estimate-chat`, null, est)).body; assert.deepEqual([page.sheet.chosen, page.sheet.files.map((f) => f.name)], ['Estimating v3.1 - test.xlsx', ['Estimating v3.1 - test.xlsx']]);
+  assert.equal((await call('GET', `/api/opportunities/${lead}/calc`, null, est)).body.sheet.version, 'v3.1');
+  // back to the earlier version
+  s = (await call('PUT', '/api/estimating/setup/sheet', { id: v30.id }, owner)).body; assert.deepEqual(s.sheet.inUse, ['Estimating v3.0 - test.xlsx']);
+  assert.equal((await call('GET', `/api/opportunities/${lead}/calc`, null, est)).body.sheet.version, 'v3.0');
+  // the chosen file is deleted from the folder: every file is read again, and everyone is told why
+  drop(v30.id); s = (await setup()).body; assert.equal(s.sheet.choice, null); assert.deepEqual(s.sheet.inUse, ['Estimating v3.1 - test.xlsx']);
+  assert.match(s.sheet.problems.join(' '), /The sheet chosen in Admin \(Estimating v3\.0 - test\.xlsx\) is no longer in the Estimating Sheet folder/);
+  s = (await call('PUT', '/api/estimating/setup/sheet', { id: null }, owner)).body; assert.ok(!/chosen in Admin/.test(s.sheet.problems.join(' ')));
+  for (const k of kids(dir.id)) drop(k.id); await ec.estimatingSheet({ fresh: true });
+});

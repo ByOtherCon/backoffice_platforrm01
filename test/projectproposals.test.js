@@ -166,3 +166,17 @@ test('approving checks the number again: a change order added by hand with the s
   assert.equal((await call('PUT', `/api/projects/${pid}/change-orders/${m.body.id}`, { number: 'CO-08' }, owner)).status, 200);
   assert.equal((await call('POST', `/api/projects/${pid}/proposals/${r.body.id}/approve`, { approvedDate: '2026-12-05' }, owner)).status, 200);
 });
+
+test('the change order template from Admin, AI Estimating is used for proposals on a project; until one is loaded the proposal template is used', async () => {
+  const fs = await import('node:fs'), info = async () => (await call('GET', '/api/estimating/co-template', null, owner)).body;
+  let i = await info(); assert.deepEqual([i.custom, i.sameAsProposal, i.name], [false, true, 'byOther Proposal template.docx']);
+  const z = await JSZip.loadAsync(fs.readFileSync(new URL('../server/estimator/proposal-template.docx', import.meta.url))); z.file('word/document.xml', (await z.file('word/document.xml').async('string')).replace('184', '777'));
+  const up = (cookie, bytes, name) => fetch(`${base}/api/estimating/co-template`, { method: 'POST', headers: { cookie, 'x-file-name': name }, body: bytes });
+  const bytes = await z.generateAsync({ type: 'nodebuffer' });
+  assert.equal((await up(pm, bytes, 'CO template.docx')).status, 403); assert.equal((await up(owner, Buffer.from('nope'), 'CO template.docx')).status, 400);
+  const ok = await up(owner, bytes, 'byOther Change Order.docx'); assert.equal(ok.status, 200); i = await info(); assert.deepEqual([i.custom, i.sameAsProposal, i.name], [true, false, 'byOther Change Order.docx']);
+  const r = await call('POST', `/api/projects/${pid}/proposals`, form({ number: 'CO-21', title: 'Lobby soffit' }), owner); assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.ok((await docxText(r.body.files.find((f) => f.name.endsWith('.docx')).id)).includes('777'));
+  assert.equal((await call('DELETE', '/api/estimating/co-template', null, pm)).status, 403);
+  assert.equal((await call('DELETE', '/api/estimating/co-template', null, owner)).body.sameAsProposal, true);
+});

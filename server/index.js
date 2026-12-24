@@ -482,6 +482,15 @@ route('GET', '/api/estimating/proposal-template', async ({ user }) => { estRead(
 route('GET', '/api/estimating/proposal-template/file', async ({ res, user }) => { estRead(user); const t = await ec.getTemplate(); res.writeHead(200, fileHead({ mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', name: t.name })); res.end(t.bytes); return 'sent'; });
 route('POST', '/api/estimating/proposal-template', async ({ req, user }) => { auth.requireRole(user, auth.SUPER); return ec.saveTemplate(user, await readRaw(req), fname(req)); }, { raw: true });
 route('DELETE', '/api/estimating/proposal-template', async ({ user }) => { auth.requireRole(user, auth.SUPER); return ec.resetTemplate(); });
+// Admin, AI Estimating: the sheet version, the model and effort, the instructions and both templates in one place. The owner changes them.
+route('GET', '/api/estimating/setup', async ({ user }) => { auth.requireRole(user, auth.APPROVERS); return ec.setupInfo(user); });
+route('PUT', '/api/estimating/setup/sheet', async ({ user, body }) => { auth.requireRole(user, auth.SUPER); return ec.saveSheetChoice(user, body); });
+route('PUT', '/api/estimating/setup/model', async ({ user, body }) => { auth.requireRole(user, auth.SUPER); await ai.saveEstimateSetup(user, body); return ec.setupInfo(user); });
+// the change order template: used for the proposals and change orders written on a project (the proposal template until one is loaded)
+route('GET', '/api/estimating/co-template', async ({ user }) => { auth.requireRole(user, auth.MANAGE); return ec.templateInfo('co'); });
+route('GET', '/api/estimating/co-template/file', async ({ res, user }) => { auth.requireRole(user, auth.MANAGE); const t = await ec.getTemplate('co'); res.writeHead(200, fileHead({ mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', name: t.name })); res.end(t.bytes); return 'sent'; });
+route('POST', '/api/estimating/co-template', async ({ req, user }) => { auth.requireRole(user, auth.SUPER); return ec.saveTemplate(user, await readRaw(req), fname(req), 'co'); }, { raw: true });
+route('DELETE', '/api/estimating/co-template', async ({ user }) => { auth.requireRole(user, auth.SUPER); return ec.resetTemplate('co'); });
 route('POST', '/api/estimating/instructions/file', async ({ req, user }) => { auth.requireRole(user, auth.SUPER); return ec.readInstructionFile(await readRaw(req), fname(req)); }, { raw: true });
 route('POST', '/api/takeoff/:id/items', async ({ user, params, body }) => tk.addItem(uuid(params.id), (estWrite(user), body)));
 route('PUT', '/api/takeoff/items/:id', async ({ user, params, body }) => { estWrite(user); await tk.updateItem(uuid(params.id), body); return { ok: true }; });

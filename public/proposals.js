@@ -59,7 +59,7 @@ export function proposalForm(p, nextNumber, onSaved, existing = null) {
     } finally { saveBtn.disabled = previewed !== JSON.stringify(body()); }
   });
   const content = h('div', { style: 'min-width:min(52rem,92vw)', oninput: changed, onchange: changed },
-    h('p', { class: 'muted', style: 'font-size:13px;margin:.2rem 0 .6rem' }, `Made on the official proposal template for ${p.project.gc}: ${p.project.name}. Prices print as whole dollars, rounded up.${existing ? ' Saving makes a new revision; the earlier files stay.' : ''}`),
+    h('p', { class: 'muted', style: 'font-size:13px;margin:.2rem 0 .6rem' }, `Made on the change order template (the proposal template until one is loaded in Admin, AI Estimating) for ${p.project.gc}: ${p.project.name}. Prices print as whole dollars, rounded up.${existing ? ' Saving makes a new revision; the earlier files stay.' : ''}`),
     h('div', { class: 'form' }, field('Title', f.title, 'wide'), field('Number', f.number), field('Date', f.date)),
     h('h3', { style: 'margin:.9rem 0 .2rem' }, 'Trades'), rows,
     h('div', { class: 'row spread' }, h('button', { type: 'button', class: 'small', onclick: () => tradeRow() }, '+ Add Trade'), h('span', {}, 'Total: ', total)),
@@ -101,7 +101,7 @@ export function proposalsCard(p, canEdit, reload) {
         h('tbody', {}, data.proposals.map((x) => h('tr', {}, h('td', {}, x.number), h('td', { style: 'white-space:normal' }, x.title), h('td', { style: 'white-space:normal' }, (x.latest?.input?.trades || []).map((t) => t.name).join(', ')),
           h('td', {}, pill(x.status), x.status === 'Approved' ? h('div', { class: 'muted', style: 'font-size:12px' }, day(x.approvedDate)) : ''), h('td', {}, x.latest ? (x.latest.rev ? `Rev ${x.latest.rev}` : 'Original') : '—'),
           h('td', {}, day(x.latest?.input?.date)), h('td', { class: 'n' }, usd(x.latest?.total)), files(x), h('td', {}, actions(x)))))))
-        : h('p', { class: 'muted' }, 'No proposals written on this project yet. New Proposal / Change Order makes one on the official template; Mark Approved turns it into change orders.'));
+        : h('p', { class: 'muted' }, 'No proposals written on this project yet. New Proposal / Change Order makes one on the change order template (the proposal template until one is loaded in Admin, AI Estimating); Mark Approved turns it into change orders.'));
   })();
   box.append(h('h2', {}, 'Proposals And Change Order Proposals'), h('p', { class: 'muted' }, 'Loading…'));
   return box;

@@ -1,14 +1,15 @@
 # Admin
 
-Admin holds the lists every other tab picks from, the company settings, the outside connections, what the AI costs, and these help pages. The Super Admin and Sub Admins see it, and so does anyone with the Admin Lists area (Exec Assistants have it by default).
+Admin holds the lists every other tab picks from, the company settings, the outside connections, what the estimating AI uses, what the AI costs, and these help pages. The Super Admin and Sub Admins see it, and so does anyone with the Admin Lists area (Exec Assistants have it by default).
 
 ## How It Works
 
-Admin has five groups. Click a name under the **Admin** heading to switch.
+Admin has six groups. Click a name under the **Admin** heading to switch.
 
 - **Lists**: vendors, subcontractors, employees, trades and GCs.
 - **Company**: people and access, deleted projects, past records brought in from QuickBooks, time clock rules, lead clean-up rules, company overhead and login time.
 - **Connections**: Google sign-in, the Gmail bid feed, SharePoint, QuickBooks, DocuSign and text messages. Only the Super Admin and Sub Admins see this group.
+- **AI Estimating**: the one place to choose what Estimate With AI uses: the estimating sheet version, the Claude model and effort, the estimating instructions, the proposal template and the change order template. Only the Super Admin and Sub Admins see this group, and only the owner changes it.
 - **AI**: what the AI costs, as it is used and as Anthropic bills it, and who has used how much.
 - **Help**: a page for each tab on how it works and how to fill it out, then the monthly release notes (what changed and why).
 
@@ -19,6 +20,7 @@ Each section folds away under its own title. Click the title to open or close it
 - **Lists**: everyone who can open Admin. Only the owner sees an employee's pay type and rate.
 - **Company**: the owner sees every card. Sub Admins see **Time Clock Rules**, **Lead Clean-Up Rules**, **Company Overhead** and **Login Time**. Everyone else sees **Time Clock Rules**, read only.
 - **Connections**: the owner sees every card. Sub Admins see **Bid Invitations From Gmail** only.
+- **AI Estimating**: the owner and Sub Admins see every card. Only the owner changes them; Sub Admins see what is in use.
 - **AI**: everyone sees **AI Reading (Receipts, Invoices, Plans)**. Only the owner sees **AI Usage And Spending**.
 - **Help**: everyone who can open Admin.
 
@@ -235,6 +237,55 @@ Texts are sent only once the text service is set up on the server.
 
 Times are Eastern. To check, type a 10-digit U.S. mobile number and click **Send A Test Text**. **Last Texts** lists recent texts and whether they were sent.
 
+### Estimating Sheet Version (AI Estimating, Owner Changes It)
+
+Chooses which file in the Estimating Sheet folder in SharePoint (ByOther, Estimating Sheet) is the estimating sheet. The AI, the Price Calculator and the math check all price from that one file.
+
+1. Put the new version of the sheet (for example Estimating v3.1) in the Estimating Sheet folder in SharePoint. Keep the version number in the file name, for example v3.1 or 3.1; the **Version** column reads it from there.
+2. Open this card. Every file in the folder is listed, the highest version number first (files with no version number last), with when it was last changed. The one in use has an **In Use** label.
+3. Click **Use This Version** on the new file. From the next answer on, every conversation prices from it, and an open conversation is told the sheet changed.
+4. To go back, click **Use This Version** on the earlier file. **Read Every File Instead** stops using one chosen file and reads every file in the folder, as the platform did before.
+
+- Once a version is chosen, it stays in use until you choose another, even with a newer file in the folder.
+- Until a version is chosen (the first time, and after **Read Every File Instead**), the AI reads every file in the folder and the Price Calculator uses the highest version. So after this was added, open the card once and press **Use This Version** on the current sheet (Estimating v3.1).
+- If the chosen file is deleted from the folder, every file is read again and the **Estimate With AI** page says so in red until you choose another.
+- The Price Calculator needs an Excel file. Choosing a Word or text file leaves the calculator without rates.
+
+### Claude Model For Estimating (AI Estimating, Owner Changes It)
+
+The model and effort every Estimate With AI conversation runs on.
+
+1. Pick the **Model**. The line under the list says what it is good at and what it costs per million tokens.
+2. Pick the **Effort**: **Medium** is quicker and cheaper, **High** is the starting setting, **Extra High** and **Max** think longer and cost more.
+3. Click **Save Model**. The next answer in every conversation uses it. What each answer costs is in Admin, AI.
+
+### Estimating Instructions (AI Estimating, Owner Changes It)
+
+The scope rules and writing guide the AI follows. The card shows the version name in use, when it was updated and by whom.
+
+1. Click **Edit Instructions**.
+2. Click **Replace With A File** or **Add A File To The End** to load the new instructions (Excel, Word, text or Markdown), or paste them in the box.
+3. Type the **Version name** (for example Estimating 2.42) and click **Save Instructions**. **Back To The Original** returns to the instructions the platform started with.
+
+A conversation keeps the instructions it started with and is told once when they change. Prices come from the estimating sheet, not from this text.
+
+### Proposal Template (AI Estimating, Owner Changes It)
+
+The Word file the proposals made in Estimate With AI (**Create Final Proposal**) are made from, as Word and PDF.
+
+1. Click **Download** to get the template in use, and make your changes in Word.
+2. Keep the **GC Name: Project Name – Project Location** line, the **Scope:** line, and the table whose second row is one trade with its bullet lines and **$**. The platform fills those in.
+3. Click **Load A New Template** and pick the file. A file without those parts is refused and the message says what is missing. **Back To The Original** returns to the template the platform started with.
+
+The PDF takes the logo, the company lines, the footer and the bullet marks from the template; its page layout stays the platform's own. Proposals already saved are not changed.
+
+### Change Order Template (AI Estimating, Owner Changes It)
+
+The Word file for the proposals and change orders written on a project (the Change Orders tab, and **+ Proposal** on Trade Overview). It follows the same rules as the proposal template.
+
+- Until one is loaded, change orders are made on the proposal template, and the card says so.
+- **Load A New Template** loads one. **Use The Proposal Template** stops using it and goes back to the proposal template.
+
 ### AI Reading (AI)
 
 Shows whether AI reading is connected, the tokens used this month and the documents read. There is no monthly limit on AI use.
@@ -282,3 +333,6 @@ Calls, tokens and dollars by person, by task, by person and task, by day, by mon
 - Each AI call keeps the dollar amount worked out when it was made, from Anthropic's list prices. A later price change does not change past calls. Why: the spending should be known as it happens and stay the same afterwards.
 - Anthropic's billed amount is the real number. The platform figure is shown next to it so a gap is easy to see. Why: Anthropic can apply discounts or change a figure later.
 - Connections is shown only to the Super Admin and Sub Admins. Why: these are company-wide settings.
+- Only the owner chooses the estimating sheet version, the Claude model and effort, the estimating instructions and the two templates, all in Admin, AI Estimating. Sub Admins see them read only; the **Estimate With AI** page only shows what is in use. Why: one person sets what every estimate is priced and written from, in one place.
+- When a version of the estimating sheet is chosen, only that file is read; the other files in the folder are ignored until one of them is chosen. If the chosen file is removed, every file is read again and everyone is told. Why: a new version can be put in the folder ahead of time, and an old copy left there can never change a price.
+- Change orders are made on the change order template once one is loaded, and on the proposal template until then. Why: the change order document can look different from a bid proposal, and nothing breaks before it is loaded.

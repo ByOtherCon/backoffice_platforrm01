@@ -127,10 +127,10 @@ test('the plans already on the lead are used: nothing is asked for again, each f
   const ids = await say('Read these plans and list the demolition scope.');
   assert.deepEqual(uploads.map((u) => [u.name, u.head]), [['G-0.0 Cover.pdf', '%PDF-'], ['A-1.0 Floor Plan.pdf', '%PDF-'], ['A-2.0 RCP.pdf', '%PDF-']]);
   const rq = requests[0].body, first = rq.messages[0].content;
-  // always Claude Opus 5.6 at high effort, thinking as much as it needs; never another model. Earlier thinking that no longer matches the
-  // conversation (the sheet or instructions changed, or the chat began on Opus 5.5) is left out instead of the answer being refused.
+  // the starting model and effort until the owner chooses others in Admin, thinking as much as it needs; no fallback model. Earlier thinking
+  // that no longer matches the conversation (the sheet or instructions changed, or the chat began on another model) is left out instead of the answer being refused.
   assert.equal(rq.stream, true); assert.equal(rq.model, 'claude-opus-5-6'); assert.deepEqual(rq.output_config, { effort: 'high' }); assert.deepEqual(rq.thinking, { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } }); assert.equal(rq.fallbacks, undefined); assert.equal(requests[0].headers['anthropic-beta'], 'thinking-binding-controls-2026-08-01');
-  process.env.ANTHROPIC_ESTIMATE_MODEL = 'claude-sonnet-5-5'; assert.equal(ai.chatModel(), 'claude-opus-5-6'); delete process.env.ANTHROPIC_ESTIMATE_MODEL;
+  process.env.ANTHROPIC_ESTIMATE_MODEL = 'claude-sonnet-5-5'; assert.equal(await ai.chatModel(), 'claude-opus-5-6'); delete process.env.ANTHROPIC_ESTIMATE_MODEL;
   assert.match(rq.system[0].text, /byOther Construction — Estimating Skill/); assert.match(rq.system[0].text, /How byOther proposals are written/); assert.deepEqual(rq.system[0].cache_control, { type: 'ephemeral' });
   assert.deepEqual(first.filter((b) => b.type === 'document').map((b) => [b.source.type, b.source.file_id, b.title]), [['file', 'file_1', 'G-0.0 Cover.pdf'], ['file', 'file_2', 'A-1.0 Floor Plan.pdf'], ['file', 'file_3', 'A-2.0 RCP.pdf']]);
   assert.deepEqual(first[2].cache_control, { type: 'ephemeral' });   // the plans are cached for the turns that follow
@@ -428,4 +428,21 @@ test('a conversation keeps the instructions it started with; a change made later
   script = [textAnswer('Fresh.')]; await say('Estimate B.', { newChat: true });
   rq = requests.at(-1).body; assert.notEqual(rq.system[0].text, sys1); assert.match(rq.system[0].text, /Version 2\.43: drywall is now \$2\.25 per SF\./); assert.ok(!rq.messages.some((m) => m.role === 'system'));
   await call('PUT', '/api/estimating/instructions', { reset: true }, owner);
+});
+
+test('Admin, AI Estimating: the model and effort are chosen in one place; only the owner changes them, and the next answer uses them', async () => {
+  const s0 = await call('GET', '/api/estimating/setup', null, owner); assert.equal(s0.status, 200); assert.equal(s0.body.canEdit, true);
+  assert.deepEqual([s0.body.model.model, s0.body.model.label, s0.body.model.effort, s0.body.model.custom], ['claude-opus-5-6', 'Claude Opus 5.6', 'high', false]);
+  assert.deepEqual(s0.body.model.options.map((o) => o.id), ['claude-opus-5-6', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-6']); assert.deepEqual(s0.body.model.efforts, ['medium', 'high', 'xhigh', 'max']);
+  assert.deepEqual([s0.body.proposalTemplate.custom, s0.body.coTemplate.custom, s0.body.coTemplate.sameAsProposal], [false, false, true]); assert.equal(s0.body.sheet.connected, false);
+  for (const who of [est, pm]) assert.equal((await call('GET', '/api/estimating/setup', null, who)).status, 403);
+  assert.equal((await call('PUT', '/api/estimating/setup/model', { model: 'claude-fable-5-2', effort: 'xhigh' }, est)).status, 403);
+  assert.match((await call('PUT', '/api/estimating/setup/model', { model: 'some-other-model', effort: 'high' }, owner)).body.error, /Choose one of the models/);
+  assert.match((await call('PUT', '/api/estimating/setup/model', { model: 'claude-fable-5-2', effort: 'low' }, owner)).body.error, /Choose an effort/);
+  const r = await call('PUT', '/api/estimating/setup/model', { model: 'claude-fable-5-2', effort: 'xhigh' }, owner); assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual([r.body.model.label, r.body.model.effort, r.body.model.custom, r.body.model.setBy], ['Claude Fable 5.2', 'xhigh', true, 'Benny']);
+  const c = await chat(); assert.deepEqual([c.model, c.modelLabel, c.effort], ['claude-fable-5-2', 'Claude Fable 5.2', 'xhigh']);
+  script = [textAnswer('Priced.')]; await say('Price the paint.');
+  const rq = requests.at(-1).body; assert.equal(rq.model, 'claude-fable-5-2'); assert.deepEqual(rq.output_config, { effort: 'xhigh' }); assert.equal(await ai.chatModel(), 'claude-fable-5-2');
+  await q(`DELETE FROM app_settings WHERE key='estimate_model'`); assert.equal(await ai.chatModel(), 'claude-opus-5-6');
 });

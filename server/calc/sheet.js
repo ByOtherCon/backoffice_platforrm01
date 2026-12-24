@@ -42,13 +42,22 @@ export class Sheet {
     return out;
   }
 }
+// The version in a file name: "v3.1" in "Estimating v3.1 - 12242026.xlsx", "Estimating_v3.1.xlsx" or "Estimating 3.1.xlsx" (a number with a
+// dot when there is no v, so a date such as 12242026 is not taken for a version).
+export const sheetVersion = (name) => { const s = String(name || '').replace(/\.[a-z0-9]+$/i, ''), m = s.match(/(?:^|[^a-z0-9])v\s?(\d+(?:\.\d+)*)/i) || s.match(/(?:^|[^\d.])(\d+(?:\.\d+)+)(?![\d.])/); return m ? 'v' + m[1] : null; };
+// newest version first: by the version in the name, then by when the file was changed; files with no version last
+const versionParts = (v) => (v ? v.slice(1).split('.').map(Number) : null);
+export const newestFirst = (a, b) => { const x = versionParts(sheetVersion(a.name)), y = versionParts(sheetVersion(b.name));
+  if (x && !y) return -1; if (y && !x) return 1;
+  if (x && y) for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (y[i] ?? 0) - (x[i] ?? 0); if (d) return d; }
+  return String(b.modified || '').localeCompare(String(a.modified || '')) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }); };
 export class Workbook {
   // sheets: [{ name, rows }] as xlsxGrid gives them
   constructor(sheets = [], name = '', modified = null) { this.sheets = sheets.map((s) => new Sheet(s.name, s.rows)); this.name = name; this.modified = modified; }
   // a sheet by name, ignoring case and spaces ("Metal Framing", "metal framing ")
   sheet(name) { const n = norm(name).toLowerCase(); return this.sheets.find((s) => s.name.toLowerCase() === n) || this.sheets.find((s) => s.name.toLowerCase().startsWith(n)) || null; }
   // "v2.3" from the file name
-  get version() { return (this.name.match(/\bv\s?\d+(?:\.\d+)*/i) || [])[0]?.replace(/\s/g, '') || null; }
+  get version() { return sheetVersion(this.name); }
 }
 
 // Reads a list of rates: [{ key, label, read(wb) → number|object|null }] (an object for a price grid). Returns { v: { key: number|null }, missing: [{ key, label }] }.

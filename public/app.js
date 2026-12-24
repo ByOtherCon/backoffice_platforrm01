@@ -2,6 +2,7 @@
 import { h, usd, pct, cls, notice, guard, oneAtATime, folderError, modal, formModal, field, todayStr, num, themeButton, when, day } from '/ui.js';
 import * as estimating from '/estimating.js';
 import * as proposals from '/proposals.js';
+import * as estadmin from '/estadmin.js';
 import { addressBlock } from '/address.js';
 import { pickFromSharePoint } from '/spPicker.js';
 import { makeClockUi } from '/clockui.js';
@@ -1885,6 +1886,7 @@ const folderNote = () => (hasFolderAccess() ? '' : h('p', { class: 'muted', styl
 // ------------------------------------------------------------------ estimating (its own file)
 dashboardUi.init({ api, state, render, shell });
 proposals.init({ api, state });
+estadmin.init({ api, state, render, uploadFile });
 estimating.init({ api, state, render, shell, uploadFile, hasFolderAccess, createProposalFolders, folderNote, isSuper, canEstimate: () => ['Super Admin', 'Sub Admin', 'Estimator'].includes(state.user.role) });
 const estimatingView = estimating.estimatingView;
 
@@ -2046,11 +2048,12 @@ function collapsible(card, open) {
   d.addEventListener('toggle', () => { const cur = adminOpen(); if (d.open) cur.add(title); else cur.delete(title); saveAdminOpen(cur); });
   return d;
 }
-// Admin is split into four tabs so each one is short, and only the open tab is loaded. The URL is #/admin/<tab>.
+// Admin is split into tabs so each one is short, and only the open tab is loaded. The URL is #/admin/<tab>.
 const ADMIN_GROUPS = [
   ['lists', 'Lists', 'Create vendors, subcontractors, employees, trades and GCs here. Projects pick from these lists. Archive instead of delete once a record has history.'],
   ['company', 'Company', 'People and access, time clock rules, company overhead, and login time.'],
   ['connections', 'Connections', 'Gmail bid invitations, SharePoint folders, QuickBooks, DocuSign and text messages.'],
+  ['estimating', 'AI Estimating', 'What the estimating AI uses: the estimating sheet version, the Claude model, the instructions, and the proposal and change order templates. Only the owner changes them.'],
   ['ai', 'AI', 'What the AI costs, as it is used and as Anthropic bills it, and who has used how much.'],
   ['help', 'Help', 'How each tab works and how to fill it out, and the monthly release notes: what changed and why.'],
 ];
@@ -2081,12 +2084,13 @@ async function adminCards(group) {
   else if (group === 'company') { if (isSuper()) { parts.push(await usersSection()); parts.push(await deletedProjectsCard()); parts.push(await jobs2026Card()); parts.push(await vendorBills2026Card()); } parts.push(await clockSettingsCard()); if (top) { parts.push(await estimating.rulesCard()); parts.push(await overheadCard()); } if (top) parts.push(await loginTimeCard()); }
   else if (group === 'connections') { if (isSuper()) parts.push(await googleSigninCard()); if (top) parts.push(await bidFeedCard()); if (isSuper()) { parts.push(await sharepointCard()); parts.push(await quickbooksCard()); parts.push(await docusignCard()); parts.push(await smsCard()); } }
   else if (group === 'help') parts.push(...(await helpCards()));
+  else if (group === 'estimating') parts.push(...(await estadmin.adminCards()));
   else if (group === 'ai') { parts.push(await aiCard()); if (isSuper()) parts.push(await aiBilledCard(), await aiReportCard()); }
   return parts;
 }
 async function adminView(group) {
   const top = ['Super Admin', 'Sub Admin'].includes(state.user.role);
-  const shown = ADMIN_GROUPS.filter(([g]) => g !== 'connections' || top);   // Connections is for the owner and Sub Admin
+  const shown = ADMIN_GROUPS.filter(([g]) => !['connections', 'estimating'].includes(g) || top);   // Connections and AI Estimating are for the owner and Sub Admin
   const cur = shown.find(([g]) => g === group) || shown[0];
   const parts = await adminCards(cur[0]);
   const open = adminOpen(), folds = parts.map((c) => collapsible(c, open));

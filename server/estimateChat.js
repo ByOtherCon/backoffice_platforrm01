@@ -1,4 +1,4 @@
-// Estimating with AI: a conversation on a lead, between an estimator and Claude (always Opus 5.6 at high effort), that reads the lead's
+// Estimating with AI: a conversation on a lead, between an estimator and Claude (the model and effort chosen in Admin, AI Estimating), that reads the lead's
 // plans and any files the estimator attaches (PlanSwift takeoffs, photos, documents, a proposal to check, revised plans) and follows
 // byOther's own estimating instructions (the estimating sheet) and the way byOther proposals are written. The conversation is kept on
 // the lead. When a proposal is ready, Claude hands the content to the app as a PREVIEW: the estimator sees it (PDF marked PREVIEW, the
@@ -16,7 +16,7 @@ import PDFDocument from 'pdfkit';
 import JSZip from 'jszip';
 import { q, tx } from './db.js';
 import { bad, text, HttpError } from './http.js';
-import { streamClaude, aiConnected, chatModel, uploadAiFile, countTokens, ESTIMATE_EFFORT } from './ai.js';
+import { streamClaude, aiConnected, uploadAiFile, countTokens, estimateSetup, ESTIMATE_MODELS, ESTIMATE_EFFORTS } from './ai.js';
 import { planSources, preparePlans, forgetPlans, fixFor } from './plans.js';
 import { proposalSpec, proposalDocx, proposalPdf, priceText, defaultTemplate, checkTemplate } from './proposalDoc.js';
 import { saveFile, checkFile, sha256 as shaOf, UPLOAD_DIR } from './documents.js';
@@ -25,6 +25,7 @@ import { learnedNotes } from './aiVsSubmitted.js';
 import * as H from './priceHistory.js';
 import { arithmetic, sheetRates, checkNote } from './mathCheck.js';
 import { xlsxText, xlsxGrid, gridText, tOf } from './xlsx.js';
+import { sheetVersion, newestFirst } from './calc/sheet.js';
 export { xlsxText };
 import * as folders from './folders.js';
 import * as SP from './sharepoint.js';
@@ -65,17 +66,24 @@ export async function readInstructionFile(bytes, filename) {
     return { name: filename, text: un(body).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim() };
   } finally { await fs.promises.rm(tmp, { force: true }).catch(() => {}); await fs.promises.rm(out, { force: true }).catch(() => {}); }
 }
-// The official proposal template (a Word file). The copy in the code is used until the owner loads a newer one in the app.
-export async function getTemplate() { const [s] = await q(`SELECT value FROM app_settings WHERE key='proposal_template'`); const v = s?.value;
-  return v?.b64 ? { bytes: Buffer.from(v.b64, 'base64'), custom: true, name: v.name || 'Proposal template.docx', updatedAt: v.updatedAt ?? null, updatedBy: v.updatedBy ?? null } : { bytes: defaultTemplate(), custom: false, name: 'byOther Proposal template.docx', updatedAt: null, updatedBy: null }; }
-export async function templateInfo() { const t = await getTemplate(); return { custom: t.custom, name: t.name, updatedAt: t.updatedAt, updatedBy: t.updatedBy, size: t.bytes.length }; }
-export async function saveTemplate(user, bytes, filename) {
-  if (!/\.docx$/i.test(String(filename || ''))) throw bad('The template has to be a Word file (.docx).'); if (!bytes?.length) throw bad('The file is empty.'); if (bytes.length > 4 * 1024 * 1024) throw bad('That template is over 4 MB. Use a smaller logo picture.');
+// The templates the platform makes documents from (Word files): the proposal template for the proposals made in Estimate With AI, and the
+// change order template for the proposals and change orders written on a project. The copy in the code is used until the owner loads a
+// newer one in Admin, AI Estimating; until a change order template is loaded, change orders are made on the proposal template.
+const TEMPLATES = { proposal: { key: 'proposal_template', what: 'proposal template', name: 'Proposal template.docx' }, co: { key: 'co_template', what: 'change order template', name: 'Change Order template.docx' } };
+const tplOf = (kind) => { const t = TEMPLATES[kind]; if (!t) throw bad('Unknown template.'); return t; };
+export async function getTemplate(kind = 'proposal') { const t = tplOf(kind), [s] = await q(`SELECT value FROM app_settings WHERE key=$1`, [t.key]), v = s?.value;
+  if (v?.b64) return { bytes: Buffer.from(v.b64, 'base64'), custom: true, name: v.name || t.name, updatedAt: v.updatedAt ?? null, updatedBy: v.updatedBy ?? null, sameAsProposal: false };
+  if (kind === 'co') return { ...(await getTemplate('proposal')), custom: false, sameAsProposal: true };
+  return { bytes: defaultTemplate(), custom: false, name: 'byOther Proposal template.docx', updatedAt: null, updatedBy: null, sameAsProposal: false }; }
+export async function templateInfo(kind = 'proposal') { const t = await getTemplate(kind); return { custom: t.custom, name: t.name, updatedAt: t.updatedAt, updatedBy: t.updatedBy, size: t.bytes.length, sameAsProposal: t.sameAsProposal }; }
+export async function saveTemplate(user, bytes, filename, kind = 'proposal') {
+  const t = tplOf(kind);
+  if (!/\.docx$/i.test(String(filename || ''))) throw bad(`The ${t.what} has to be a Word file (.docx).`); if (!bytes?.length) throw bad('The file is empty.'); if (bytes.length > 4 * 1024 * 1024) throw bad(`That ${t.what} is over 4 MB. Use a smaller logo picture.`);
   let found; try { found = await checkTemplate(bytes); } catch (e) { throw bad(e.message); }
-  await q(`INSERT INTO app_settings(key,value) VALUES ('proposal_template',$1) ON CONFLICT (key) DO UPDATE SET value=$1, updated_at=now()`, [{ b64: bytes.toString('base64'), name: String(filename).slice(0, 200), updatedAt: new Date().toISOString(), updatedBy: user.name || user.email }]);
-  return { ...(await templateInfo()), found };
+  await q(`INSERT INTO app_settings(key,value) VALUES ($2,$1) ON CONFLICT (key) DO UPDATE SET value=$1, updated_at=now()`, [{ b64: bytes.toString('base64'), name: String(filename).slice(0, 200), updatedAt: new Date().toISOString(), updatedBy: user.name || user.email }, t.key]);
+  return { ...(await templateInfo(kind)), found };
 }
-export async function resetTemplate() { await q(`DELETE FROM app_settings WHERE key='proposal_template'`); return templateInfo(); }
+export async function resetTemplate(kind = 'proposal') { await q(`DELETE FROM app_settings WHERE key=$1`, [tplOf(kind).key]); return templateInfo(kind); }
 const APP_RULES = `You are the estimating assistant inside the by Other Desk Platform, working with an estimator at byOther Construction on one bid. The plan PDFs on this lead are attached to the conversation (when there are any), and the estimator can attach PlanSwift takeoffs, photos, documents, a proposal to check, and revised plans.
 
 How to work here:
@@ -95,31 +103,64 @@ How to work here:
 - Write replies in plain Markdown: short paragraphs, bullet lists, and tables for pricing. Keep them short.`;
 const STYLE = () => read('proposal-style.md');
 // ------------------------------------------------------------------ the estimating sheet kept in SharePoint
-// Whatever is in ByOther / Estimating Sheet (Excel, Word, CSV, text or Markdown) is read and given to the AI with the instructions, so
-// updating the pricing is replacing the file in that folder. The chat page shows each file's name and when it was last changed, so the
-// estimator can see which one is in use. A file is read again only when it changes.
+// The estimating sheet lives in ByOther / Estimating Sheet (Excel, Word, CSV, text or Markdown). The owner chooses which file in that folder
+// is the sheet in Admin, AI Estimating (app_settings 'estimating_sheet': the SharePoint item id and its name), so a new version can sit in
+// the folder next to the old one until it is chosen. Only the chosen file is given to the AI, read by the Price Calculator and used by the
+// math check. With no choice (or when the chosen file is gone) every file in the folder is read, as before, and the Price Calculator uses
+// the newest version. A file is read again only when
+// it changes; the chat page shows its name and when it was last changed.
 export const SHEET_FOLDER = 'Estimating Sheet';
-const SHEET_KINDS = ['.xlsx', '.docx', '.csv', '.txt', '.md'], sheetText = new Map(), sheetGrid = new Map(); let sheetSeen = { at: 0, v: null };
+const SHEET_KINDS = ['.xlsx', '.docx', '.csv', '.txt', '.md'], sheetText = new Map(), sheetGrid = new Map(); let sheetSeen = { at: 0, v: null }, sheetGen = 0;   // sheetGen: bumped when the choice changes, so a read begun before it is not cached
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+export { sheetVersion, newestFirst };
+async function sheetChoice() { const [s] = await q(`SELECT value FROM app_settings WHERE key='estimating_sheet'`); return s?.value?.id ? s.value : null; }
 export async function estimatingSheet({ fresh = false } = {}) {
-  if (!SP.configured()) return { connected: false, files: [], problems: [], text: '' };
+  if (!SP.configured()) return { connected: false, files: [], all: [], choice: null, problems: [], text: '' };
   if (!fresh && sheetSeen.v && Date.now() - sheetSeen.at < 60000) return sheetSeen.v;
-  let dir, kids;
+  const gen = sheetGen; let dir, kids;
   try { dir = await SP.ensurePath([...SP.settings().root, SHEET_FOLDER]); kids = await SP.listFolder(dir.id); }
-  catch (e) { return { connected: true, files: [], problems: [`The ${SHEET_FOLDER} folder in SharePoint could not be read (${String(e?.message || e).slice(0, 200)}).`], text: '' }; }
-  const files = [], problems = [], parts = [], workbooks = [];
-  for (const k of kids.filter((x) => !x.folder).sort((a, b) => a.name.localeCompare(b.name))) {
+  catch (e) { return { connected: true, files: [], all: [], choice: null, problems: [`The ${SHEET_FOLDER} folder in SharePoint could not be read (${String(e?.message || e).slice(0, 200)}).`], text: '' }; }
+  const files = [], problems = [], parts = [], workbooks = [], read = new Set();
+  const inFolder = kids.filter((x) => !x.folder && !/^~\$/.test(x.name)).sort(byName);   // ~$ is the lock file Office leaves while a file is open
+  const choice = await sheetChoice(), chosen = choice && (inFolder.find((k) => k.id === choice.id) || inFolder.find((k) => k.name.toLowerCase() === String(choice.name || '').toLowerCase()));
+  if (choice && !chosen) problems.push(`The sheet chosen in Admin (${choice.name}) is no longer in the ${SHEET_FOLDER} folder, so every file in the folder is read until another is chosen in Admin, AI Estimating.`);
+  if (chosen && !SHEET_KINDS.includes(path.extname(chosen.name).toLowerCase())) problems.push(`${chosen.name} is chosen as the sheet but cannot be read (use Excel, Word, CSV, text or Markdown).`);
+  const use = chosen ? [chosen] : inFolder;
+  for (const k of use) {
     const ext = path.extname(k.name).toLowerCase();
-    if (!SHEET_KINDS.includes(ext)) { if (!/^~\$/.test(k.name)) problems.push(`${k.name} is not read (use Excel, Word, CSV, text or Markdown).`); continue; }
-    if (/^~\$/.test(k.name)) continue;   // the lock file Office leaves while a file is open
+    if (!SHEET_KINDS.includes(ext)) { if (!chosen) problems.push(`${k.name} is not read (use Excel, Word, CSV, text or Markdown).`); continue; }
     const tag = `${k.id}|${k.modified}`;
     try {
-      if (!sheetText.has(tag)) { const { bytes } = await SP.downloadFile(k.id); if (ext === '.xlsx') { const g = await xlsxGrid(bytes); sheetGrid.set(tag, g); sheetText.set(tag, gridText(g)); } else sheetText.set(tag, ext === '.docx' ? await docxText(bytes) : bytes.toString('utf8').replace(/^﻿/, '')); }
-      const t = sheetText.get(tag); if (sheetGrid.has(tag)) workbooks.push({ name: k.name, modified: k.modified, sheets: sheetGrid.get(tag) });   /* the cells, for the Price Calculator */ files.push({ name: k.name, modified: k.modified, webUrl: k.webUrl, chars: t.length });
+      if (!sheetText.has(tag)) { const { bytes } = await SP.downloadFile(k.id); if (ext === '.xlsx') { const g = await xlsxGrid(bytes); sheetGrid.set(tag, g); sheetText.set(tag, gridText(g)); } else sheetText.set(tag, ext === '.docx' ? await docxText(bytes) : bytes.toString('utf8').replace(/^\uFEFF/, '')); }
+      const t = sheetText.get(tag); if (sheetGrid.has(tag)) workbooks.push({ name: k.name, modified: k.modified, sheets: sheetGrid.get(tag) });   /* the cells, for the Price Calculator */ files.push({ name: k.name, modified: k.modified, webUrl: k.webUrl, chars: t.length }); read.add(k.id);
       parts.push(`## File: ${k.name} (last changed ${k.modified ? todayEastern(new Date(k.modified)) : 'unknown'})\n\`\`\`\n${t}\n\`\`\``);
     } catch (e) { problems.push(`${k.name} could not be read (${String(e?.message || e).slice(0, 200)}).`); }
   }
-  let text = parts.join('\n\n'); if (text.length > MAX_SHEET) { problems.push(`The files in ${SHEET_FOLDER} are too large to read in full; only the first ${MAX_SHEET.toLocaleString()} characters are used. Keep only the current sheet in the folder.`); text = text.slice(0, MAX_SHEET); }
-  const v = { connected: true, folderUrl: dir.webUrl, files, problems, text, workbooks }; sheetSeen = { at: Date.now(), v }; return v;
+  let text = parts.join('\n\n'); if (text.length > MAX_SHEET) { problems.push(`The files in ${SHEET_FOLDER} are too large to read in full; only the first ${MAX_SHEET.toLocaleString()} characters are used. Choose one sheet in Admin, AI Estimating.`); text = text.slice(0, MAX_SHEET); }
+  const all = inFolder.map((k) => ({ id: k.id, name: k.name, modified: k.modified, webUrl: k.webUrl, version: sheetVersion(k.name), readable: SHEET_KINDS.includes(path.extname(k.name).toLowerCase()), used: read.has(k.id) })).sort(newestFirst);
+  const v = { connected: true, folderUrl: dir.webUrl, files, all, choice: chosen ? { id: chosen.id, name: chosen.name, setAt: choice.setAt ?? null, setBy: choice.setBy ?? null } : null, problems, text, workbooks }; if (gen === sheetGen) sheetSeen = { at: Date.now(), v }; return v;
+}
+// The owner chooses the sheet (a file in the folder) or goes back to reading every file (id null).
+export async function saveSheetChoice(user, body) {
+  const id = body?.id == null || body.id === '' ? null : String(body.id);
+  sheetGen++;
+  if (!id) await q(`DELETE FROM app_settings WHERE key='estimating_sheet'`);
+  else {
+    sheetSeen = { at: 0, v: null }; const sh = await estimatingSheet({ fresh: true }); if (!sh.connected) throw bad('SharePoint is not connected, so no sheet can be chosen.');
+    const f = sh.all.find((x) => x.id === id); if (!f) throw bad(`That file is no longer in the ${SHEET_FOLDER} folder. Reload the page and choose again.`);
+    if (!f.readable) throw bad(`${f.name} cannot be read. Choose an Excel, Word, CSV, text or Markdown file.`);
+    await q(`INSERT INTO app_settings(key,value) VALUES ('estimating_sheet',$1) ON CONFLICT (key) DO UPDATE SET value=$1, updated_at=now()`, [{ id: f.id, name: f.name, setAt: new Date().toISOString(), setBy: user.name || user.email }]);
+  }
+  sheetGen++; sheetSeen = { at: 0, v: null }; return setupInfo(user);
+}
+// Admin, AI Estimating: everything the estimating AI uses, and what can be chosen. Read fresh, so a sheet just put in the folder shows.
+export async function setupInfo(user) {
+  const sh = await estimatingSheet({ fresh: true }), ins = await getInstructions(), m = await estimateSetup();
+  return { canEdit: user?.role === 'Super Admin',
+    sheet: { connected: sh.connected, folderUrl: sh.folderUrl ?? null, all: sh.all, choice: sh.choice, inUse: sh.files.map((f) => f.name), problems: sh.problems },
+    model: { ...m, options: ESTIMATE_MODELS, efforts: ESTIMATE_EFFORTS },
+    instructions: { label: ins.label, custom: ins.custom, updatedAt: ins.updatedAt, updatedBy: ins.updatedBy, chars: ins.text.length },
+    proposalTemplate: await templateInfo('proposal'), coTemplate: await templateInfo('co') };
 }
 const MAX_SHEET = 600000;
 // The AI's instructions in their parts. A conversation keeps the whole text it started with; a part that changes later reaches it as a note.
@@ -181,9 +222,9 @@ export async function getChat(user, opportunityId, chatId = null) {
   const drafts = cur ? await q('SELECT id, seq, message_id, input, created_at, final_version, final_files, final_at FROM estimate_drafts WHERE chat_id=$1 ORDER BY seq', [cur.id]) : [];
   const past = await pastFor(opportunityId).catch(() => null);
   const waiting = await q('SELECT id, name, purpose, size FROM estimate_attachments WHERE opportunity_id=$1 AND message_id IS NULL AND created_by=$2 ORDER BY created_at', [opportunityId, user.id]);
-  return { opportunity: { id: o.id, name: o.name, gc: o.gc_name, proposalId: o.proposal_id }, aiConnected: aiConnected(), model: chatModel(), effort: ESTIMATE_EFFORT, chatId: cur?.id ?? null,
+  return { opportunity: { id: o.id, name: o.name, gc: o.gc_name, proposalId: o.proposal_id }, aiConnected: aiConnected(), ...(await estimateSetup().then((m) => ({ model: m.model, modelLabel: m.label, effort: m.effort }))), chatId: cur?.id ?? null,
     tradeList: await q('SELECT id, name FROM trades WHERE NOT archived ORDER BY sort, name'), chosenTrades: (await chosenTrades(opportunityId)).map((t) => t.id),
-    sheet: await estimatingSheet().then((x) => ({ connected: x.connected, folderUrl: x.folderUrl ?? null, files: x.files, problems: x.problems })).catch(() => null),
+    sheet: await estimatingSheet().then((x) => ({ connected: x.connected, folderUrl: x.folderUrl ?? null, files: x.files, chosen: x.choice?.name ?? null, problems: x.problems })).catch(() => null),
     drafts: drafts.map((d) => draftView(o, d, past)), size: past?.lead ? { sf: past.lead.sf, from: past.lead.size_from } : null, attachments: waiting.map((a) => ({ id: a.id, name: a.name, purpose: a.purpose, size: Number(a.size) })), instructions: { label: ins.label, updatedAt: ins.updatedAt, updatedBy: ins.updatedBy, custom: ins.custom }, template: await templateInfo(),
     chats: chats.map((c) => ({ id: c.id, startedAt: c.created_at, messages: c.n })), plans, proposals: proposals.map((p) => ({ id: p.id, name: p.name, version: p.version, at: p.created_at })),
     messages: msgs.map((m) => ({ id: m.id, role: m.role, text: m.body, status: m.status, error: m.error, files: m.files || [], at: m.created_at, who: m.who, ...(owner ? { cost: m.cost_usd == null ? null : Number(m.cost_usd) } : {}) })),

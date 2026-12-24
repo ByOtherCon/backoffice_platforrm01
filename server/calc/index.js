@@ -8,7 +8,7 @@ import { bad, HttpError } from '../http.js';
 import { Workbook, readRates } from './sheet.js';
 import { COMMON_RATES, JOB_INPUTS, HOTEL_INPUT, finish, fmt, usd, rateText } from './common.js';
 import { xlsxGrid } from '../xlsx.js';
-import { estimatingSheet } from '../estimateChat.js';
+import { estimatingSheet, newestFirst } from '../estimateChat.js';
 import * as H from '../priceHistory.js';
 import demolition from './trades/demolition.js';
 import framing from './trades/framing.js';
@@ -27,12 +27,15 @@ const inputsOf = (t) => [...t.inputs, HOTEL_INPUT];
 // The calculator's form, as the screen draws it.
 export const definitions = () => ({ job: JOB_INPUTS, trades: TRADES.map((t) => ({ key: t.key, title: t.title, sheet: t.sheet, overhead: t.overhead, inputs: inputsOf(t).map(({ words, read, ...i }) => ({ ...i, takeoff: i.takeoff || false })) })) });
 
-// The workbook in use: the Excel file in the Estimating Sheet folder that has the trade tabs (one with OVERALL RULES first).
+// The workbook in use: the sheet chosen in Admin, AI Estimating; with no choice, the Excel file in the Estimating Sheet folder that has the
+// trade tabs (the newest version that has OVERALL RULES).
 export async function workbookInUse(sheet = null) {
   const sh = sheet ?? await estimatingSheet();
-  const list = sh.workbooks || [], wb = list.find((w) => w.sheets.some((s) => /^overall rules$/i.test(s.name.trim()))) || list.find((w) => /estimat/i.test(w.name)) || list[0];
-  return { wb: wb ? new Workbook(wb.sheets, wb.name, wb.modified) : null, connected: !!sh.connected, problems: sh.problems || [], files: (sh.files || []).map((f) => f.name) };
+  const list = [...(sh.workbooks || [])].sort(newestFirst), wb = list.find((w) => w.sheets.some((s) => /^overall rules$/i.test(s.name.trim()))) || list.find((w) => /estimat/i.test(w.name)) || list[0];
+  return { wb: wb ? new Workbook(wb.sheets, wb.name, wb.modified) : null, connected: !!sh.connected, problems: sh.problems || [], files: (sh.files || []).map((f) => f.name), chosen: sh.choice?.name ?? null };
 }
+const noBook = (chosen, connected) => (!connected ? 'SharePoint is not connected, so the estimating sheet cannot be read.' : chosen ? (/\.xlsx$/i.test(chosen) ? `The sheet chosen in Admin, AI Estimating (${chosen}) could not be read just now, so no rates can be read. Try again in a minute; the reason is in the problems listed for the sheet.` : `The sheet chosen in Admin, AI Estimating (${chosen}) is not an Excel workbook, so no rates can be read. Choose the Excel sheet there.`) : 'No Excel estimating sheet was found in the Estimating Sheet folder in SharePoint, so no rates can be read.');
+
 const label = (wb) => (wb ? wb.name.replace(/\.xlsx$/i, '') : 'the estimating sheet');
 
 // Clean numbers and choices from what the screen sends.
@@ -94,14 +97,14 @@ const pastJobsOf = async (opportunityId, result) => {
 export async function getCalc(opportunityId) {
   await oppOk(opportunityId);
   const [c] = await q('SELECT c.inputs, c.takeoff, c.result, c.updated_at, u.name AS updated_by FROM estimate_calcs c LEFT JOIN app_users u ON u.id=c.updated_by WHERE c.opportunity_id=$1', [opportunityId]);
-  const { wb, connected, problems } = await workbookInUse();
+  const { wb, connected, problems, chosen } = await workbookInUse();
   return { defs: definitions(), saved: c ? { inputs: c.inputs, takeoff: c.takeoff?.rows ? { ...c.takeoff, rows: await withMatches(c.takeoff.rows) } : c.takeoff, result: c.result, pastJobs: await pastJobsOf(opportunityId, c.result), updatedAt: c.updated_at, updatedBy: c.updated_by } : null, chosen: await chosenKeys(opportunityId),
-    sheet: { connected, name: wb?.name || null, version: wb?.version || null, modified: wb?.modified || null, problems: wb ? problems : [...problems, connected ? 'No Excel estimating sheet was found in the Estimating Sheet folder in SharePoint, so no rates can be read.' : 'SharePoint is not connected, so the estimating sheet cannot be read.'] } };
+    sheet: { connected, name: wb?.name || null, version: wb?.version || null, modified: wb?.modified || null, problems: wb ? problems : [...problems, noBook(chosen, connected)] } };
 }
 export async function saveCalc(user, opportunityId, inputs) {
   await oppOk(opportunityId);
-  const { wb } = await workbookInUse();
-  if (!wb) throw bad('No Excel estimating sheet was found in the Estimating Sheet folder in SharePoint, so nothing can be priced.');
+  const { wb, chosen, connected } = await workbookInUse();
+  if (!wb) throw bad(noBook(chosen, connected).replace('no rates can be read', 'nothing can be priced'));
   const keep = { job: { mall: !!inputs?.job?.mall, far: !!inputs?.job?.far }, on: tradeKeys(inputs?.on), trades: {} };
   for (const k of keep.on) keep.trades[k] = clean(byKey.get(k), inputs.trades?.[k]);
   const result = priceJob(wb, { ...keep, trades: Object.fromEntries(keep.on.map((k) => [k, inputs.trades?.[k]])) });   // priced from what was sent, so rows over the limit are flagged

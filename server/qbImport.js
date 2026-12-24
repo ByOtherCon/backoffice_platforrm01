@@ -126,7 +126,7 @@ export async function list(status = 'New', search = '') {
 // Project data the review screen needs: its trades and default retainage.
 export async function projectInfo(projectId) {
   const [p] = await q('SELECT id, name, retainage_pct FROM projects WHERE id=$1', [projectId]); if (!p) throw new HttpError(404, 'Project not found.');
-  const trades = await q(`SELECT pt.id, t.name, (pt.original_amount + COALESCE((SELECT SUM(amount) FROM change_orders WHERE project_trade_id=pt.id AND status='Approved'),0))::float8 AS contract,
+  const trades = await q(`SELECT pt.id, t.name, pt.description, (pt.original_amount + COALESCE((SELECT SUM(amount) FROM change_orders WHERE project_trade_id=pt.id AND status='Approved'),0))::float8 AS contract,
       GREATEST(0, pt.original_amount + COALESCE((SELECT SUM(amount) FROM change_orders WHERE project_trade_id=pt.id AND status='Approved'),0) - COALESCE((SELECT SUM(amount) FROM client_invoices WHERE project_trade_id=pt.id AND NOT is_retainage),0))::float8 AS room
     FROM project_trades pt JOIN trades t ON t.id=pt.trade_id WHERE pt.project_id=$1 ORDER BY t.sort, t.name`, [projectId]);
   return { id: p.id, name: p.name, retainagePct: Number(p.retainage_pct), trades };
@@ -193,6 +193,12 @@ export async function importInvoice(invoiceId, b) {
     const [proj] = await t('SELECT id, retainage_pct FROM projects WHERE id=$1', [projectId]); if (!proj) throw bad('Project not found.');
     const lines = inv.lines, ptIds = new Set((await t('SELECT id FROM project_trades WHERE project_id=$1', [projectId])).map((x) => x.id));
     const weights = new Map((await t(`SELECT pt.id, (pt.original_amount + COALESCE((SELECT SUM(amount) FROM change_orders WHERE project_trade_id=pt.id AND status='Approved'),0))::float8 AS w FROM project_trades pt WHERE pt.project_id=$1`, [projectId])).map((x) => [x.id, x.w]));
+    // Broken out by hand: whatever the QuickBooks lines say ("Pay App 3" alone, or items that do not follow the trades), the work on
+    // the invoice is typed in by trade and must add up to it. The invoice's own retainage line, if it has one, is still used as it is.
+    const manual = Array.isArray(b.manual) ? b.manual.filter((x) => x && Number(x.amount) !== 0).map((x) => { const n = Number(x.amount); if (!Number.isFinite(n)) throw bad('Type an amount for each trade.'); if (!ptIds.has(x.projectTradeId)) throw bad('An amount is set to a trade that is not on that project.'); return { projectTradeId: x.projectTradeId, amount: Math.round(n * 100) / 100 }; }) : null;
+    if (manual && !manual.length) throw bad('Type the amount for at least one trade.');
+    if (manual && new Set(manual.map((x) => x.projectTradeId)).size !== manual.length) throw bad('Each trade can be typed in only once.');
+    const work = manual ? [...lines.filter((l) => l.retainage), { description: 'Broken out by hand', itemName: '', amount: lines.filter((l) => !l.retainage).reduce((n, l) => n + Math.round(Number(l.amount) * 100), 0) / 100 }] : lines;
     const assign = Array.isArray(b.lines) ? b.lines : [];
     // a line goes to one trade, is spread over every trade of the project by contract amount, or is split by hand (amounts must add up to the line)
     const assignOf = (i) => {
@@ -216,7 +222,8 @@ export async function importInvoice(invoiceId, b) {
       // is what will be paid, and the retainage the GC holds back is logged on top of it: the amount typed in, or the project's percent.
       const ownLine = lines.some((l) => l.retainage), typed = !(b.retainageHeld === undefined || b.retainageHeld === '' || b.retainageHeld === null);
       const logged = ownLine ? null : typed ? money(b.retainageHeld, 'Retainage held') : b.retainageHeld === undefined ? retainageOn(Number(inv.total), Number(proj.retainage_pct)) : 0;
-      const { splits, unassigned, badSplit } = splitByTrade(lines, assignOf, 0, logged, weights);
+      const { splits, unassigned, badSplit } = splitByTrade(work, manual ? (i) => (work[i].retainage ? null : { split: manual }) : assignOf, 0, logged, weights);
+      if (manual && badSplit.length) { const typed = manual.reduce((n, x) => n + Math.round(x.amount * 100), 0) / 100, want = work[work.length - 1].amount; throw bad(`The amounts you broke out add up to ${fmt(typed)}, but the invoice bills ${fmt(want)}. ${typed < want ? `${fmt(want - typed)} is still to assign.` : `That is ${fmt(typed - want)} too much.`}`); }
       if (badSplit.length) throw bad(`The amounts you split must add up to the line: ${badSplit.slice(0, 3).map((i) => lines[i].description || lines[i].itemName || 'line ' + (i + 1)).join('; ')}`);
       if (unassigned.length) throw bad(`Choose a trade for: ${unassigned.slice(0, 3).map((i) => lines[i].description || lines[i].itemName || 'line ' + (i + 1)).join('; ')}${unassigned.length > 3 ? '…' : ''}`);
       if (!splits.length) throw bad('There is nothing to bill on this invoice.');

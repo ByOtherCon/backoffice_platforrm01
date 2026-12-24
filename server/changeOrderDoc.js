@@ -52,7 +52,7 @@ export async function readChangeOrder(user, projectId, bytes, filename) {
   if (lines.length && total != null && Math.abs(sum - total) > 0.05) warnings.push(`The lines add up to ${sum.toFixed(2)} but the printed total is ${total.toFixed(2)}. Check the amounts.`);
   if (lines.some((l) => !l.tradeId)) warnings.push('Choose a trade for each highlighted line.');
   if (lines.some((l) => l.amount == null)) warnings.push('Some lines have no price. Enter one or remove the line.');
-  if (lines.some((l) => l.newTrade)) warnings.push('A trade that is not on this project yet will be added to it with a zero original amount; the change order brings it in.');
+  if (lines.some((l) => l.newTrade)) warnings.push('A trade that is not on this project yet will be added as a new trade: its amount becomes the original contract and the CO # its description. To keep it as a change order instead, choose Change Order on that line.');
   if (!r.executed) warnings.push('The document does not show it was signed or approved, so it starts as Pending. Mark it Approved once it is.');
   const date = /^\d{4}-\d{2}-\d{2}$/.test(r.date || '') ? r.date : '';
   return { ...base, number: clean(r.number, 40), status: r.executed ? 'Approved' : 'Pending', approvedDate: r.executed ? date : '', docDate: date, total, description: clean(r.description, 500), lines, warnings };

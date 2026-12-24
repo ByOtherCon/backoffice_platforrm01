@@ -54,7 +54,7 @@ export async function projectsHome(user, manageAll, yearArg) {
       else if (r.nto.daysLeft <= 10) alerts.push({ severity: 'medium', kind: 'nto', title: `Notice To Owner Due In ${r.nto.daysLeft} Day${r.nto.daysLeft === 1 ? '' : 's'}: ${r.name}`, detail: `Deadline ${r.nto.due}.`, date: r.nto.due, link: link(r.id, 'docs'), projectId: r.id });
     }
     const pc = pending.get(r.id); if (pc) alerts.push({ severity: 'info', kind: 'co', title: `Pending Change Orders: ${r.name}`, detail: `${pc.n} waiting for approval (${money(pc.amt)}).`, link: link(r.id, 'cos'), projectId: r.id });
-    if (!r.hasContractFile) alerts.push({ severity: 'info', kind: 'contract', title: `No Contract File: ${r.name}`, detail: 'Add the signed contract on the Contract tab.', link: link(r.id, 'contract'), projectId: r.id });
+    if (!r.hasContractFile) alerts.push({ severity: 'info', kind: 'contract', title: `No Contract File: ${r.name}`, detail: 'Add the signed contract under Contract And Work Order on the Documents tab.', link: link(r.id, 'docs'), projectId: r.id });
     if (r.startDate && r.startDate >= today && r.startDate <= shift(today, 14)) alerts.push({ severity: 'info', kind: 'start', title: `Starts ${r.startDate}: ${r.name}`, detail: 'Starting within two weeks.', date: r.startDate, link: link(r.id), projectId: r.id });
   }
   // a GC that still owes us, on any project (an inactive one too: it still has to be collected)

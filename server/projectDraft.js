@@ -59,7 +59,7 @@ export async function readDraftFromSharePoint(user, itemId) {
   const f = await SP.downloadFile(String(itemId || '')); return { ...(await readDraft(user, f.bytes, f.name)), fileName: f.name };
 }
 
-// ---- the project's contract file: kept at creation, replaced or removed later. (Reading it with AI is the Contract tab's job.)
+// ---- the project's contract file: kept at creation, replaced or removed later. (Reading it with AI is done in the Documents tab's contract section.)
 export async function setContractFile(user, projectId, bytes, filename, kind = 'Contract') {
   const [p] = await q('SELECT id, contract_document_id FROM projects WHERE id=$1', [projectId]); if (!p) throw new HttpError(404, 'Project not found.');
   if (!['Contract', 'Proposal', 'Work order'].includes(kind)) kind = 'Contract';

@@ -10,7 +10,8 @@ const all = async (_q, jobs) => { const out = []; for (const j of jobs) out.push
 export async function loadInputs(projectIds, q = defaultQ) {
   const ids = projectIds;
   const [pts, cos, inv, subs, sups, labor] = await all(q, [
-    () => q(`SELECT pt.id, pt.project_id, pt.trade_id, t.name, pt.original_amount FROM project_trades pt JOIN trades t ON t.id=pt.trade_id
+    () => q(`SELECT pt.id, pt.project_id, pt.trade_id, t.name, pt.original_amount, pt.description, pt.document_id, d.name AS doc_name FROM project_trades pt JOIN trades t ON t.id=pt.trade_id
+       LEFT JOIN documents d ON d.id=pt.document_id AND d.storage_key IS NOT NULL
        WHERE pt.project_id = ANY($1::uuid[]) ORDER BY t.sort, t.name`, [ids]),
     () => q('SELECT project_id, project_trade_id, status, amount FROM change_orders WHERE project_id = ANY($1::uuid[])', [ids]),
     () => q(`SELECT ci.project_id, ci.project_trade_id, ci.amount, ci.retainage_held, ci.due_date, ci.is_retainage,
@@ -30,7 +31,7 @@ export async function loadInputs(projectIds, q = defaultQ) {
   const out = new Map(ids.map((id) => [id, { trades: [], unallocated: { subs: [], suppliers: [], labor: [] } }]));
   const byPt = new Map();
   for (const p of pts) {
-    const entry = { ptId: p.id, tradeId: p.trade_id, name: p.name, input: blankInput(p.original_amount) };
+    const entry = { ptId: p.id, tradeId: p.trade_id, name: p.name, description: p.description ?? null, documentId: p.doc_name ? p.document_id : null, documentName: p.doc_name ?? null, input: blankInput(p.original_amount) };
     byPt.set(p.id, entry); out.get(p.project_id).trades.push(entry);
   }
   const into = (r, key, item) => {
@@ -49,7 +50,7 @@ export async function loadInputs(projectIds, q = defaultQ) {
 }
 
 export function summarize(loaded) {
-  const trades = loaded.trades.map((t) => ({ id: t.ptId, tradeId: t.tradeId, name: t.name, ...tradeStats(t.input) }));
+  const trades = loaded.trades.map((t) => ({ id: t.ptId, tradeId: t.tradeId, name: t.name, description: t.description ?? null, documentId: t.documentId ?? null, documentName: t.documentName ?? null, ...tradeStats(t.input) }));
   const project = projectStats(loaded.trades.map((t) => t.input), loaded.unallocated);
   return { trades, project };
 }

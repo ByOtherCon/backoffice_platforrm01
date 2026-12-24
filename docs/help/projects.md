@@ -45,13 +45,12 @@ Under the project name you see its contract code (C plus a number), and its GC, 
 
 The project has these tabs:
 
-- **Trade Overview** — each trade's original contract, approved change orders, billing, cost and profit.
-- **Contract** — the signed contract or work order, read by AI, and the tentative invoice schedule.
+- **Trade Overview** — each trade, with its description in small print under the name, its original contract, approved change orders, billing, cost and profit. Trades, change orders and proposals can be added from here.
 - **Change Orders** — change orders and the proposals we write on the official template.
-- **Progress Billing** — invoices to the GC, payments, retainage and billing notes.
-- **Costs & Payables** — subcontractors, vendor invoices, deliveries and labor cost.
 - **Labor** — hours from the time clock and the jobsite location.
-- **Documents** — Notice to Owner, files from the lead, and all project documents.
+- **Costs & Payables** — subcontractors, vendor invoices, deliveries and labor cost.
+- **Progress Billing** — invoices to the GC, payments, retainage and billing notes.
+- **Documents** — the signed contract or work order (read by AI) with the tentative invoice schedule, the Notice to Owner, files from the lead, and all project documents.
 - **Bid History** — the lead, proposal and notes from Estimating, if the job came from there.
 
 Projected profit is the contract minus actual cost minus subcontract amounts not billed yet. Only approved change orders change the contract.
@@ -101,22 +100,42 @@ A deleted project is no longer shown or counted anywhere. Its files stay in Shar
 
 ### Trades
 
-On **Trade Overview**, click a trade's original contract amount to change it. To add a trade, pick it in the trade list at the bottom, type the amount and click **Add**. Click the trash can to remove a trade.
+On **Trade Overview**, each trade shows its description in small print under the name, so a broad trade like Framing can say what it covers on this job. When a trade came from a document, the file name is a link to it.
+
+- Click a trade's original contract amount to change it.
+- Click **Edit** on a trade to change its **Description** (one task per line) and **Original Contract**. Clear the description to remove it.
+- Click **+ CO** on a trade to add a change order to that trade.
+- Click **Remove** to remove a trade.
+
+To add a trade by hand:
+
+1. Click **+ Add Trade**.
+2. Pick the **Trade**. If it is not in the list, the owner, a Sub Admin or the Exec Assistant can pick **+ New Trade Name…** and type it; it is added to the trade list for every project.
+3. Fill **Original Contract** and the **Description** (for example the tasks, or CO 1 when a change order brought the trade in).
+4. Click **Add Trade**.
+
+To add a trade from a document, click **From A Document** (see Change Orders below) and choose **New Trade** on that line.
+
+A change order that brings in a trade the job did not have should be added as a trade, not as a change order, once the GC has approved it. Its amount becomes the trade's original contract and the CO # its description (for example CO 1). The next change order for that trade is then the first one against it, never a change order on top of a change order.
+
+The buttons at the top of **Trade Overview** are **+ Add Trade**, **From A Document**, **+ Change Order** and **+ Proposal**. **From A Document**, **+ Change Order** and **+ Proposal** open the same windows as on the **Change Orders** tab.
 
 ### Contract and invoice schedule
 
-1. On **Contract**, pick Contract or Work order in the list, then click **Upload And Read**. Use a PDF or a photo.
+The contract is at the top of the **Documents** tab, under **Contract And Work Order**. It is one row of a table: **Type**, **File** (with an **In SharePoint** link when a copy is there), **Where It Stands** (**Not Read**, **Read, Not Applied**, or **Applied** with its number, date, total, retainage and net days), and the buttons. An old link to the Contract tab opens Documents.
+
+1. Under **Contract And Work Order**, pick Contract or Work order in the list, then click **Upload And Read**. Use a PDF or a photo.
 2. Check the review: **Contract / PO Number**, **Dated**, **Total Price**, **Retainage %**, **Payment Due (Net Days)** (0 to 365) and **Payment Terms**. Click **Save These Details**.
 3. Under **Scope Lines**, tick **Use** for each line that counts, fix the wording, and pick a **Trade** and **Price** for every used line. **+ Add A Line** adds one.
 4. Compare with the figures on the project, then click **Apply To Project**. Click **Discard** to drop the reading.
 
-Applying sets the trades, amounts and retainage from the contract. Trades not on the contract stay as they are. Next to Contract file, use **Add File**, **Replace File** or **Remove File** for the kept copy.
+Applying sets the trades, amounts and retainage from the contract. Trades not on the contract stay as they are. In the contract row, use **Add File**, **Replace File** or **Remove File** for the kept copy without reading it.
 
 **Tentative Invoice Schedule** lists what the contract says will be billed. Click **+ Add Line** and fill **What Is Being Billed**, **Amount** and **Expected Date**. Change an amount or date in the row, or click **Skip** or **Restore**. Nothing is invoiced from here; it feeds the alerts.
 
 ### Change orders
 
-1. On **Change Orders**, click **+ Add Change Order**.
+1. On **Change Orders**, click **+ Add Change Order**. On **Trade Overview**, click **+ Change Order**, or **+ CO** on the trade.
 2. Fill the fields and click **Save**.
 
 - **CO #** — the GC's change order number. Required and unique on the project.
@@ -126,11 +145,18 @@ Applying sets the trades, amounts and retainage from the contract. Trades not on
 - **Approved Date** — required when the status is Approved.
 - **Revenue Change** — the amount. Use a minus sign for a deduct.
 
-To read a change order with AI, click **From A Document**, then **Upload Change Order PDF** or **Choose From SharePoint**. Check **CO #**, **Status**, **Approved Date** and **What Changed**, give every line a **Trade** and **Revenue Change**, and click **Add To Trades**. Each trade gets its own change order. A trade not on the project yet is added to it. Use **Add File**, **Replace** or **Remove** in the **File** column for the paper copy.
+To read a change order with AI, click **From A Document** (on **Change Orders** or **Trade Overview**), then **Upload Change Order PDF** or **Choose From SharePoint**. Check **CO #**, **Status**, **Approved Date** and **What Changed**. Then, for every line:
+
+- **Line** — what the line covers. Change it if needed.
+- **Trade** — the trade it is for.
+- **Add As** — **Change Order** adds it to that trade as a change order. **New Trade** adds the trade to the project: the amount is its original contract, and the line with the CO # is its description (for example CO 1 – New ACT ceiling at the lobby). A trade not on the project yet starts as New Trade when the **Status** is Approved. Only an approved change order can be added as a new trade; while it is Pending, add the line as a change order, and it counts in the contract once it is approved. A trade already on the project must be a change order.
+- **Amount** — the price. Use a minus sign for a deduct (a change order only).
+
+Click **Add To Project**. Each trade kept as a change order gets its own change order. If the AI cannot read the file, type the lines in by hand; the file is still kept. Use **Add File**, **Replace** or **Remove** in the **File** column for the paper copy.
 
 ### Proposals and change order proposals
 
-1. Click **New Proposal / Change Order**.
+1. Click **New Proposal / Change Order** on **Change Orders**, or **+ Proposal** on **Trade Overview**.
 2. Fill **Title**, **Number** and **Date**. For each trade, pick the **Trade** and fill **Price**, **Scope** (one line per bullet) and **Exclusions / Notes**. **+ Add Trade** adds another.
 3. Click **Preview PDF** and check it. Then click **Save Proposal**.
 
@@ -224,7 +250,7 @@ Add them when you enter a vendor invoice or receipt, or later with its **Trackin
 
 ### Documents and SharePoint
 
-On the **Documents** tab, under **Notice to Owner**, **Bid Set** shows the plans the bid was priced from and the bid that was submitted:
+On the **Documents** tab, the contract comes first (see Contract and invoice schedule above). Under **Notice to Owner**, **Bid Set** shows the plans the bid was priced from and the bid that was submitted:
 
 - **Bid Set Plans** — the newest PDF with BID SET in its name in the job folder's 01. DL. If there is none, the plans uploaded on the lead, the newest one uploaded by the day the bid was submitted. Plans uploaded after the bid are never shown here.
 - **Submitted Bid** — the last bid submitted on the lead (not a voided one): its version, date, price, how it was sent, and the proposal file.
@@ -256,6 +282,8 @@ The **Labor** tab lists time clock entries. A supervisor's hours show as **Whole
 - Vendor invoice lines must add up to the total, and every receipt line must go to a project or to company overhead. Why: every dollar spent lands somewhere.
 - A vendor cannot have two invoices with the same number. Why: it stops the same bill being entered twice.
 - A trade with change orders, costs or billing cannot be removed. Why: those records would lose their trade. Remove them first.
+- An approved change order that brings in a trade the project did not have is added as that trade (its amount the original contract, its CO # the description), unless you choose Change Order on the line. Only an approved change order can become a new trade, because a trade's original contract counts in the contract at once; a pending one is added as a change order. A trade already on the project cannot be added again as a new trade, and a new trade cannot start below zero. Why: the next change order for that trade should be the first one against it, not a change order on top of a change order.
+- A trade's description is up to 2,000 characters. Why: it is a short note on what the trade covers, shown small under the name.
 - The project address must be in Florida and verified. Why: it is used for the time clock fence and the Notice to Owner.
 - A Notice to Owner is due 45 days after labor or materials were first furnished. Why: that is the Florida deadline. Confirm the rule with your attorney.
 - Tracking numbers are 8 to 40 letters and numbers, up to 20 at a time. Why: the carrier is worked out from the number.

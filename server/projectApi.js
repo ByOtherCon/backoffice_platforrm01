@@ -123,15 +123,26 @@ async function assertTradeValid(projectId, ptId) {
   if (errs.length) throw bad(errs[0]);
 }
 
+// A trade's own description: what this trade covers on this job (the trade name alone is too broad), or the change order that brought it in.
+const tradeDesc = (v) => text(v, 'Description', { max: 2000, required: false }) || null;
 export async function addTrade(projectId, b) {
-  const [tr] = parseTrades([b]);
-  try { await q('INSERT INTO project_trades(project_id,trade_id,original_amount) VALUES ($1,$2,$3)', [projectId, tr.tradeId, tr.amount]); } catch (e) { throw dbError(e); }
+  const [tr] = parseTrades([b]), description = tradeDesc(b.description);
+  try {
+    await tx(async (t) => {
+      if (b.documentId) { const d = await t('SELECT 1 FROM documents WHERE id=$1 AND project_id=$2', [b.documentId, projectId]); if (!d.length) throw bad('That file is not on this project.'); }
+      await t('INSERT INTO project_trades(project_id,trade_id,original_amount,description,document_id) VALUES ($1,$2,$3,$4,$5)', [projectId, tr.tradeId, tr.amount, description, b.documentId || null]);
+    });
+  } catch (e) { throw e instanceof HttpError ? e : dbError(e); }
 }
+// The original contract amount and/or the description of one trade on the project.
 export async function setTradeAmount(projectId, ptId, b) {
-  const amount = money(b.amount, 'Contract amount');
+  const sets = [], vals = [ptId, projectId];
+  if (b.amount !== undefined) { vals.push(money(b.amount, 'Contract amount')); sets.push(`original_amount=$${vals.length}`); }
+  if (b.description !== undefined) { vals.push(tradeDesc(b.description)); sets.push(`description=$${vals.length}`); }
+  if (!sets.length) throw bad('Nothing to save.');
   await tx(async (t) => {
     await lockProjects(t, [projectId]);
-    const r = await t('UPDATE project_trades SET original_amount=$1 WHERE id=$2 AND project_id=$3 RETURNING id', [amount, ptId, projectId]);
+    const r = await t(`UPDATE project_trades SET ${sets.join(',')} WHERE id=$1 AND project_id=$2 RETURNING id`, vals);
     if (!r.length) throw new HttpError(404, 'Trade not found on this project.');
     const loaded = await loadInputsWith(t, projectId);
     const tr = loaded.find((x) => x.ptId === ptId);
@@ -185,30 +196,45 @@ export async function addChangeOrder(projectId, b) {
     });
   } catch (e) { throw e instanceof HttpError ? e : (e.code === '23505' ? new HttpError(409, 'That CO # is already used on this project.') : e); }
 }
-// Change orders read from a document. One document can change several trades; each trade gets its own change order row. A trade that is
-// not on the project yet is added to it with a zero original amount (the change order is what brings it in).
+// Change orders read from a document. One document can change several trades; each trade gets its own change order row. A line can
+// instead be added as a NEW TRADE on the project (asTrade): a change order that brings in a trade the job did not have becomes that
+// trade's original contract, described as the change order ("CO 1"), so the next change order for it is the first one against it.
+// A trade not on the project yet that is kept as a change order is added with a zero original amount (the change order brings it in).
 export async function addChangeOrdersFromDocument(projectId, b) {
-  const number = text(b.number, 'CO #', { max: 40 }), description = text(b.description, 'Description', { max: 500, required: false }) || 'Change order';
+  const lines = Array.isArray(b.lines) ? b.lines : []; if (!lines.length) throw bad('Add at least one line.');
+  const coLines = lines.filter((l) => !l.asTrade), anyCo = coLines.length > 0, anyTrade = coLines.length < lines.length;
+  const number = text(b.number, 'CO #', { max: 40, required: anyCo }) || '', description = text(b.description, 'Description', { max: 500, required: false }) || 'Change order';
   if (!['Pending', 'Approved', 'Rejected'].includes(b.status)) throw bad('Choose a valid status.');
   const approvedDate = dateStr(b.approvedDate || null, 'Approved date'); if (b.status === 'Approved' && !approvedDate) throw bad('Enter the approved date for an approved change order.');
-  const lines = Array.isArray(b.lines) ? b.lines : []; if (!lines.length) throw bad('Add at least one line.');
+  // a new trade's amount is contract at once, so only a change order the GC approved can become one (only approved change orders change the contract)
+  if (anyTrade && b.status !== 'Approved') throw bad('Only an approved change order can be added as a new trade, because its amount goes straight into the contract. Add the line as a change order (it stays out of the contract until approved), or mark it Approved with its date.');
   const seen = new Set(); for (const l of lines) { if (!l.tradeId) throw bad('Choose a trade for every line.'); if (seen.has(l.tradeId)) throw bad('Each trade can be on this change order only once. Combine the lines for the same trade.'); seen.add(l.tradeId); }
   try {
     return await tx(async (t) => {
       await lockProjects(t, [projectId]);
       if (b.documentId) { const d = await t('SELECT 1 FROM documents WHERE id=$1 AND project_id=$2', [b.documentId, projectId]); if (!d.length) throw bad('That file is not on this project.'); }
-      const made = [];
+      const made = [], trades = [];
       for (const l of lines) {
-        const amount = money(l.amount, 'Revenue change', { negative: true }); const [tr] = await t('SELECT id, name FROM trades WHERE id=$1 AND NOT archived', [l.tradeId]); if (!tr) throw bad('Choose a trade from the list.');
+        const [tr] = await t('SELECT id, name FROM trades WHERE id=$1 AND NOT archived', [l.tradeId]); if (!tr) throw bad('Choose a trade from the list.');
         let [pt] = await t('SELECT id FROM project_trades WHERE project_id=$1 AND trade_id=$2', [projectId, l.tradeId]);
+        const lineDesc = text(l.description, 'Description', { max: 500, required: false });
+        if (l.asTrade) {
+          if (pt) throw bad(`${tr.name} is already on this project. Add that line as a change order to it instead.`);
+          const amount = money(l.amount, `${tr.name} amount`);
+          // described as the change order it came from: "CO 1", or "CO 1 – what it covers"
+          const desc = lineDesc ? (number && !lineDesc.toLowerCase().includes(number.toLowerCase()) ? `${number} – ${lineDesc}` : lineDesc) : number || null;
+          const [n] = await t('INSERT INTO project_trades(project_id,trade_id,original_amount,description,document_id) VALUES ($1,$2,$3,$4,$5) RETURNING id', [projectId, l.tradeId, amount, desc, b.documentId || null]);
+          trades.push({ id: n.id, name: tr.name }); continue;
+        }
+        const amount = money(l.amount, 'Revenue change', { negative: true });
         if (!pt) [pt] = await t('INSERT INTO project_trades(project_id,trade_id,original_amount) VALUES ($1,$2,0) RETURNING id', [projectId, l.tradeId]);
-        const num = lines.length > 1 ? `${number} - ${tr.name}` : number;
+        const num = coLines.length > 1 ? `${number} - ${tr.name}` : number;
         const [c] = await t(`INSERT INTO change_orders(project_id,project_trade_id,number,description,status,approved_date,amount,document_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-          [projectId, pt.id, num, text(l.description, 'Description', { max: 500, required: false }) || description, b.status, approvedDate, amount, b.documentId || null]);
+          [projectId, pt.id, num, lineDesc || description, b.status, approvedDate, amount, b.documentId || null]);
         const x = (await loadInputsWith(t, projectId)).find((y) => y.ptId === pt.id); const errs = validateTrade(x.input); if (errs.length) throw bad(errs[0]);
         made.push({ id: c.id, number: num });
       }
-      return { created: made };
+      return { created: made, trades };
     });
   } catch (e) { throw e instanceof HttpError ? e : (e.code === '23505' ? new HttpError(409, 'That CO # is already used on this project.') : e); }
 }
@@ -245,7 +271,7 @@ export async function deleteChangeOrder(projectId, id) {
 }
 // A change order file nobody uses any more is removed (the platform copy; a copy already in SharePoint stays there).
 export async function dropUnusedDocument(docId) {
-  if (!docId || (await q('SELECT 1 FROM change_orders WHERE document_id=$1 LIMIT 1', [docId])).length) return;
+  if (!docId || (await q('SELECT 1 FROM change_orders WHERE document_id=$1 UNION ALL SELECT 1 FROM project_trades WHERE document_id=$1 LIMIT 1', [docId])).length) return;   // still used by a change order or a trade
   try { await deleteDocument(docId); } catch { /* still referenced elsewhere: leave it */ }
 }
 export async function dashboard(user, manageAll) {

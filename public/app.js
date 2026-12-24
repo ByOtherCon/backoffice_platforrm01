@@ -274,7 +274,7 @@ async function newProjectModal() {
     const r = await api('POST', '/projects', { name: f.name.value, gcId: f.gc.value, client: f.client.value, addr: (() => { if (!addr.ok()) throw new Error('Enter the project address and press "Verify address" (green check) first.'); return addr.get(); })(), retainagePct: f.ret.value, trades });
     let kept = '';
     if (doc) { try { if (doc.file) await uploadFile(`/projects/${r.id}/contract-file?kind=${encodeURIComponent(doc.kind)}`, doc.file); else await api('POST', `/projects/${r.id}/contract-file-sharepoint`, { itemId: doc.itemId, kind: doc.kind }); } catch (x) { kept = x.message; } }
-    bg.remove(); location.hash = '#/projects/' + r.id; if (kept) setTimeout(() => alert('The project was created, but the document could not be kept: ' + kept + ' Add it on the Contract tab.'), 300);
+    bg.remove(); location.hash = '#/projects/' + r.id; if (kept) setTimeout(() => alert('The project was created, but the document could not be kept: ' + kept + ' Add it under Contract And Work Order on the Documents tab.'), 300);
   }) }, h('div', { class: 'card', style: 'background:var(--navy-soft);margin-bottom:.8rem' }, h('label', {}, 'Start From A Document (Optional)'), h('div', { class: 'row', style: 'flex-wrap:wrap;gap:.5rem' }, pick, h('button', { type: 'button', class: 'small', onclick: () => pick.click() }, 'Upload Proposal Or Signed Contract'), spBtn),
     h('p', { class: 'muted', style: 'font-size:13px;margin:.3rem 0 0' }, 'AI fills in the name, GC, client, address, retainage and each trade with its amount. You check everything before anything is saved, and the document is kept as the project\'s contract file. Or skip this and type it all in.'), docBox, note),
     h('div', { class: 'form' },
@@ -284,7 +284,8 @@ async function newProjectModal() {
     err, h('div', { class: 'row', style: 'margin-top:1rem;justify-content:flex-end' }, h('button', { class: 'primary', type: 'submit' }, 'Create project'))));
 }
 
-const TABS = [['trades', 'Trade Overview'], ['contract', 'Contract'], ['cos', 'Change Orders'], ['billing', 'Progress Billing'], ['costs', 'Costs & Payables'], ['labor', 'Labor'], ['docs', 'Documents'], ['origin', 'Bid History']];
+// The contract is in Documents (its own table at the top); an old link to a Contract tab opens Documents.
+const TABS = [['trades', 'Trade Overview'], ['cos', 'Change Orders'], ['labor', 'Labor'], ['costs', 'Costs & Payables'], ['billing', 'Progress Billing'], ['docs', 'Documents'], ['origin', 'Bid History']];
 // Under the GC and address: the project folder, the contract and the bid set plans, one row of links.
 function projectLinks(p, canEdit, bidSet) {
   const plans = h('span');
@@ -294,13 +295,13 @@ function projectLinks(p, canEdit, bidSet) {
     p.project.contractUrl ? h('a', { class: 'small', href: p.project.contractUrl, target: '_blank', rel: 'noopener' }, 'Contract') : '', plans);
 }
 async function projectView(id, tab = 'trades') {
+  if (tab === 'contract') { history.replaceState(null, '', `#/projects/${id}/docs`); tab = 'docs'; }
   const p = await api('GET', '/projects/' + id);
   const bidSet = api('GET', `/projects/${id}/bid-set`).catch(() => null);   // looked up in SharePoint: the page does not wait for it
   const canEdit = isManager();
   const reload = () => render();
   let content;
   if (tab === 'trades') content = tradeOverview(p, canEdit, reload);
-  else if (tab === 'contract') content = await contractTab(p, canEdit, reload);
   else if (tab === 'cos') content = [changeOrders(p, reload), proposals.proposalsCard(p, canEdit, reload)];
   else if (tab === 'billing') content = await billingTab(p, canEdit, reload);
   else if (tab === 'costs') content = await costsTab(p, canEdit, reload);
@@ -369,7 +370,7 @@ function projectSummary(p) {
     split, read);
 }
 
-// ------------------------------------------------------------------ contract / work order
+// ------------------------------------------------------------------ contract / work order (a section of the Documents tab)
 async function contractTab(p, canEdit, reload) {
   const c = await api('GET', `/projects/${p.project.id}/contract`); const err = h('div'); const pid = p.project.id;
   const kind = h('select', {}, ['Contract', 'Work order'].map((k) => h('option', { value: k }, k))), file = h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg', style: 'display:none' });
@@ -377,13 +378,21 @@ async function contractTab(p, canEdit, reload) {
   const dollars = (v) => (v == null ? '—' : usd(v));
   const cf = (await api('GET', `/projects/${pid}/contract-file`)).file, swap = h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg', style: 'display:none' });
   swap.onchange = guard(err, async () => { const f = swap.files[0]; swap.value = ''; if (!f) return; if (cf && !confirm(`Replace ${cf.name} with ${f.name}?`)) return; await uploadFile(`/projects/${pid}/contract-file?kind=Contract`, f); reload(); });
-  const fileRow = h('div', { class: 'row', style: 'gap:.6rem;margin:.2rem 0 .6rem;flex-wrap:wrap' }, h('b', {}, 'Contract file: '), cf ? h('a', { href: cf.url, target: '_blank', rel: 'noopener' }, cf.name) : h('span', { class: 'muted' }, 'none kept yet'), cf?.spUrl ? h('a', { href: cf.spUrl, target: '_blank', rel: 'noopener', class: 'muted' }, '(in SharePoint)') : '',
-    canEdit ? [swap, h('button', { class: 'small', onclick: () => swap.click() }, cf ? 'Replace File' : 'Add File'), cf ? h('button', { class: 'small danger', onclick: guard(err, async () => { if (confirm(`Remove ${cf.name}? The file is deleted from the platform. A copy already in SharePoint stays there.`)) { await api('DELETE', `/projects/${pid}/contract-file`); reload(); } }) }, 'Remove File') : ''] : '');
-  const upload = canEdit ? h('div', { class: 'row' }, kind, file, h('button', { class: 'primary', onclick: () => file.click() }, c.review ? 'Upload a different one' : 'Upload and read'), h('span', { class: 'muted', style: 'font-size:13px' }, 'PDF or photo. The trades and amounts below do not change until you press Apply.')) : '';
-  const head = h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Signed contract or work order')), err, fileRow, upload,
-    c.applied ? h('p', { class: 'muted', style: 'margin-top:.6rem' }, `Applied: ${c.applied.kind} ${c.applied.contractNumber || ''} ${c.applied.contractDate ? '· dated ' + c.applied.contractDate : ''} · total ${dollars(c.applied.total)} · retainage ${c.applied.retainagePct ?? '—'}%${c.applied.netDays != null ? ' · net ' + c.applied.netDays + ' days' : ''}`, c.applied.documentId ? [' · ', h('a', { href: `/api/documents/${c.applied.documentId}/file`, target: '_blank', rel: 'noopener' }, 'Open the file')] : '')
-      : h('p', { class: 'muted', style: 'margin-top:.6rem' }, c.review ? 'Not applied yet. Until it is, the trade figures from the proposal stay in use.' : 'No contract uploaded yet. The trade figures from the winning proposal are in use until a signed contract or work order is applied.'),
-    c.applied?.paymentTerms ? h('p', { style: 'margin:.3rem 0 0' }, h('b', {}, 'Payment terms: '), c.applied.paymentTerms) : '');
+  // the contract as one row of a table, like the other documents: its file, where it stands, and what can be done with it
+  const where = c.applied ? [h('span', { class: 'pill Approved' }, 'Applied'), ` ${c.applied.contractNumber || ''}${c.applied.contractDate ? ' · dated ' + c.applied.contractDate : ''} · total ${dollars(c.applied.total)} · retainage ${c.applied.retainagePct ?? '—'}%${c.applied.netDays != null ? ' · net ' + c.applied.netDays + ' days' : ''}`,
+      c.applied.documentId ? [' · ', h('a', { href: `/api/documents/${c.applied.documentId}/file`, target: '_blank', rel: 'noopener' }, 'Open the file it was read from')] : '']
+    : c.review ? [h('span', { class: 'pill Pending' }, 'Read, Not Applied'), ' Until it is applied, the trade figures from the proposal stay in use.']
+    : [h('span', { class: 'pill' }, 'Not Read'), ' The trade figures from the winning proposal are in use until a signed contract or work order is applied.'];
+  const th = (t) => h('th', {}, t);
+  const head = h('div', { class: 'card', id: 'contract' }, h('div', { class: 'row spread' }, h('h2', {}, 'Contract And Work Order')), err,
+    h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, th('Type'), th('File'), th('Where It Stands'), canEdit && th(''))),
+      h('tbody', {}, h('tr', {}, h('td', {}, c.applied?.kind || c.review?.kind || 'Contract'),
+        h('td', { style: 'white-space:normal' }, cf ? h('a', { href: cf.url, target: '_blank', rel: 'noopener' }, cf.name) : h('span', { class: 'muted' }, 'No contract uploaded yet'), cf?.spUrl ? h('div', {}, h('a', { href: cf.spUrl, target: '_blank', rel: 'noopener', class: 'muted', style: 'font-size:13px' }, 'In SharePoint')) : ''),
+        h('td', { style: 'white-space:normal;font-size:13px' }, where),
+        canEdit && h('td', {}, h('div', { class: 'row', style: 'gap:.4rem;flex-wrap:wrap' }, swap, h('button', { class: 'small', title: 'Keep a different file without reading it', onclick: () => swap.click() }, cf ? 'Replace File' : 'Add File'),
+          cf ? h('button', { class: 'small danger', onclick: guard(err, async () => { if (confirm(`Remove ${cf.name}? The file is deleted from the platform. A copy already in SharePoint stays there.`)) { await api('DELETE', `/projects/${pid}/contract-file`); reload(); } }) }, 'Remove File') : '')))))),
+    canEdit ? h('div', { class: 'row', style: 'margin-top:.7rem;flex-wrap:wrap' }, kind, file, h('button', { class: 'primary', onclick: () => file.click() }, c.review ? 'Upload A Different One' : 'Upload And Read'), h('span', { class: 'muted', style: 'font-size:13px' }, 'PDF or photo, read by AI. The trades and amounts do not change until you press Apply To Project.')) : '',
+    c.applied?.paymentTerms ? h('p', { style: 'margin:.5rem 0 0' }, h('b', {}, 'Payment terms: '), c.applied.paymentTerms) : '');
   const parts = [head];
   if (c.review) {
     const r = c.review, rerr = h('div');
@@ -418,74 +427,113 @@ async function contractTab(p, canEdit, reload) {
   return h('div', {}, ...parts);
 }
 
+// A trade's description, small under its name: what the trade covers on this job, or the change order that brought it in ("CO 1").
+function tradeNote(t) {
+  if (!t.description && !t.documentId) return '';
+  return h('div', { class: 'muted trade-note', style: 'font-size:12px;white-space:pre-line;font-weight:400;max-width:24rem;line-height:1.3' }, t.description || '',
+    t.documentId ? [t.description ? ' · ' : '', h('a', { href: `/api/documents/${t.documentId}/file`, target: '_blank', rel: 'noopener', title: 'The document this trade came from' }, t.documentName || 'File')] : '');
+}
+// A list of the company's trades, with "New trade name…" for the office: a trade this job needs that is not in the list yet is added to it.
+function tradePicker(exclude = new Set(), { blank = 'Choose trade…', cls = '' } = {}) {
+  const opts = () => [h('option', { value: '' }, blank), ...state.trades.filter((t) => !t.archived && !exclude.has(t.id)).map((t) => h('option', { value: t.id }, t.name)), isManager() ? h('option', { value: '__new' }, '+ New Trade Name…') : ''];
+  const sel = h('select', { class: cls }, opts()); let last = '';
+  sel.addEventListener('focus', () => { if (sel.value !== '__new') last = sel.value; });
+  sel.addEventListener('change', async () => {
+    if (sel.value !== '__new') { last = sel.value; return; }
+    const name = (prompt('Name of the new trade (it is added to the trade list for every project):') || '').trim(); sel.value = last; if (!name) return;
+    try { const t = await api('POST', '/admin/trades', { name }); state.trades = [...state.trades, t]; sel.replaceChildren(...opts()); sel.value = last = t.id; sel.dispatchEvent(new Event('change')); }
+    catch (e) { alert(e.message); }
+  });
+  return sel;
+}
+const tradeDescPlaceholder = 'What this trade covers on this job, one task per line (for example: Metal stud walls at the corridor, Soffits at the lobby). For a trade brought in by a change order, the CO #, such as CO 1.';
+
 function tradeOverview(p, canEdit, reload) {
-  const err = h('div');
+  const err = h('div'), pid = p.project.id;
   const th = (t, n, extra = '') => h('th', { class: (n ? 'n ' : '') + extra }, t);
   const editAmount = (t) => h('span', { class: canEdit ? 'edit' : '', title: canEdit ? 'Click to edit' : '', onclick: canEdit ? guard(err, async () => {
     const v = prompt(`Original contract amount for ${t.name}`, t.original); if (v === null) return;
-    await api('PUT', `/projects/${p.project.id}/trades/${t.id}`, { amount: v }); reload();
+    await api('PUT', `/projects/${pid}/trades/${t.id}`, { amount: v }); reload();
   }) : null }, usd(t.original));
+  const editTrade = (t) => {
+    const f = { desc: h('textarea', { rows: 4, placeholder: tradeDescPlaceholder }, t.description || ''), amount: num(t.original) };
+    formModal(`Edit ${t.name}`, [field('Description (shown small under the trade)', f.desc, 'wide'), field('Original contract', f.amount)],
+      async () => { await api('PUT', `/projects/${pid}/trades/${t.id}`, { description: f.desc.value, amount: f.amount.value }); reload(); });
+  };
+  const addTrade = () => {
+    const f = { trade: tradePicker(new Set(p.trades.map((t) => t.tradeId))), amount: num('', { placeholder: '0.00' }), desc: h('textarea', { rows: 3, placeholder: tradeDescPlaceholder }) };
+    formModal('Add A Trade', [h('p', { class: 'muted wide', style: 'margin-top:0' }, 'A change order that brings in a trade this job did not have can be added here as its own trade, described as the change order (for example CO 1). The next change order for that trade then goes against it, not on top of another change order. To read the trade, description and amount from the document, use From A Document.'),
+      field('Trade', f.trade), field('Original contract', f.amount), field('Description (shown small under the trade)', f.desc, 'wide')],
+      async () => { await api('POST', `/projects/${pid}/trades`, { tradeId: f.trade.value, amount: f.amount.value, description: f.desc.value }); reload(); }, 'Add Trade');
+  };
+  const newProposal = guard(err, async () => { const d = await api('GET', `/projects/${pid}/proposals`); proposals.proposalForm(p, d.nextNumber, reload); });
   const sum = (k) => Math.round(p.trades.reduce((n, t) => n + Math.round(t[k] * 100), 0)) / 100;
-  const used = new Set(p.trades.map((t) => t.tradeId));
-  const avail = state.trades.filter((t) => !t.archived && !used.has(t.id));
-  const sel = h('select', {}, h('option', { value: '' }, 'Add trade…'), avail.map((t) => h('option', { value: t.id }, t.name))); const amt = h('input', { type: 'number', min: '0', step: '0.01', placeholder: 'Contract amount' });
-  return h('div', { class: 'card' }, h('h2', {}, 'Trade performance'), err,
+  return h('div', { class: 'card' }, h('div', { class: 'row spread', style: 'flex-wrap:wrap;gap:.5rem' }, h('h2', {}, 'Trade performance'),
+    canEdit ? h('div', { class: 'row', style: 'gap:.5rem;flex-wrap:wrap' }, h('button', { class: 'primary', onclick: addTrade }, '+ Add Trade'), h('button', { title: 'Read a change order (or proposal) with AI: add it as a change order, or as a new trade', onclick: () => coFromDocument(p, reload) }, 'From A Document'),
+      h('button', { onclick: () => coEditForm(p, reload, null) }, '+ Change Order'), h('button', { title: 'Make a proposal or change order proposal to send the GC', onclick: newProposal }, '+ Proposal')) : ''), err,
     h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, th('Trade'), th('Original Contract', 1), th('Approved COs', 1, 'lo'), th('Contract Total', 1), th('Work Billed', 1, 'lo3'), th('Retainage Held', 1, 'lo2'), th('Received', 1, 'lo3'), th('Owed To Us Now', 1), th('Actual Cost', 1, 'lo3'), th('Projected Profit', 1), th('Profit %', 1), canEdit && th(''))),
-      h('tbody', {}, p.trades.map((t) => h('tr', {}, h('td', {}, t.name), h('td', { class: 'n' }, editAmount(t)), h('td', { class: 'n lo' }, usd(t.approvedCOs)), h('td', { class: 'n' }, usd(t.contract)), h('td', { class: 'n lo3' }, usd(t.billed)), h('td', { class: 'n lo2' }, usd(t.retainageOutstanding)), h('td', { class: 'n lo3' }, usd(t.received)), h('td', { class: 'n' }, usd(t.currentlyDue)), h('td', { class: 'n lo3' }, usd(t.actualCost)), h('td', { class: 'n ' + cls(t.projectedProfit) }, usd(t.projectedProfit)), h('td', { class: 'n ' + cls(t.projectedProfit) }, t.marginPct == null ? '—' : `${t.marginPct.toFixed(1)}%`),
-        canEdit && h('td', {}, h('button', { class: 'small danger', onclick: guard(err, async () => { if (confirm(`Remove ${t.name} from this project?`)) { await api('DELETE', `/projects/${p.project.id}/trades/${t.id}`); reload(); } }) }, 'Remove'))))),
+      h('tbody', {}, p.trades.map((t) => h('tr', {}, h('td', { style: 'white-space:normal' }, t.name, tradeNote(t)), h('td', { class: 'n' }, editAmount(t)), h('td', { class: 'n lo' }, usd(t.approvedCOs)), h('td', { class: 'n' }, usd(t.contract)), h('td', { class: 'n lo3' }, usd(t.billed)), h('td', { class: 'n lo2' }, usd(t.retainageOutstanding)), h('td', { class: 'n lo3' }, usd(t.received)), h('td', { class: 'n' }, usd(t.currentlyDue)), h('td', { class: 'n lo3' }, usd(t.actualCost)), h('td', { class: 'n ' + cls(t.projectedProfit) }, usd(t.projectedProfit)), h('td', { class: 'n ' + cls(t.projectedProfit) }, t.marginPct == null ? '—' : `${t.marginPct.toFixed(1)}%`),
+        canEdit && h('td', { style: 'white-space:nowrap' }, h('button', { class: 'small', title: 'Change the description or the original contract', onclick: () => editTrade(t) }, 'Edit'), ' ', h('button', { class: 'small', title: `Add a change order to ${t.name}`, onclick: () => coEditForm(p, reload, null, t.id) }, '+ CO'), ' ',
+          h('button', { class: 'small danger', onclick: guard(err, async () => { if (confirm(`Remove ${t.name} from this project?`)) { await api('DELETE', `/projects/${pid}/trades/${t.id}`); reload(); } }) }, 'Remove'))))),
       h('tfoot', {}, h('tr', { class: 'total' }, h('td', {}, 'Project'), h('td', { class: 'n' }, usd(sum('original'))), h('td', { class: 'n lo' }, usd(sum('approvedCOs'))), h('td', { class: 'n' }, usd(p.totals.contract)), h('td', { class: 'n lo3' }, usd(p.totals.billed)), h('td', { class: 'n lo2' }, usd(p.totals.retainageOutstanding)), h('td', { class: 'n lo3' }, usd(p.totals.received)), h('td', { class: 'n' }, usd(p.totals.currentlyDue)), h('td', { class: 'n lo3' }, usd(p.totals.actualCost)), h('td', { class: 'n ' + cls(p.totals.projectedProfit) }, usd(p.totals.projectedProfit)), h('td', { class: 'n ' + cls(p.totals.projectedProfit) }, p.totals.marginPct == null ? '—' : `${p.totals.marginPct.toFixed(1)}%`), canEdit && h('td'))))),
-    canEdit && avail.length ? h('div', { class: 'row', style: 'margin-top:1rem' }, sel, amt, h('button', { onclick: guard(err, async () => { await api('POST', `/projects/${p.project.id}/trades`, { tradeId: sel.value, amount: amt.value }); reload(); }) }, 'Add')) : '',
+    p.trades.length ? '' : h('p', { class: 'muted' }, 'No trades on this project yet. Press Add Trade, or apply the contract under Documents.'),
     h('p', { class: 'muted', style: 'margin-top:.8rem' }, 'Projected profit = contract minus actual cost minus unbilled subcontract commitments. Only approved change orders change the contract. Work Billed is the invoices plus the retainage the GC is holding back; Retainage Held is logged beside the invoices and never taken off them.'));
+}
+
+// Add or edit one change order (the same window on Trade Overview and Change Orders). tradeId picks the trade for a new one.
+function coEditForm(p, reload, co, tradeId = '') {
+  const f = { number: h('input', { value: co?.number ?? '' }), desc: h('input', { value: co?.description ?? '' }), trade: h('select', {}, p.trades.map((t) => h('option', { value: t.id }, t.name + (t.description ? ` (${t.description.split('\n')[0].slice(0, 40)})` : '')))), status: h('select', {}, ['Pending', 'Approved', 'Rejected'].map((s) => h('option', { value: s }, s))), date: h('input', { type: 'date', value: co?.approvedDate ?? '' }), amount: h('input', { type: 'number', step: '0.01', value: co?.amount ?? '' }) };
+  if (co) { f.trade.value = co.projectTradeId; f.status.value = co.status; } else if (tradeId) f.trade.value = tradeId;
+  if (!p.trades.length) { alert('This project has no trades yet. Add a trade first (or read the change order From A Document to add it as a new trade).'); return; }
+  formModal(co ? `Edit ${co.number}` : 'Add Change Order', [field('CO #', f.number), field('Trade', f.trade), field('Description', f.desc, 'wide'), field('Status', f.status), field('Approved date', f.date), field('Revenue change', f.amount)], async () => {
+    const body = { number: f.number.value, description: f.desc.value, projectTradeId: f.trade.value, status: f.status.value, approvedDate: f.date.value || null, amount: f.amount.value };
+    await api(co ? 'PUT' : 'POST', `/projects/${p.project.id}/change-orders${co ? '/' + co.id : ''}`, body); reload();
+  });
+}
+// From a document: AI reads the change order, a person checks it, then each line is added either as a change order to its trade or, for a
+// trade the job did not have, as a NEW TRADE on the project (its amount the original contract, its description the CO #).
+function coFromDocument(p, reload) {
+  const pid = p.project.id, note = h('div'), body = h('div'), pick = h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg', style: 'display:none' }); let draft = null, added = false;
+  const onProject = new Set(p.trades.map((t) => t.tradeId));
+  const bg = modal('From A Document', h('div', { style: 'min-width:min(52rem,90vw)' }, h('div', { class: 'row', style: 'flex-wrap:wrap;gap:.5rem' }, pick, h('button', { type: 'button', class: 'small', onclick: () => pick.click() }, 'Upload Change Order PDF'), spBtn()),
+    h('p', { class: 'muted', style: 'font-size:13px' }, 'AI reads it; you check it and can change anything; then each line is added as a change order to its trade, or as a new trade on this project. The file is kept on the project. If the AI cannot read it, type the lines in by hand.'), note, body), { mode: 'edit' });   // only Close shuts it: a stray click must not throw away the reading
+  const discard = () => { if (draft && !added) api('DELETE', `/projects/${pid}/change-orders/draft/${draft.documentId}`).catch(() => {}); };
+  new MutationObserver((_, ob) => { if (!document.body.contains(bg)) { ob.disconnect(); discard(); } }).observe(document.body, { childList: true });
+  function spBtn() { const b = h('button', { type: 'button', class: 'small', style: 'display:none', onclick: guard(note, async () => { const it = await pickFromSharePoint(api, { title: 'Choose a change order from SharePoint' }); if (!it) return; read(() => api('POST', `/projects/${pid}/change-orders/read-sharepoint`, { itemId: it.id })); }) }, 'Choose From SharePoint'); api('GET', '/sharepoint/status').then((s) => { if (s.configured) b.style.display = ''; }).catch(() => {}); return b; }
+  const read = async (get) => { discard(); notice(note, 'Reading the change order with AI. This can take a minute…', 'ok'); try { draft = await get(); } catch (e) { notice(note, e.message); return; } notice(note, ''); show(); };
+  pick.onchange = () => { const f = pick.files[0]; pick.value = ''; if (f) read(() => uploadFile(`/projects/${pid}/change-orders/read`, f)); };
+  function show() {
+    const d = draft, e2 = h('div'); const f = { no: h('input', { value: d.number }), status: h('select', {}, ['Pending', 'Approved', 'Rejected'].map((x) => h('option', { value: x }, x))), date: h('input', { type: 'date', value: d.approvedDate || '' }), desc: h('input', { value: d.description || '' }) }; f.status.value = d.status;
+    const rows = h('tbody'), upds = []; f.status.addEventListener('change', () => upds.forEach((u) => u())); const lineRow = (l) => {
+      const sel = tradePicker(new Set(), { cls: l.tradeId ? '' : 'needs' }); sel.value = l.tradeId || '';
+      const amt = h('input', { type: 'number', step: '0.01', value: l.amount ?? '', class: l.amount == null ? 'needs' : '', style: 'width:9rem' }), ds = h('input', { value: l.description || '', style: 'width:100%;min-width:14rem' });
+      const as = h('select', {}, h('option', { value: 'co' }, 'Change Order'), h('option', { value: 'trade' }, 'New Trade')); let asTouched = false; as.onchange = () => { asTouched = true; upd(); };
+      const hint = h('div', { class: 'muted', style: 'font-size:12px;max-width:16rem;white-space:normal' });
+      const upd = () => {
+        const isNew = !!sel.value && !onProject.has(sel.value), approved = f.status.value === 'Approved'; if (!asTouched) as.value = isNew && approved && !(Number(amt.value) < 0) ? 'trade' : 'co';
+        const wrong = as.value === 'trade' && sel.value && (!isNew || !approved);
+        hint.textContent = !sel.value ? '' : as.value === 'trade' ? (!isNew ? 'Already on this project: add it as a change order instead.' : !approved ? 'Only an approved change order can become a new trade (its amount goes straight into the contract). Mark it Approved, or add it as a change order.' : 'Added as a new trade: this amount is its original contract and the line (with the CO #) is its description.') : isNew ? `New on this project: added with a zero original contract and this change order${approved ? '' : ' (in the contract once approved)'}.` : '';
+        hint.className = wrong ? 'neg' : 'muted'; sel.classList.toggle('needs', !sel.value);
+      };
+      sel.addEventListener('change', upd); amt.addEventListener('input', upd); upds.push(upd); upd();
+      const tr = h('tr', {}, h('td', {}, ds), h('td', {}, sel, hint), h('td', {}, as), h('td', { class: 'n' }, amt), h('td', {}, h('button', { type: 'button', class: 'small', onclick: () => tr.remove() }, 'Remove'))); tr._get = () => ({ tradeId: sel.value, description: ds.value, amount: amt.value, asTrade: as.value === 'trade' }); rows.append(tr);
+    };
+    (d.lines.length ? d.lines : [{}]).forEach(lineRow);
+    body.replaceChildren(h('p', { class: 'muted', style: 'margin:.3rem 0' }, `File kept: ${d.fileName}`),
+      d.error ? h('div', { class: 'err' }, d.error) : '', d.warnings?.length ? h('div', { class: 'err' }, h('ul', { style: 'margin:0;padding-left:1.1rem' }, d.warnings.map((w) => h('li', {}, w)))) : '',
+      h('div', { class: 'form' }, field('CO #', f.no), field('Status', f.status), field('Approved date', f.date), field('What changed', f.desc, 'wide')),
+      h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Line'), h('th', {}, 'Trade'), h('th', {}, 'Add As'), h('th', { class: 'n' }, 'Amount'), h('th'))), rows)),
+      h('button', { type: 'button', class: 'small', onclick: () => lineRow({}) }, '+ Add line'), e2,
+      h('div', { class: 'row', style: 'margin-top:1rem;justify-content:flex-end' }, h('button', { type: 'button', class: 'primary', onclick: guard(e2, async () => {
+        const lines = [...rows.children].map((r) => r._get()).filter((l) => l.tradeId || l.amount);
+        await api('POST', `/projects/${pid}/change-orders/from-document`, { documentId: d.documentId, number: f.no.value, status: f.status.value, approvedDate: f.date.value || null, description: f.desc.value, lines }); added = true; bg.remove(); reload();
+      }) }, 'Add To Project')));
+  }
 }
 
 function changeOrders(p, reload) {
   const err = h('div');
-  const tradeOpts = () => p.trades.map((t) => h('option', { value: t.id }, t.name));
-  const form = (co) => {
-    const f = { number: h('input', { value: co?.number ?? '' }), desc: h('input', { value: co?.description ?? '' }), trade: h('select', {}, tradeOpts()), status: h('select', {}, ['Pending', 'Approved', 'Rejected'].map((s) => h('option', { value: s }, s))), date: h('input', { type: 'date', value: co?.approvedDate ?? '' }), amount: h('input', { type: 'number', step: '0.01', value: co?.amount ?? '' }) };
-    if (co) { f.trade.value = co.projectTradeId; f.status.value = co.status; }
-    return f;
-  };
-  const edit = (co) => {
-    const f = form(co); const e2 = h('div');
-    const bg = modal(co ? `Edit ${co.number}` : 'Add change order', h('form', { onsubmit: guard(e2, async (ev) => {
-      ev.preventDefault();
-      const body = { number: f.number.value, description: f.desc.value, projectTradeId: f.trade.value, status: f.status.value, approvedDate: f.date.value || null, amount: f.amount.value };
-      await api(co ? 'PUT' : 'POST', `/projects/${p.project.id}/change-orders${co ? '/' + co.id : ''}`, body); bg.remove(); reload();
-    }) }, h('div', { class: 'form' }, h('div', {}, h('label', {}, 'CO #'), f.number), h('div', {}, h('label', {}, 'Trade'), f.trade), h('div', { class: 'wide' }, h('label', {}, 'Description'), f.desc),
-      h('div', {}, h('label', {}, 'Status'), f.status), h('div', {}, h('label', {}, 'Approved date'), f.date), h('div', {}, h('label', {}, 'Revenue change'), f.amount)), e2,
-      h('div', { class: 'row', style: 'margin-top:1rem;justify-content:flex-end' }, h('button', { class: 'primary', type: 'submit' }, 'Save'))));
-  };
-  // From a document: AI reads the change order, a person checks it, then each trade gets its own change order.
-  const fromDoc = () => {
-    const pid = p.project.id, note = h('div'), body = h('div'), pick = h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg', style: 'display:none' }); let draft = null, added = false;
-    const allTrades = state.trades.filter((t) => !t.archived), onProject = new Set(p.trades.map((t) => t.tradeId));
-    const bg = modal('Change order from a document', h('div', { style: 'min-width:min(46rem,90vw)' }, h('div', { class: 'row', style: 'flex-wrap:wrap;gap:.5rem' }, pick, h('button', { type: 'button', class: 'small', onclick: () => pick.click() }, 'Upload Change Order PDF'), spBtn()), h('p', { class: 'muted', style: 'font-size:13px' }, 'AI reads it; you check it; then the amounts are added to the trades. The file is kept on the project.'), note, body));
-    const discard = () => { if (draft && !added) api('DELETE', `/projects/${pid}/change-orders/draft/${draft.documentId}`).catch(() => {}); };
-    new MutationObserver((_, ob) => { if (!document.body.contains(bg)) { ob.disconnect(); discard(); } }).observe(document.body, { childList: true });
-    function spBtn() { const b = h('button', { type: 'button', class: 'small', style: 'display:none', onclick: guard(note, async () => { const it = await pickFromSharePoint(api, { title: 'Choose a change order from SharePoint' }); if (!it) return; read(() => api('POST', `/projects/${pid}/change-orders/read-sharepoint`, { itemId: it.id })); }) }, 'Choose From SharePoint'); api('GET', '/sharepoint/status').then((s) => { if (s.configured) b.style.display = ''; }).catch(() => {}); return b; }
-    const read = async (get) => { discard(); notice(note, 'Reading the change order with AI. This can take a minute…', 'ok'); try { draft = await get(); } catch (e) { notice(note, e.message); return; } notice(note, ''); show(); };
-    pick.onchange = () => { const f = pick.files[0]; pick.value = ''; if (f) read(() => uploadFile(`/projects/${pid}/change-orders/read`, f)); };
-    function show() {
-      const d = draft, e2 = h('div'); const f = { no: h('input', { value: d.number }), status: h('select', {}, ['Pending', 'Approved', 'Rejected'].map((x) => h('option', { value: x }, x))), date: h('input', { type: 'date', value: d.approvedDate || '' }), desc: h('input', { value: d.description || '' }) }; f.status.value = d.status;
-      const rows = h('tbody'); const lineRow = (l) => {
-        const sel = h('select', { class: l.tradeId ? '' : 'needs' }, h('option', { value: '' }, 'Choose trade…'), allTrades.map((t) => h('option', { value: t.id }, t.name))); sel.value = l.tradeId || '';
-        const amt = h('input', { type: 'number', step: '0.01', value: l.amount ?? '', class: l.amount == null ? 'needs' : '', style: 'width:9rem' }), ds = h('input', { value: l.description || '', style: 'width:100%;min-width:14rem' });
-        const hint = h('span', { class: 'muted', style: 'font-size:12px' }), upd = () => { hint.textContent = sel.value && !onProject.has(sel.value) ? 'new on this project' : ''; sel.classList.toggle('needs', !sel.value); }; sel.onchange = upd; upd();
-        const tr = h('tr', {}, h('td', {}, ds), h('td', {}, sel, ' ', hint), h('td', { class: 'n' }, amt), h('td', {}, h('button', { type: 'button', class: 'small', onclick: () => tr.remove() }, 'Remove'))); tr._get = () => ({ tradeId: sel.value, description: ds.value, amount: amt.value }); rows.append(tr);
-      };
-      (d.lines.length ? d.lines : [{}]).forEach(lineRow);
-      body.replaceChildren(h('p', { class: 'muted', style: 'margin:.3rem 0' }, `File kept: ${d.fileName}`),
-        d.error ? h('div', { class: 'err' }, d.error) : '', d.warnings?.length ? h('div', { class: 'err' }, h('ul', { style: 'margin:0;padding-left:1.1rem' }, d.warnings.map((w) => h('li', {}, w)))) : '',
-        h('div', { class: 'form' }, field('CO #', f.no), field('Status', f.status), field('Approved date', f.date), field('What changed', f.desc, 'wide')),
-        h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Line'), h('th', {}, 'Trade'), h('th', { class: 'n' }, 'Revenue change'), h('th'))), rows)),
-        h('button', { type: 'button', class: 'small', onclick: () => lineRow({}) }, '+ Add line'), e2,
-        h('div', { class: 'row', style: 'margin-top:1rem;justify-content:flex-end' }, h('button', { type: 'button', class: 'primary', onclick: guard(e2, async () => {
-          const lines = [...rows.children].map((r) => r._get()).filter((l) => l.tradeId || l.amount);
-          await api('POST', `/projects/${pid}/change-orders/from-document`, { documentId: d.documentId, number: f.no.value, status: f.status.value, approvedDate: f.date.value || null, description: f.desc.value, lines }); added = true; bg.remove(); reload();
-        }) }, 'Add To Trades')));
-    }
-  };
+  const edit = (co) => coEditForm(p, reload, co), fromDoc = () => coFromDocument(p, reload);
   const fileCell = (c) => { const pick = h('input', { type: 'file', accept: '.pdf,.png,.jpg,.jpeg', style: 'display:none', onchange: guard(err, async () => { const f = pick.files[0]; pick.value = ''; if (!f) return; await uploadFile(`/projects/${p.project.id}/change-orders/${c.id}/file`, f); reload(); }) });
     return h('td', { style: 'white-space:normal' }, c.documentId ? h('a', { href: `/api/documents/${c.documentId}/file`, target: '_blank', rel: 'noopener' }, c.documentName) : h('span', { class: 'muted' }, '—'), ' ', pick, h('button', { class: 'small', onclick: () => pick.click() }, c.documentId ? 'Replace' : 'Add File'),
       c.documentId ? [' ', h('button', { class: 'small danger', onclick: guard(err, async () => { if (confirm(`Remove ${c.documentName} from ${c.number}?`)) { await api('DELETE', `/projects/${p.project.id}/change-orders/${c.id}/file`); reload(); } }) }, 'Remove')] : ''); };
@@ -935,7 +983,7 @@ async function docsTab(p, canEdit, reload, bidSet = Promise.resolve(null)) {
     formModal('Notice to Owner', [field('Status', f.status), field('First furnished labor/materials', f.first), field('Date sent', f.sent), field('How sent', f.method), field('Sent to (owner)', f.to), field('Year', f.year), field('Document link', f.url, 'wide'), field('Notes', f.notes, 'wide')],
       async () => { await api('PUT', `/projects/${p.project.id}/nto`, { status: f.status.value, firstFurnished: f.first.value || null, sentDate: f.sent.value || null, method: f.method.value, recipient: f.to.value, documentUrl: f.url.value, year: f.year.value, notes: f.notes.value }); reload(); });
   };
-  return h('div', {}, h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Notice to Owner'), canEdit && h('button', { class: 'primary', onclick: edit }, 'Update notice')), err,
+  return h('div', {}, await contractTab(p, canEdit, reload), h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Notice to Owner'), canEdit && h('button', { class: 'primary', onclick: edit }, 'Update notice')), err,
     h('div', { class: 'grid kpis' }, h('div', { class: 'kpi ' + (n.overdue ? 'bad' : n.status === 'Needed' ? 'warn' : '') }, h('div', { class: 'l' }, 'Status'), h('div', { class: 'v' }, n.overdue ? 'Overdue' : n.status)),
       h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'First furnished'), h('div', { class: 'v', style: 'font-size:1.2rem' }, n.firstFurnished || 'Not set')), h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Deadline (45 days)'), h('div', { class: 'v', style: 'font-size:1.2rem' }, n.due || '—')),
       h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Days left'), h('div', { class: 'v' }, n.status === 'Sent' ? 'Sent' : n.daysLeft ?? '—'))),
@@ -1397,6 +1445,8 @@ async function qboReview(inv) {
   const projects = await api('GET', '/projects'); const err = h('div'), body = h('div');
   const proj = h('select', {}, h('option', { value: '' }, 'Choose the project…'), projects.map((p) => h('option', { value: p.id }, `${p.name} (${p.gc})`))); proj.value = inv.projectId || inv.suggestedProjectId || '';
   const ret = num(''), retBox = h('div'), retInv = h('input', { type: 'checkbox' }); let info = null, ui = [], retTouched = false, first = true; ret.oninput = () => { retTouched = true; };
+  // How the amount goes to the trades: as the QuickBooks lines say, or broken out by hand (an invoice that only says "Pay App 3")
+  let mode = 'qb', manual = []; const workCents = inv.lines.filter((l) => !l.retainage).reduce((n, l) => n + Math.round(Number(l.amount) * 100), 0);
   const draw = async () => {
     ui = []; if (!proj.value) { body.replaceChildren(h('p', { class: 'muted' }, 'Choose the project to match the lines to its trades.')); return; }
     const r = await api('GET', `/quickbooks/invoices/${inv.id}/prepare?projectId=${proj.value}`); info = r.project;
@@ -1408,6 +1458,16 @@ async function qboReview(inv) {
       : h('div', {}, h('label', {}, 'Retainage held by GC (logged, not taken off the invoice)'), ret, h('div', { class: 'muted', style: 'font-size:13px' }, info.retainagePct > 0 ? `Filled in from the project's ${info.retainagePct}%: the invoice is what will be paid, and this is what the GC holds back on top of it. Clear it for none.` : 'This project is set to no retainage. Type an amount only if the GC is holding some back on this invoice.')));
     retInv.onchange = () => { drawRet(); tableBox.style.display = retInv.checked ? 'none' : ''; }; drawRet();
     const weights = info.trades.map((t) => t.contract);
+    // broken out by hand: one amount per trade, which must add up to the work on the invoice
+    manual = info.trades.map((t) => ({ t, el: num('', { placeholder: '0.00', style: 'width:9rem' }) }));
+    const manLeft = h('div', { style: 'font-size:13px;margin-top:.4rem' });
+    const manUpd = () => { const diff = workCents - Math.round(manual.reduce((n, x) => n + (Number(x.el.value) || 0) * 100, 0)); manLeft.textContent = diff === 0 ? 'Adds up to the invoice.' : diff > 0 ? `Still to assign: ${usd(diff / 100)}` : `Over the invoice by ${usd(-diff / 100)}`; manLeft.style.color = diff === 0 ? 'var(--green)' : 'var(--red)'; };
+    manual.forEach((x) => { x.el.oninput = manUpd; }); manUpd();
+    const manFill = (how) => () => { const parts = how === 'clear' ? manual.map(() => 0) : spreadCents(workCents / 100, how === 'room' ? info.trades.map((t) => t.room) : weights); manual.forEach((x, k) => { x.el.value = parts[k] ? parts[k].toFixed(2) : ''; }); manUpd(); };
+    const manBox = h('div', {}, h('p', { class: 'muted', style: 'font-size:13px;margin:.2rem 0 .5rem' }, `Type what this invoice bills for each trade. It must add up to ${usd(workCents / 100)}, the work on the invoice${inv.lines.some((l) => l.retainage) ? ' (its retainage line is still used as it is)' : ''}. The QuickBooks lines are not changed.`),
+      h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Trade'), h('th', { class: 'n' }, 'Contract'), h('th', { class: 'n' }, 'Room Left'), h('th', { class: 'n' }, 'This Invoice'))),
+        h('tbody', {}, manual.map((x) => h('tr', {}, h('td', { style: 'white-space:normal' }, x.t.name, tradeNote(x.t)), h('td', { class: 'n' }, usd(x.t.contract)), h('td', { class: 'n' }, usd(x.t.room)), h('td', { class: 'n' }, x.el)))))),
+      h('div', { class: 'row', style: 'gap:.4rem;flex-wrap:wrap;margin-top:.4rem' }, h('button', { type: 'button', class: 'small', onclick: manFill('contract') }, 'Spread By Contract'), h('button', { type: 'button', class: 'small', onclick: manFill('room') }, 'Spread By Room Left'), h('button', { type: 'button', class: 'small', onclick: manFill('clear') }, 'Clear')), manLeft);
     const rowsEl = inv.lines.map((l, i) => {
       if (l.retainage) return h('tr', {}, h('td', {}, l.description || l.itemName), h('td', { class: 'n' }, usd(l.amount)), h('td', { class: 'muted' }, 'Retainage held back'));
       const sel = h('select', { class: r.guess[i] ? '' : 'needs' }, h('option', { value: '' }, 'Choose trade…'), info.trades.map((t) => h('option', { value: t.id }, `${t.name} (room left ${usd(t.room)})`)), h('option', { value: '__spread' }, 'Entire project (spread by contract amount)'), h('option', { value: '__split' }, 'Split across trades by hand…')); sel.value = r.guess[i] || '';
@@ -1419,8 +1479,12 @@ async function qboReview(inv) {
       ui[i] = { sel, inputs };
       return h('tr', {}, h('td', {}, l.description || l.itemName || 'Line ' + (i + 1)), h('td', { class: 'n' }, usd(l.amount)), h('td', {}, sel, box));
     });
-    tableBox.replaceChildren(h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'On the QuickBooks invoice'), h('th', { class: 'n' }, 'Amount'), h('th', {}, 'Goes to'))), h('tbody', {}, rowsEl))),
+    const qbBox = h('div', {}, h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'On the QuickBooks invoice'), h('th', { class: 'n' }, 'Amount'), h('th', {}, 'Goes to'))), h('tbody', {}, rowsEl))),
       h('p', { class: 'muted', style: 'font-size:13px' }, info.trades.length ? 'A line can go to one trade, to the entire project (shared across the trades by contract amount), or be split by hand.' : 'This project has no trades yet. Add them (or apply the contract) first.'));
+    const radio = (v, label) => { const r = h('input', { type: 'radio', name: 'qbmode-' + inv.id, value: v }); r.checked = mode === v; r.onchange = () => { mode = v; showMode(); }; return h('label', { style: 'text-transform:none;letter-spacing:0;font-size:14px;font-weight:400;display:inline-flex;gap:.35rem;align-items:center;margin:0' }, r, label); };
+    if (!info.trades.length) mode = 'qb';   // no trades to break it out to
+    const showMode = () => { qbBox.style.display = mode === 'qb' ? '' : 'none'; manBox.style.display = mode === 'manual' ? '' : 'none'; };
+    tableBox.replaceChildren(info.trades.length ? h('div', { class: 'row', style: 'gap:1.2rem;flex-wrap:wrap;margin:.2rem 0 .6rem' }, radio('qb', 'Keep The QuickBooks Items'), radio('manual', 'Break Out The Amount By Hand')) : '', qbBox, info.trades.length ? manBox : ''); showMode();
     tableBox.style.display = retInv.checked ? 'none' : '';
     body.replaceChildren(h('label', { style: 'text-transform:none;letter-spacing:0;font-size:15px;font-weight:400;display:block;margin:.2rem 0 .5rem' }, retInv, ' This is the retainage invoice (it bills retainage held back earlier)'), tableBox, retBox);
   };
@@ -1428,6 +1492,7 @@ async function qboReview(inv) {
   const pays = inv.payments.length ? h('p', { class: 'muted wide' }, `Payments already received in QuickBooks: ${inv.payments.map((p) => `${usd(p.amount)} on ${p.date}`).join(', ')}. They are added with the invoice.`) : '';
   formModal(`QuickBooks invoice ${inv.number || inv.qbId} · ${usd(inv.total)} · ${inv.date || ''}`, [h('p', { class: 'muted wide' }, `Customer in QuickBooks: ${inv.customer || '—'}${inv.suggestedBy ? ' · suggested from ' + inv.suggestedBy : ''}`), field('Project', proj, 'wide'), h('div', { class: 'wide' }, body), pays, err],
     async () => {
+      if (mode === 'manual' && !retInv.checked) { await api('POST', `/quickbooks/invoices/${inv.id}/import`, { projectId: proj.value, manual: manual.filter((x) => Number(x.el.value)).map((x) => ({ projectTradeId: x.t.id, amount: x.el.value })), retainageHeld: ret.value, retainageInvoice: false }); render(); return; }
       const lines = ui.map((u, i) => { if (!u) return null; const v = u.sel.value; if (!v) return null; if (v === '__spread') return { index: i, spread: true }; if (v === '__split') return { index: i, split: u.inputs.filter((x) => Number(x.el.value)).map((x) => ({ projectTradeId: x.t.id, amount: x.el.value })) }; return { index: i, projectTradeId: v }; }).filter(Boolean);
       await api('POST', `/quickbooks/invoices/${inv.id}/import`, { projectId: proj.value, lines, retainageHeld: ret.value, retainageInvoice: retInv.checked }); render();
     }, 'Import');

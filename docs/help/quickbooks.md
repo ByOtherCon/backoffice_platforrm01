@@ -67,12 +67,13 @@ For a cost, the platform suggests a project from the customer on its lines, a co
 ### Review And Import A Client Invoice
 
 1. On **Client Invoices**, find a New invoice and click **Review And Import**.
-2. Check the project and where each line goes.
+2. Check the project, and either keep the QuickBooks items and choose where each line goes, or break the amount out by hand.
 3. Click **Import**.
 
 - **Project** — the project this invoice bills. The suggestion is filled in.
 - This is the retainage invoice (it bills retainage held back earlier) — tick it only for the invoice that bills retainage held back on earlier invoices. It is shared over the trades by the retainage each one still has held. You do not choose trades.
-- **Goes To** — for each line, one of the project's trades (the room left on the trade is shown), **Entire project (spread by contract amount)**, or **Split across trades by hand…**. A split must add up to the line; the window shows what is still to assign.
+- **Keep The QuickBooks Items** — the invoice's lines are used as QuickBooks has them. For each line, **Goes To** is one of the project's trades (the room left on the trade is shown), **Entire project (spread by contract amount)**, or **Split across trades by hand…**. A split must add up to the line; the window shows what is still to assign.
+- **Break Out The Amount By Hand** — for an invoice whose lines do not follow the trades, such as one line that only says Pay App 3. Type what the invoice bills for each trade under **This Invoice**. The trade's description, contract and room left are shown. **Spread By Contract** or **Spread By Room Left** fills the amounts for you to adjust, and **Clear** empties them. The amounts must add up to the work on the invoice; the window shows what is still to assign. An invoice's own retainage line is still used as it is. Nothing is changed in QuickBooks.
 - Retainage held by GC (logged, not taken off the invoice) — filled in from the project's retainage percent. The invoice is what will be paid; this is what the GC holds back on top of it. Clear it for none. If the invoice has its own retainage line, that line is used and this box is not shown.
 
 The window also lists payments already received in QuickBooks. They are added with the invoice.
@@ -125,7 +126,8 @@ A cost marked "Looks like a non-project cost" is only a hint. Nothing is hidden 
 - Nothing goes into Job Costing until a person imports it, except confident invoice matches with automatic logging on. Why: a wrong match would put billing or cost on the wrong job.
 - A confident match imports by itself only when its project is the suggested one. Lines go to the trade they name; other lines are spread over the whole project by contract amount. If it fails, it stays New with a note that starts "Not imported automatically". Why: anything unclear waits for a person.
 - Importing an invoice remembers its QuickBooks customer for that project. Later invoices from that customer are confident matches. Why: one QuickBooks customer is one job.
-- Every invoice line needs a trade, the entire project, or a split. Why: billing is tracked by trade.
+- When the QuickBooks items are kept, every invoice line needs a trade, the entire project, or a split. Why: billing is tracked by trade.
+- An invoice broken out by hand must add up to the work on the invoice, with each trade typed once. Why: the billing on the project must match the invoice sent; QuickBooks itself is never changed.
 - An import cannot bill a trade past its contract plus approved change orders. The message shows the numbers and the room left. Raise the trade's contract on the project, or choose a different trade. If the GC holds no retainage on the job, set the GC retainage percent to 0 on the project. Why: billed can never pass the contract.
 - When an invoice is imported, a tentative line in the project's invoice schedule with exactly that amount is marked invoiced. Why: the schedule stays in step with what was billed.
 - An imported item is never rewritten when it changes in QuickBooks. It is marked Changed instead. Why: Job Costing is never changed behind anyone's back.

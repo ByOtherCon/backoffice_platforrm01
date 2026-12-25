@@ -1,6 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -413,9 +414,20 @@ test('a large set keeps page 1 through the last architectural or structural shee
   assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, bytes, est, 'CK Combined BID SET.pdf')).status, 200);
   const r = await plans.preparePlans(lead);
   assert.deepEqual(r.docs.map((x) => x.name), ['CK Combined BID SET (pages 1-40 of 125).pdf', 'CK Combined BID SET (pages 41-80 of 125).pdf', 'CK Combined BID SET (pages 81-83 of 125).pdf']);
-  assert.deepEqual(r.notes, ['CK Combined BID SET.pdf: pages 1-83 were sent (cover through the architectural and structural sheets); pages 84-125 (MEP, fire protection, specs and anything after) were left out, as byOther\'s rule for large sets says.']);
+  assert.deepEqual(r.notes, ['CK Combined BID SET.pdf: pages 1-83 were sent (cover through the architectural and structural sheets); pages 84-125 (MEP, fire protection, specs and anything after) were left out, as byOther\'s rule for large sets says. If the estimate needs one of those sheets, look at it with zoom_sheet: give any file of this set, page 1 and the sheet number.']);
+  // the sheets after the last one kept are remembered by number (on the first part), so one of them can be zoomed; nothing inside the pages kept is taken out
+  assert.deepEqual([r.docs[0].out.length, r.docs[0].out[0], r.docs[0].out.at(-1), r.docs[1].out, r.docs[0].map, r.docs[0].total], [42, { page: 84, sheet: 'M-300' }, { page: 125, sheet: 'FP-1.0' }, undefined, undefined, 125]); assert.deepEqual(r.ghosts, []);
+  for (const [docs, old] of [[r.docs, false], [r.docs.map(({ total, srcSha, out, note, ...x }) => x), true]]) {   // and as parts were kept before this (no list of the sheets after the last one kept): the sheet is looked for in the file
+    const z = pz.zoomSession(lead, docs);
+    try {
+      let t = await z.sheet({ file: 'CK Combined BID SET (pages 41-80 of 125).pdf', page: 12 }); assert.match(t.text, /^Sheet A-149, page 12 of CK Combined BID SET \(pages 41-80 of 125\)\.pdf \(page 52 of the whole set\), /);
+      t = await z.sheet({ file: 'CK Combined BID SET (pages 81-83 of 125).pdf', page: 1, sheet: 'E-1.0' });
+      assert.match(t.text, old ? /^Sheet E-1\.0, page 124 of the whole set CK Combined BID SET\.pdf, which is not among the pages you were given, .*The page you gave \(page 1\) is sheet S-217; sheet E-1\.0 was found on page 124 of the whole set/
+        : /^Sheet E-1\.0, page 124 of the whole set CK Combined BID SET\.pdf, which is not among the pages you were given, .*Sheet E-1\.0 is one of the sheets left out of what you were given: it is shown here from the plan file\./);
+    } finally { await z.close(); }
+  }
   script = [textAnswer('Noted.')]; const x = await call('POST', `/api/opportunities/${lead}/estimate-chat`, { text: 'Read the plans.' }, est); assert.equal(x.status, 200); await settle();
-  assert.match(requests.at(-1).body.messages[0].content.at(-1).text, /\[Large plan sets: CK Combined BID SET\.pdf: pages 1-83 were sent .* Mention this to the estimator once\.\]/);
+  assert.match(requests.at(-1).body.messages[0].content.at(-1).text, /\[About the plan files: CK Combined BID SET\.pdf: pages 1-83 were sent .* Mention this to the estimator once\.\]/);
 });
 
 test('a conversation keeps the instructions it started with; a change made later reaches it once, as a platform note after the estimator\'s message, and nothing earlier is resent differently', async () => {
@@ -460,12 +472,13 @@ test('Admin, AI Estimating: the model and effort are chosen in one place; only t
 
 // ---------------------------------------------------------------- sheet zoom
 // made-up sheets, 36 x 24 inches: a border, a few dimension notes in small text, and the sheet number in the title block
-const sheetSet = async (codes, { size = [2592, 1728], onlyCorner = [], each = false } = {}) => {   // each: every page differs on its left side too
+const sheetSet = async (codes, { size = [2592, 1728], onlyCorner = [], each = false, title = null } = {}) => {   // each: every page differs on its left side too; title(code): the sheet title printed on the page
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib'); const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica);
   for (const c of codes) { const [w, h] = size, p = d.addPage(size), corner = onlyCorner.includes(c);
     if (!corner) { p.drawRectangle({ x: 36, y: 36, width: w - 72, height: h - 72, borderColor: rgb(0, 0, 0), borderWidth: 2 }); for (let i = 0; i < 24; i++) p.drawText(`${10 + i}'-${i % 12}" GWB PARTITION TYPE P${i % 5}`, { x: 80 + (i % 6) * (w / 6.5), y: h - 120 - Math.floor(i / 6) * (h / 4.6), size: 6.75, font: f }); }
     else p.drawText('GENERAL NOTES: SEE SPECIFICATIONS', { x: 60, y: h - 90, size: 9, font: f });
     if (each) p.drawText(`KEY PLAN ${c}`, { x: 80, y: 70, size: 11, font: f });
+    if (title?.(c)) p.drawText(title(c), { x: w - 640, y: 112, size: 12, font: f });
     p.drawText(c, corner ? { x: 60, y: h - 60, size: 26, font: f } : { x: w - 260, y: 60, size: 30, font: f }); }
   return Buffer.from(await d.save()); };
 const lastUser = () => requests.at(-1).body.messages.at(-1);
@@ -785,4 +798,174 @@ test('sheet zoom in a conversation: how full it is is measured from each answer;
   assert.equal((await q(`SELECT count(*)::int AS n FROM ai_files WHERE name LIKE 'Sheet T-2.0 close-up%'`))[0].n, 0); assert.equal((await q(`SELECT count(*)::int AS n FROM ai_files WHERE name = 'wall close-up 2.png'`))[0].n, 1);   // the estimator's photo is not one of them
   n = uploads.length; script = [zoomAnswer({ file: 'Talk BID SET.pdf', page: 2 }), textAnswer('Got it.')]; await send('Try page 2 again.');
   assert.equal(uploads.slice(n).filter((u) => /^Sheet T-2\.0 close-up/.test(u.name)).length, 2); assert.equal((await view()).messages.at(-1).text, 'Got it.');
+});
+
+const meTitle = (c) => (/DEMO/.test(c) || c === 'E-200' ? 'ELECTRICAL DEMOLITION PLAN' : c.startsWith('M-') ? 'MECHANICAL PLAN' : c.startsWith('E-') ? 'ELECTRICAL POWER PLAN' : null);
+const msgOf = async (p) => { try { await p; return null; } catch (e) { return e.message; } };
+const shaOf = (b) => crypto.createHash('sha256').update(b).digest('hex');
+const newLead = async (name, key) => (await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ($1,'GC','Bunnell','Accepted',$2) RETURNING id`, [name, key]))[0].id;
+
+test('which sheets count as mechanical and electrical: the number, the place in the set and what the page says must all agree; in doubt the page is sent', () => {
+  const M = 'M-100 MECHANICAL PLAN', E = 'E-100 ELECTRICAL POWER PLAN', codes = ['G-001', 'A-100', 'A-101', 'M-1', 'M-2', 'E-1', 'P-1'], texts = [, , , M, M, E];
+  assert.deepEqual(plans.meSheets(codes, texts), [3, 4, 5]);
+  assert.deepEqual(plans.meSheets(codes), []); assert.deepEqual(plans.meSheets(codes, [, , , 'GWB PARTITION', M, 'E1 E2 INTERIOR FINISHES']), [4]);   // the page must say so itself
+  assert.deepEqual(plans.meSheets(['A-1', 'E-1', 'A-2'], [, E]), []); assert.deepEqual(plans.meSheets(['A-1', 'E-1', 'E-2', 'A-2'], [, E, E]), []); assert.deepEqual(plans.meSheets(['A-1', 'M-1', 'S-1'], [, M]), []);   // an architectural or structural sheet follows
+  assert.deepEqual(plans.meSheets(['T-1', 'A-1', 'E-1', 'E-2'], [, , 'EXTERIOR ELEVATIONS ELECTRICAL ENGINEER: XYZ', 'E-2 INTERIOR ELEVATIONS LIGHTING']), []);   // E for elevations
+  assert.deepEqual(plans.meSheets(['A-1', 'M-1', 'M-2', 'M-3', 'E-1', 'E-2'], [, 'MILLWORK DETAILS MECHANICAL', 'MECHANICAL AND PLUMBING PLAN', 'MECHANICAL DEMOLITION PLAN', 'ELECTRICAL DEMOLITION NOTES', 'KITCHEN EQUIPMENT PLAN ELECTRICAL']), []);   // what byOther prices or needs
+  assert.deepEqual(plans.meSheets(['A-1', 'M-1', 'E-1'], [, 'HVAC SCHEDULES', 'PANEL SCHEDULES AND ONE-LINE DIAGRAM']), [1, 2]);
+  assert.deepEqual(plans.meSheets([null, null, null, 'E1', null, null], [, , , E]), []); assert.deepEqual(plans.meSheets([null, null, 'E1', 'E3', null], [, , E, E]), []); assert.deepEqual(plans.meSheets(['A-1', null, 'E-1'], [, , E]), [2]);   // too few numbers read to trust them
+  // a title on the page that says demolition, plumbing, existing, elevations and the like keeps it, however it is worded; the same word in a note does not
+  for (const title of ['ELECTRICAL DEMO PLAN', 'DEMOLITION LIGHTING PLAN - LEVEL 1', 'MECHANICAL DEMOLITION - LEVEL 1', 'PLUMBING AND MECHANICAL PLAN', 'EXISTING ELECTRICAL PLAN', 'ELEVATIONS NORTH AND SOUTH'])
+    assert.deepEqual(plans.meSheets(['A-1', 'E-1'], [, { text: `${title} ELECTRICAL MECHANICAL LIGHTING NOTES`, title }]), [], title);
+  assert.deepEqual(plans.meSheets(['A-1', 'E-1'], [, { text: 'ELECTRICAL POWER PLAN EXISTING PANEL TO REMAIN. DEMO EXISTING RECEPTACLE.', title: 'ELECTRICAL POWER PLAN' }]), [1]); assert.deepEqual(plans.meSheets(['A-1', 'E-1'], [, null]), []);
+  // several plan files of one name: the one that was sent, unless the sheet asked for is among another's left-out sheets
+  const sentDoc = { name: 'Drawings.pdf' }, ghostDoc = { name: 'Drawings.pdf', ghost: true, out: [{ page: 1, sheet: 'M-1' }] };
+  assert.equal(pz.pickDoc([sentDoc, ghostDoc], 'Drawings.pdf'), sentDoc); assert.equal(pz.pickDoc([sentDoc, ghostDoc], 'Drawings.pdf', 'A-101'), sentDoc); assert.equal(pz.pickDoc([sentDoc, ghostDoc], 'Drawings.pdf', 'M1'), ghostDoc);
+  const orig = { name: 'Plans BID SET.pdf', out: [{ page: 4, sheet: 'E-101' }] }, revd = { name: 'Plans BID SET.pdf', revision: true, ghost: true, out: [{ page: 4, sheet: 'E-101' }, { page: 5, sheet: 'E-102' }] };
+  assert.equal(pz.pickDoc([orig, revd], 'Plans BID SET.pdf', 'E-102'), revd); assert.equal(pz.pickDoc([orig, revd], 'Plans BID SET.pdf', 'E-101'), orig); assert.equal(pz.pickDoc([orig, revd], 'Plans BID SET.pdf (revised plans, added 2026-12-24)', 'E-101'), revd); assert.equal(pz.pickDoc([orig, revd], 'Plans BID SET.pdf'), orig);
+  assert.deepEqual(plans.meSheets(['A-1', 'EL-1', 'FP-1', 'FA-1', 'P-1'], [, E, E, E, M]), []); assert.deepEqual(plans.meSheets(['M-1', 'E-1'], [M, E]), [0, 1]); assert.deepEqual(plans.meSheets([], []), []); assert.deepEqual(plans.meSheets([null, null]), []);
+});
+
+test('the mechanical and electrical sheets are left out of a plan set: the AI is told which, once; a page it names is still the right page of the file; a left-out sheet can be zoomed by its number', async () => {
+  const lead = await newLead('ME Job', 'me1');
+  const bytes = await sheetSet(['G-001', 'A-100', 'A-101', 'M-100', 'M-101', 'E-100', 'P-100', 'FP-100', 'E-200'], { size: [1224, 792], each: true, title: meTitle });
+  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, bytes, est, 'Small BID SET.pdf')).status, 200);
+  let n = uploads.length, r = await plans.preparePlans(lead); assert.equal(uploads.length, n + 1); assert.ok(uploads.at(-1).size < bytes.length); assert.equal(uploads.at(-1).name, 'Small BID SET.pdf');
+  const d = r.docs[0], fileSha = shaOf(bytes);
+  assert.deepEqual([r.docs.length, d.name, d.pages, d.total, d.srcSha === fileSha, d.sha256 !== fileSha, d.srcSize], [1, 'Small BID SET.pdf', 6, 9, true, true, bytes.length]); assert.deepEqual(d.map, [1, 2, 3, 7, 8, 9]);   // E-200 is a demolition plan: sent
+  assert.deepEqual(d.out, [{ page: 4, sheet: 'M-100' }, { page: 5, sheet: 'M-101' }, { page: 6, sheet: 'E-100' }]);
+  const told = 'Small BID SET.pdf: the mechanical and electrical sheets were left out (M-100, M-101 and E-100; 3 of 9 pages), as byOther\'s rule says. If the estimate needs one of them (ductwork to take out, a slab to cut for a trench or a floor box), look at it with zoom_sheet: give this file, page 1 and the sheet number.';
+  assert.deepEqual(r.notes, [told]); assert.deepEqual(r.ghosts, []);
+  // worked out again more than a second later (the AI service lost its files, say), the same pages make the same file: it is not sent a second time
+  await q('DELETE FROM plan_sources WHERE opportunity_id=$1', [lead]); await new Promise((ok) => setTimeout(ok, 1200)); n = uploads.length; r = await plans.preparePlans(lead); assert.equal(uploads.length, n); assert.equal(r.docs[0].sha256, d.sha256);
+  // the AI is told once, with the plans
+  script = [textAnswer('Noted.')]; let x = await call('POST', `/api/opportunities/${lead}/estimate-chat`, { text: 'Read the plans.' }, est); assert.equal(x.status, 200); await settle();
+  assert.ok(requests.at(-1).body.messages[0].content.at(-1).text.includes(`[About the plan files: ${told} Mention this to the estimator once.]`)); assert.equal(requests.at(-1).body.messages[0].content.filter((b) => b.type === 'document').length, 1);
+  const chatId = x.body.chatId;
+  script = [textAnswer('Yes.')]; x = await call('POST', `/api/opportunities/${lead}/estimate-chat`, { text: 'And?', chatId }, est); assert.equal(x.status, 200); await settle(); assert.ok(!lastUser().content.at(-1).text.includes('About the plan files'));
+  // zoom: page 4 of what the AI has is page 7 of the file; a sheet found by number is named by the page the AI has; a left-out sheet is opened from the file
+  let z = pz.zoomSession(lead, r.docs);
+  try {
+    let t = await z.sheet({ file: 'Small BID SET.pdf', page: 4 }); assert.match(t.text, /^Sheet P-100, page 4 of Small BID SET\.pdf, 17 x 11 inches: the whole sheet as 2 close-ups/);
+    t = await z.sheet({ file: 'Small BID SET.pdf', page: 1, sheet: 'FP-100' }); assert.match(t.text, /^Sheet FP-100, page 5 of Small BID SET\.pdf, .*The page you gave \(page 1\) is sheet G-001; sheet FP-100 was found on page 5 of Small BID SET\.pdf and that is what is shown\./);
+    t = await z.sheet({ file: 'Small BID SET.pdf', page: 1, sheet: 'M-101' }); assert.match(t.text, /^Sheet M-101, page 5 of the file Small BID SET\.pdf, a sheet that was left out of what you were given, 17 x 11 inches: the whole sheet as 2 close-ups.*Sheet M-101 is one of the sheets left out of what you were given: it is shown here from the plan file\.(?! If you meant)/);
+    assert.equal(t.entry.name, 'Sheet M-101'); assert.match(t.blocks[0].text, /^Sheet M-101, close-up 1 of 2/);
+    t = await z.sheet({ file: 'Small BID SET.pdf', page: 3, sheet: 'E-100' }); assert.match(t.text, /^Sheet E-100, page 6 of the file .*it is shown here from the plan file\. If you meant page 3 of Small BID SET\.pdf as attached, call again without "sheet"\./);
+    assert.equal(await msgOf(z.sheet({ file: 'Small BID SET.pdf', page: 7 })), 'Small BID SET.pdf has 6 pages. Give a page from 1 to 6.');
+  } finally { await z.close(); }
+  // a file that is nothing but mechanical and electrical sheets is not sent at all; its sheets can still be zoomed, by number
+  assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await sheetSet(['M-1', 'M-2', 'E-1'], { size: [1224, 792], each: true, title: meTitle }), est, 'Mech BID SET.pdf')).status, 200);
+  n = uploads.length; r = await plans.preparePlans(lead); assert.equal(uploads.length, n); assert.deepEqual(r.docs.map((y) => y.name), ['Small BID SET.pdf']); assert.deepEqual(r.ghosts.map((g) => [g.name, g.pages, g.total]), [['Mech BID SET.pdf', 0, 3]]);
+  const ghostNote = 'Mech BID SET.pdf: all 3 of its pages are mechanical and electrical sheets (M-1, M-2 and E-1), so the file was not sent, as byOther\'s rule says. If the estimate needs one of them, look at it with zoom_sheet: give this file, page 1 and the sheet number.';
+  assert.deepEqual(r.notes, [told, ghostNote]);
+  const steps = [], r2 = await plans.preparePlans(lead, (m) => steps.push(m)); assert.deepEqual([r2.ghosts.length, r2.notes.length, steps], [1, 2, []]);   // kept, not worked out again, and not listed twice
+  z = pz.zoomSession(lead, [...r.docs, ...r.ghosts]);
+  try {
+    assert.equal(await msgOf(z.sheet({ file: 'Mech BID SET.pdf', page: 1 })), 'Mech BID SET.pdf was not sent to you: all its pages are mechanical and electrical sheets. To look at one, give "sheet" as its number: M-1, M-2 and E-1.');
+    const t = await z.sheet({ file: 'Mech BID SET.pdf', page: 1, sheet: 'M-2' }); assert.match(t.text, /^Sheet M-2, page 2 of the file Mech BID SET\.pdf, a sheet that was left out of what you were given, /); assert.match(t.blocks[0].text, /^Sheet M-2 of Mech BID SET\.pdf, close-up 1 of 2/);
+    assert.match((await z.sheet({ file: 'Plans.pdf', page: 2 })).text, /^Sheet A-100, page 2 of Small BID SET\.pdf, .*You wrote "Plans\.pdf"; the only plan file here is "Small BID SET\.pdf"/);   // the one file that was sent
+  } finally { await z.close(); }
+  // a file added later: only what is new is said, and nothing is attached for it
+  script = [textAnswer('I see.')]; x = await call('POST', `/api/opportunities/${lead}/estimate-chat`, { text: 'A file was added.', chatId }, est); assert.equal(x.status, 200); await settle();
+  assert.ok(lastUser().content.at(-1).text.includes(`[About the plan files: ${ghostNote} Mention this to the estimator once.]`)); assert.equal(lastUser().content.filter((b) => b.type === 'document').length, 0);
+  script = [textAnswer('Yes.')]; x = await call('POST', `/api/opportunities/${lead}/estimate-chat`, { text: 'Again.', chatId }, est); await settle(); assert.ok(!lastUser().content.at(-1).text.includes('About the plan files'));
+  assert.deepEqual((await q('SELECT docs FROM estimate_chats WHERE id=$1', [chatId]))[0].docs.map((y) => y.sha256), [d.sha256, 'ghost:' + r.ghosts[0].srcSha]);
+});
+
+test('mechanical and electrical sheets: a number on two left-out pages, a file that differs from another only in those sheets, hidden layers, an unreadable set, a server short of room, and a conversation that already has the file whole', async () => {
+  const { PDFDocument, PDFName, PDFString } = await import('pdf-lib'), small = { size: [1224, 792], each: true, title: meTitle };
+  // the same number on two of the pages left out: "page" picks the page of the file
+  const dup = await newLead('ME Dup Job', 'me5'); assert.equal((await call('POST', `/api/opportunities/${dup}/plans`, await sheetSet(['E-1', 'E-2', 'E-1'], { size: [1224, 792], title: meTitle }), est, 'Elec BID SET.pdf')).status, 200);
+  let r = await plans.preparePlans(dup), z = pz.zoomSession(dup, [...r.docs, ...r.ghosts]);
+  try {
+    assert.equal(await msgOf(z.sheet({ file: 'Elec BID SET.pdf', page: 2, sheet: 'E-1' })), 'Sheet E-1 is on 2 of the pages left out of what you were given: pages 1 and 3 of the plan file. Call again with "sheet" E-1 and "page" as one of those numbers.');
+    assert.match((await z.sheet({ file: 'Elec BID SET.pdf', page: 3, sheet: 'E-1' })).text, /^Sheet E-1, page 3 of the file Elec BID SET\.pdf, a sheet that was left out/);
+    assert.match((await z.sheet({ file: 'Elec BID SET.pdf', page: 1, sheet: 'E-1' })).text, /^Sheet E-1, page 1 of the file Elec BID SET\.pdf, a sheet that was left out.* Sheet E-1 is also on page 3 of the plan file, left out too: to see that one, call again with "sheet" E-1 and that page\./);
+    assert.equal(await msgOf(z.sheet({ file: 'Elec BID SET.pdf', page: 1 })), 'Elec BID SET.pdf was not sent to you: all its pages are mechanical and electrical sheets. To look at one, give "sheet" as its number: E-1 and E-2.');
+  } finally { await z.close(); }
+  // two files that differ only in their mechanical and electrical sheets: the second is not sent again, and the AI is told what it is
+  const twin = await newLead('ME Twin Job', 'me6'), first = await sheetSet(['G-001', 'A-100', 'M-100'], small), doc2 = await PDFDocument.load(first); doc2.getPage(2).drawText('REVISED DUCT LAYOUT', { x: 300, y: 400, size: 14 });
+  const second = Buffer.from(await doc2.save({ useObjectStreams: false })); assert.notEqual(shaOf(first), shaOf(second));
+  assert.equal((await call('POST', `/api/opportunities/${twin}/plans`, first, est, 'Plans BID SET.pdf')).status, 200); assert.equal((await call('POST', `/api/opportunities/${twin}/plans`, second, est, 'Plans REV1 BID SET.pdf')).status, 200);
+  r = await plans.preparePlans(twin);
+  if (r.docs.length === 1) {   // the two rebuilt files are the same bytes
+    const sameNote = `${r.ghosts[0].name}: apart from its mechanical and electrical sheets (M-100) it is the same as ${r.docs[0].name}, so it was not sent a second time. To look at one of its mechanical or electrical sheets, use zoom_sheet: give this file, page 1 and the sheet number.`;
+    assert.deepEqual([r.ghosts.length, r.ghosts[0].same, r.ghosts[0].note, r.notes.length], [1, r.docs[0].name, sameNote, 2]); assert.notEqual(r.ghosts[0].srcSha, r.docs[0].srcSha);
+    z = pz.zoomSession(twin, [...r.docs, ...r.ghosts]);
+    try {
+      assert.equal(await msgOf(z.sheet({ file: r.ghosts[0].name, page: 2 })), `${r.ghosts[0].name} was not sent to you: apart from its mechanical and electrical sheets it is the same as ${r.docs[0].name}. For its other sheets, zoom ${r.docs[0].name}. To look at one of its mechanical or electrical sheets, give "sheet" as its number: M-100.`);
+      assert.match((await z.sheet({ file: r.ghosts[0].name, page: 1, sheet: 'M-100' })).text, new RegExp(`^Sheet M-100, page 3 of the file ${r.ghosts[0].name.replace(/[.]/g, '\\.')}, a sheet that was left out`));
+    } finally { await z.close(); }
+    assert.deepEqual((await plans.preparePlans(twin)).ghosts.length, 1);
+    // a conversation that has the first file whole and was then given the second: the first stays whole, the second stays the document it was given
+    await q(`INSERT INTO ai_files(sha256,file_id,name,size) VALUES ($1,'file_whole_twin','Plans BID SET.pdf',$2)`, [shaOf(first), first.length]);
+    const both = await plans.preparePlans(twin, () => {}, new Map([[shaOf(first), 'Plans BID SET.pdf'], [r.docs[0].sha256, 'Plans REV1 BID SET.pdf']]));
+    assert.deepEqual([both.docs.map((y) => [y.name, y.sha256, y.map?.length]), both.ghosts.length], [[['Plans BID SET.pdf', shaOf(first), undefined], ['Plans REV1 BID SET.pdf', r.docs[0].sha256, 2]], 0]);
+  } else assert.fail('the two rebuilt files were expected to be the same bytes');
+  // layers switched off in the file would come back on in a rebuilt copy: the file is sent as it is
+  const lay = await PDFDocument.load(await sheetSet(['A-1', 'M-1', 'E-1'], small)), ocg = lay.context.register(lay.context.obj({ Type: 'OCG', Name: PDFString.of('Alternate 1') }));
+  lay.catalog.set(PDFName.of('OCProperties'), lay.context.obj({ OCGs: [ocg], D: { OFF: [ocg] } }));
+  const layBytes = Buffer.from(await lay.save()), layLead = await newLead('ME Layers Job', 'me7'); assert.equal((await call('POST', `/api/opportunities/${layLead}/plans`, layBytes, est, 'Layers BID SET.pdf')).status, 200);
+  r = await plans.preparePlans(layLead); assert.deepEqual([r.docs[0].pages, r.docs[0].map, r.docs[0].sha256, r.docs[0].me, r.notes.length], [3, undefined, shaOf(layBytes), 1, 0]);
+  // a sheet whose own number the rule does not know (MP-101, AE-101) is not taken for the M or E number in a detail bubble or a tag on it: it is sent
+  const odd = await PDFDocument.load(await sheetSet(['G-001', 'A-100', 'A-101', 'MP-101', 'AE-121', 'E-100'], { ...small, title: (c) => (c === 'MP-101' ? 'MECHANICAL PIPING PLAN' : c === 'AE-121' ? 'REFLECTED CEILING PLAN - SEE ELECTRICAL FOR LIGHTING' : meTitle(c)) }));
+  odd.getPage(3).drawText('M-501', { x: 500, y: 300, size: 10 }); odd.getPage(4).drawText('E2', { x: 500, y: 300, size: 14 });
+  const oddBytes = Buffer.from(await odd.save()), oddFile = path.join(process.env.UPLOAD_DIR, 'odd.pdf'); fs.writeFileSync(oddFile, oddBytes);
+  const oddTexts = [], oddCodes = await plans.sheetMap(oddFile, oddTexts); fs.rmSync(oddFile);
+  assert.deepEqual(oddCodes, ['G-001', 'A-100', 'A-101', 'M-501', 'E2', 'E-100']); assert.deepEqual([oddTexts[3], oddTexts[4], typeof oddTexts[5].text, oddTexts[5].title.includes('ELECTRICAL POWER PLAN'), oddTexts[5].title.includes('GWB')], [null, null, 'string', true, true]);   // a page with little text: all of it counts as title
+  assert.deepEqual(plans.meSheets(oddCodes, oddTexts), [5]);
+  // a title one lettering size above the notes counts as a title (the notes do not): a demolition sheet is sent, a power plan whose notes say "existing" is left out
+  const dense = await PDFDocument.create(), page = (code, title, bubble) => { const pg = dense.addPage([1224, 792]);
+    for (let i = 0; i < 60; i++) pg.drawText(`${i + 1}. EXISTING PANEL TO REMAIN. DEMO RECEPTACLE AND CAP CONDUIT.`, { x: 60 + (i % 3) * 380, y: 740 - Math.floor(i / 3) * 14, size: 6.75 });
+    pg.drawText(title, { x: 800, y: 110, size: 9 }); pg.drawText(code, { x: 1040, y: 50, size: 30 }); if (bubble) pg.drawText(bubble, { x: 400, y: 200, size: 9 }); return pg; };
+  page('A-100', 'FLOOR PLAN'); page('E-100', 'ELECTRICAL POWER PLAN'); page('E-101', 'ELECTRICAL DEMO PLAN - LEVEL 1'); page('E-102', 'EXISTING ELECTRICAL PLAN'); page('E-103', 'LIGHTING PLAN'); page('E-104', 'ELECTRICAL DETAILS');
+  // bookmarks: a discipline heading that points at its first sheet, and each sheet's own bookmark under it
+  const ctx = dense.context, refs = dense.getPages().map((pg) => pg.ref), root = ctx.nextRef(), mark = (title, pageRef, parent) => { const ref = ctx.nextRef(); return { ref, d: { Title: PDFString.of(title), Parent: parent, Dest: [pageRef, 'Fit'] }, kids: [] }; };
+  const arch = mark('ARCHITECTURAL', refs[0], root), elec = mark('ELECTRICAL', refs[1], root); arch.kids = [mark('A-100 FLOOR PLAN', refs[0], arch.ref)];
+  elec.kids = [mark('E-100 POWER', refs[1], elec.ref), mark('E-101', refs[2], elec.ref), mark('E-102', refs[3], elec.ref), mark('E-103 LIGHTING', refs[4], elec.ref), mark('E-104 ELECTRICAL DEMOLITION DETAILS', refs[5], elec.ref)];
+  const link = (list) => list.forEach((m, k) => { if (k) m.d.Prev = list[k - 1].ref; if (k < list.length - 1) m.d.Next = list[k + 1].ref; if (m.kids.length) { m.d.First = m.kids[0].ref; m.d.Last = m.kids.at(-1).ref; m.d.Count = m.kids.length; link(m.kids); } ctx.assign(m.ref, ctx.obj(m.d)); });
+  link([arch, elec]); ctx.assign(root, ctx.obj({ Type: 'Outlines', First: arch.ref, Last: elec.ref, Count: 2 })); dense.catalog.set(PDFName.of('Outlines'), root);
+  const denseFile = path.join(process.env.UPLOAD_DIR, 'dense.pdf'); fs.writeFileSync(denseFile, Buffer.from(await dense.save()));
+  const dTexts = [], dCodes = await plans.sheetMap(denseFile, dTexts); fs.rmSync(denseFile);
+  assert.deepEqual(dCodes, ['A-100', 'E-100', 'E-101', 'E-102', 'E-103', 'E-104']); assert.deepEqual(dTexts.slice(1).map((t) => [t.title.includes('EXISTING PANEL'), /DEMO|EXISTING/.test(t.title)]), [[false, false], [false, true], [false, true], [false, false], [false, true]]);
+  assert.match(dTexts[1].title, /^ELECTRICAL E-100 POWER ELECTRICAL POWER PLAN/); assert.deepEqual(plans.meSheets(dCodes, dTexts), [1, 4]);   // E-104: its own bookmark says demolition, under the heading's
+  // a set whose sheet numbers mostly cannot be read is sent whole, as it is, even when the few that can be read say E
+  const blank = await PDFDocument.create(); for (let i = 0; i < 4; i++) blank.addPage([1224, 792]).drawLine({ start: { x: 50, y: 50 + i * 10 }, end: { x: 900, y: 700 }, thickness: 2 });
+  for (const c of ['E-1', 'E-3']) { const pg = blank.addPage([1224, 792]); pg.drawText(c, { x: 1000, y: 60, size: 30 }); pg.drawText('ELECTRICAL POWER PLAN', { x: 600, y: 110, size: 12 }); }
+  const blankBytes = Buffer.from(await blank.save()), scan = await newLead('ME Scan Job', 'me2');
+  assert.equal((await call('POST', `/api/opportunities/${scan}/plans`, blankBytes, est, 'Scanned BID SET.pdf')).status, 200);
+  r = await plans.preparePlans(scan); assert.deepEqual([r.docs.length, r.docs[0].pages, r.docs[0].map, r.docs[0].sha256, r.docs[0].me, r.notes.length], [1, 6, undefined, shaOf(blankBytes), 1, 0]);
+  // when the server has no room to take pages out, the set is sent whole; it is looked at again when there is room. A conversation that
+  // was given the file whole keeps it whole (its page numbers stay true, nothing is attached twice); a new conversation gets the smaller file.
+  const tight = await newLead('ME Tight Job', 'me3'), tightBytes = await sheetSet(['A-1', 'M-1', 'E-1'], small), wholeSha = shaOf(tightBytes);
+  assert.equal((await call('POST', `/api/opportunities/${tight}/plans`, tightBytes, est, 'Tight BID SET.pdf')).status, 200);
+  const real = plans.roomToSplit; plans.setRoomToSplit(() => false);
+  try { r = await plans.preparePlans(tight); assert.deepEqual([r.docs[0].pages, r.docs[0].map, r.docs[0].sha256, r.docs[0].me, r.notes.length], [3, undefined, wholeSha, undefined, 0]);
+    script = [textAnswer('Noted.')]; const x = await call('POST', `/api/opportunities/${tight}/estimate-chat`, { text: 'Read the plans.' }, est); assert.equal(x.status, 200); await settle();
+    var oldChat = x.body.chatId; assert.deepEqual((await plans.preparePlans(tight)).docs[0].sha256, wholeSha);   // still no room: not tried again
+  } finally { plans.setRoomToSplit(real); }
+  r = await plans.preparePlans(tight); assert.deepEqual([r.docs[0].pages, r.docs[0].map, r.docs[0].sha256 !== wholeSha, r.docs[0].srcSha, r.notes.length], [1, [1], true, wholeSha, 1]);
+  const kept = await plans.preparePlans(tight, () => {}, new Map([[wholeSha, 'Tight BID SET.pdf']])); assert.deepEqual([kept.docs.length, kept.docs[0].sha256, kept.docs[0].pages, kept.docs[0].map, kept.docs[0].out, kept.notes.length, kept.ghosts.length], [1, wholeSha, 3, undefined, undefined, 0, 0]);
+  z = pz.zoomSession(tight, kept.docs); try { assert.match((await z.sheet({ file: 'Tight BID SET.pdf', page: 2 })).text, /^Sheet M-1, page 2 of Tight BID SET\.pdf, /); } finally { await z.close(); }
+  let n = requests.length; script = [textAnswer('Yes.')]; let x = await call('POST', `/api/opportunities/${tight}/estimate-chat`, { text: 'And the ceiling?', chatId: oldChat }, est); assert.equal(x.status, 200); await settle();
+  assert.equal(requests.length, n + 1); assert.equal(lastUser().content.filter((b) => b.type === 'document').length, 0); assert.ok(!lastUser().content.at(-1).text.includes('New plan files')); assert.ok(!lastUser().content.at(-1).text.includes('About the plan files'));
+  script = [textAnswer('Noted.')]; x = await call('POST', `/api/opportunities/${tight}/estimate-chat`, { text: 'Read the plans.', newChat: true }, est); assert.equal(x.status, 200); await settle();   // a new conversation
+  assert.equal(requests.at(-1).body.messages[0].content.filter((b) => b.type === 'document').length, 1); assert.match(requests.at(-1).body.messages[0].content.at(-1).text, /\[About the plan files: Tight BID SET\.pdf: the mechanical and electrical sheets were left out \(M-1 and E-1; 2 of 3 pages\)/);
+  // a file kept whole from before the rule (no mark that the rule looked at it) is looked at once; if that cannot be done, what is known is used
+  await q(`UPDATE plan_sources SET docs=$2 WHERE opportunity_id=$1`, [tight, JSON.stringify([{ sha256: wholeSha, name: 'Tight BID SET.pdf', size: tightBytes.length, pages: 3 }])]);
+  r = await plans.preparePlans(tight); assert.deepEqual([r.docs[0].pages, r.docs[0].srcSha], [1, wholeSha]);
+  // the same for a file kept before its page count was kept; one that turns out to be a set that must be cut into parts stays as it is known
+  await q(`UPDATE plan_sources SET docs=$2 WHERE opportunity_id=$1`, [tight, JSON.stringify([{ sha256: wholeSha, name: 'Tight BID SET.pdf', size: tightBytes.length }])]);
+  r = await plans.preparePlans(tight); assert.deepEqual([r.docs[0].pages, r.docs[0].srcSha], [1, wholeSha]);
+  const big = await newLead('ME Old Large Job', 'me9'), bigBytes = await sheetSet(['G-001', ...Array.from({ length: 104 }, (_, i) => `A-${100 + i}`)], { size: [612, 396] });
+  assert.equal((await call('POST', `/api/opportunities/${big}/plans`, bigBytes, est, 'Old BID SET.pdf')).status, 200); r = await plans.preparePlans(big); assert.equal(r.docs.length, 3);
+  await q(`INSERT INTO ai_files(sha256,file_id,name,size) VALUES ($1,'file_old_large','Old BID SET.pdf',$2)`, [shaOf(bigBytes), bigBytes.length]);
+  await q(`UPDATE plan_sources SET docs=$2 WHERE opportunity_id=$1`, [big, JSON.stringify([{ sha256: shaOf(bigBytes), name: 'Old BID SET.pdf', size: bigBytes.length }])]);
+  r = await plans.preparePlans(big); assert.deepEqual(r.docs.map((y) => [y.sha256, y.part, y.me]), [[shaOf(bigBytes), undefined, 1]]);
+  const bsteps = []; r = await plans.preparePlans(big, (m) => bsteps.push(m)); assert.deepEqual([r.docs.length, r.docs[0].sha256, bsteps], [1, shaOf(bigBytes), []]);   // and it is not looked at a third time
+  // a zip kept from before the rule is left as it is (working it out again would cut its large sets into new parts and attach them a second time)
+  const zl = await newLead('ME Zip Job', 'me8'); assert.equal((await call('POST', `/api/opportunities/${zl}/plans`, zipOf([['Set/Tight.pdf', tightBytes, true]]), est, 'Zip BID SET.zip')).status, 200);
+  r = await plans.preparePlans(zl); assert.deepEqual([r.docs[0].pages, r.docs[0].entry, r.docs[0].srcSha], [1, 'Set/Tight.pdf', wholeSha]);
+  await q(`UPDATE plan_sources SET docs=$2 WHERE opportunity_id=$1`, [zl, JSON.stringify([{ sha256: wholeSha, name: 'Tight.pdf', size: tightBytes.length, pages: 3 }])]);
+  const zsteps = []; r = await plans.preparePlans(zl, (m) => zsteps.push(m)); assert.deepEqual([r.docs[0].sha256, r.docs[0].pages, zsteps], [wholeSha, 3, []]);
 });

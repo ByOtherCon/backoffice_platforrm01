@@ -22,7 +22,7 @@ import { sameSheet, sheetCode } from './sheetRender.js';
 // tileTokens: what one close-up takes at most.
 export const ZOOM = { perCall: 6, perAnswer: 36, perChat: 90, fullAt: 880000, tileTokens: 4700 };
 export const ZOOM_TOOL = { name: 'zoom_sheet',
-  description: `Get sharp close-up pictures of one sheet of the plans. The plan PDFs reach you as the text of each page plus a small picture of the page (a 36 x 24 inch sheet arrives at about 40 dots per inch), so on a drawing you can see what is there but often cannot read a small dimension, a partition or finish tag, a hatch or a schedule cell with certainty, or tell which wall a dimension belongs to. Call this before you count or measure anything off a drawing, and whenever a quantity, a spec or a scope line depends on something you could not read for certain; then say in your answer which sheets you looked at closely. A whole sheet comes back as up to ${ZOOM.perCall} pictures at about 150 dots per inch, in reading order; give "area" to see one part of a sheet at up to twice that. A whole sheet costs about as much as seven ordinary plan pages and stays in the conversation, and a large "area" can cost as much as a whole sheet; so zoom the sheets that decide the trades being estimated (floor plan, demolition plan, reflected ceiling plan, finish plan, partition types, schedules), not the whole set, and not sheets whose text you can already read in full. Ask for all the sheets you need at once (several calls together), not one after the other: an answer has only a few rounds of calls. Limits: ${ZOOM.perAnswer} close-ups in one answer and ${ZOOM.perChat} in one conversation. A quantity you measure from close-ups is still an estimate: PlanSwift quantities come first.`,
+  description: `Get sharp close-up pictures of one sheet of the plans. The plan PDFs reach you as the text of each page plus a small picture of the page (a 36 x 24 inch sheet arrives at about 40 dots per inch), so on a drawing you can see what is there but often cannot read a small dimension, a partition or finish tag, a hatch or a schedule cell with certainty, or tell which wall a dimension belongs to. Call this before you count or measure anything off a drawing, and whenever a quantity, a spec or a scope line depends on something you could not read for certain; then say in your answer which sheets you looked at closely. A whole sheet comes back as up to ${ZOOM.perCall} pictures at about 150 dots per inch, in reading order; give "area" to see one part of a sheet at up to twice that. A whole sheet costs about as much as seven ordinary plan pages and stays in the conversation, and a large "area" can cost as much as a whole sheet; so zoom the sheets that decide the trades being estimated (floor plan, demolition plan, reflected ceiling plan, finish plan, partition types, schedules), not the whole set, and not sheets whose text you can already read in full. Ask for all the sheets you need at once (several calls together), not one after the other: an answer has only a few rounds of calls. Limits: ${ZOOM.perAnswer} close-ups in one answer and ${ZOOM.perChat} in one conversation. A sheet that was left out of the plans you were given (you are told which) can still be looked at: give its file, page 1 and its sheet number. A quantity you measure from close-ups is still an estimate: PlanSwift quantities come first.`,
   input_schema: { type: 'object', required: ['file', 'page'], properties: {
     file: { type: 'string', description: 'The plan file, by its name exactly as it is attached to the conversation.' },
     page: { type: 'integer', description: 'The page of that file the sheet is on. The first page is 1.' },
@@ -89,12 +89,16 @@ export const setSwept = (v) => { sweptAt = v ? Date.now() : 0; };   // tests
 // ---------------------------------------------------------------- one answer's zooming
 const clean = (s) => String(s || '').toLowerCase().replace(/\s*\(revised plans[^)]*\)\s*$/, '').replace(/^[\s"'“”‘’]+|[\s"'“”‘’]+$/g, '');
 // The plan document the AI means. Its exact name first (a revised set by its "(revised plans, …)" mark); then the only one whose name
-// holds what it wrote; with one plan file, that one.
-export function pickDoc(docs, file) {
+// holds what it wrote; with one plan file, that one (a file of which nothing was sent, plans.js, does not count as one).
+// Several of that name (two folders of a zip): the one that has the sheet asked for among its left-out sheets, else one that was sent.
+export function pickDoc(docs, file, sheet = null) {
   const want = clean(file); let hit = docs.filter((d) => clean(d.name) === want);
-  if (hit.length > 1) { const rev = /\(revised plans/i.test(String(file)), by = hit.filter((d) => !!d.revision === rev); hit = [(by.length ? by : hit).at(-1)]; }
+  if (hit.length > 1) { const marked = /\(revised plans/i.test(String(file)), has = (list) => (sheet ? list.filter((d) => (d.out || []).some((o) => sameSheet(sheet, o.sheet))) : []);
+    let pool = has(hit).length && !marked ? has(hit) : hit; if (pool.length > 1) { const by = pool.filter((d) => !!d.revision === marked); if (by.length) pool = by; }
+    hit = [has(pool).at(-1) ?? pool.filter((d) => !d.ghost).at(-1) ?? pool.at(-1)]; }
   if (!hit.length && want) hit = docs.filter((d) => clean(d.name).includes(want) || want.includes(clean(d.name)));
-  return hit.length === 1 ? hit[0] : docs.length === 1 ? docs[0] : null;
+  const sent = docs.filter((d) => !d.ghost);
+  return hit.length === 1 ? hit[0] : sent.length === 1 ? sent[0] : docs.length === 1 ? docs[0] : null;
 }
 const PART_RE = /^(.*) \(pages (\d+)-(\d+) of (\d+)\)\.pdf$/i;   // a large set is sent in parts named like this (plans.js)
 const ROWS = { 1: [''], 2: ['top', 'bottom'], 3: ['top', 'middle', 'bottom'] }, COLS = { 1: [''], 2: ['left', 'right'], 3: ['left', 'centre', 'right'] };
@@ -146,9 +150,9 @@ export function zoomSession(opportunityId, docs, { used = 0, onStep = () => {} }
   const pdfFor = async (d) => {
     const s = await sourceOf(d); if (!s) throw no(`${d.name} is no longer among the plans on this lead, so it cannot be zoomed.`);
     const m = d.part ? PART_RE.exec(d.name) : null; if (d.part && !m) throw no(`The pages of ${d.name} could not be worked out, so it cannot be zoomed.`);
-    const first = m ? Number(m[2]) : 1, stem = m ? m[1] : null, total = m ? Number(m[4]) : null;
+    const first = m ? Number(m[2]) : 1, stem = m ? m[1] : null, total = m ? Number(m[4]) : null, fileSha = d.srcSha ?? d.sha256;   // srcSha: the document is not the whole file (sheets were left out)
     // one PDF, kept for the answer: a PDF inside a zip by where it is in the zip (two folders can hold the same name)
-    const key = [s.key, s.zip ? d.entry ?? `${stem ?? d.name}|${total ?? d.sha256 ?? ''}` : ''].join('|');
+    const key = [s.key, s.zip ? d.entry ?? `${stem ?? d.name}|${total ?? fileSha ?? ''}` : ''].join('|');
     if (got.has(key) && !fs.existsSync(got.get(key).file)) got.delete(key);
     if (!got.has(key)) {
       let file = fetched.get(s.key); if (file && !fs.existsSync(file)) { fetched.delete(s.key); file = null; }
@@ -164,11 +168,11 @@ export function zoomSession(opportunityId, docs, { used = 0, onStep = () => {} }
         if (!cands.length) throw await changed(d, s);   // the zip is not the one this document was read from
         const same = [];
         for (const e of cands) { const out = await tmpFile('.pdf'); temps.push(out); await zipExtract(file, e, out);
-          if (stem == null ? (!d.sha256 || (await sha256File(out)) === d.sha256) : (await pagesOf(out, base(e))) === total) same.push({ out, e }); if (same.length && stem == null) break; }
+          if (stem == null ? (!fileSha || (await sha256File(out)) === fileSha) : (await pagesOf(out, base(e))) === total) same.push({ out, e }); if (same.length && stem == null) break; }
         if (!same.length) throw await changed(d, s);
         if (same.length > 1) { await forget(d, s); throw no(`${s.name} holds ${same.length} PDFs called ${base(same[0].e)} with the same number of pages, and this conversation cannot tell which one ${d.name} came from, so it cannot be zoomed. Work from the pages as attached, and tell the estimator: the plans are read again with their next message, and zoom will work for this file after that.`); }
         file = same[0].out; name = base(same[0].e); }
-      else if (!m && d.sha256 && (await sha256File(file)) !== d.sha256) throw await changed(d, s);
+      else if (!m && fileSha && (await sha256File(file)) !== fileSha) throw await changed(d, s);
       got.set(key, { file, name, size: (await fs.promises.stat(file)).size, codes: {} });
     }
     return { ...got.get(key), entry: got.get(key), source: s, first, total, stem, whole: !m };
@@ -189,36 +193,50 @@ export function zoomSession(opportunityId, docs, { used = 0, onStep = () => {} }
       if (left < 1) throw no(used + answer >= ZOOM.perChat ? `This conversation has reached its limit of ${ZOOM.perChat} close-ups. Work from what you have. If more sheets must be zoomed, tell the estimator to press New Conversation and ask again there.`
         : answer >= ZOOM.perAnswer ? `This answer has reached its limit of ${ZOOM.perAnswer} close-ups. Finish the answer from what you have and say which sheets are still to be looked at closely; the estimator can ask you to go on.`
           : 'This conversation is nearly full: the plans and what has been said take almost all the room there is, so no more close-ups can be added. Work from what you have. If more sheets must be zoomed, tell the estimator to press New Conversation and ask again there.');
-      const d = pickDoc(docs, input?.file); if (!d) throw no(`No plan file here is called "${String(input?.file ?? '').slice(0, 200)}". The plan files are: ${docs.map((x) => `"${x.name}"`).join('; ')}.`);
-      if (d.pages && pageNo > d.pages) throw no(`${d.name} has ${d.pages} page${d.pages === 1 ? '' : 's'}. Give a page from 1 to ${d.pages}.`);
+      const want = input?.sheet && sheetCode(input.sheet) ? sheetCode(input.sheet) : null;
+      const d = pickDoc(docs, input?.file, want); if (!d) throw no(`No plan file here is called "${String(input?.file ?? '').slice(0, 200)}". The plan files are: ${docs.map((x) => `"${x.name}"`).join('; ')}.`);
+      // A mechanical or electrical sheet left out of what the AI was given (plans.js) is asked for by its number: the page of the file is known.
+      // The list is kept on the document, or for a large set on its first part. A number on several left-out pages: "page" picks the page of the file.
+      const sameFile = (y) => y.src === d.src && (y.entry ?? '') === (d.entry ?? ''), outs = d.out || (d.part ? docs.find((y) => sameFile(y) && y.part && y.out)?.out : null) || [];
+      const outHits = want ? outs.filter((o) => sameSheet(want, o.sheet)) : [], leftOut = outHits.length === 1 ? outHits[0] : outHits.find((o) => o.page === pageNo) ?? null;
+      if (outHits.length > 1 && !leftOut) throw no(`Sheet ${want} is on ${outHits.length} of the pages left out of what you were given: pages ${list(outHits.map((o) => o.page))} of the plan file. Call again with "sheet" ${want} and "page" as one of those numbers.`);
+      if (d.ghost && !leftOut) { const nums = `${list([...new Set(outs.map((o) => o.sheet))].slice(0, 40))}${outs.length > 40 ? ' and more' : ''}`;
+        throw no(d.same ? `${d.name} was not sent to you: apart from its mechanical and electrical sheets it is the same as ${d.same}. For its other sheets, zoom ${d.same}. To look at one of its mechanical or electrical sheets, give "sheet" as its number: ${nums}.`
+          : `${d.name} was not sent to you: all its pages are mechanical and electrical sheets. To look at one, give "sheet" as its number: ${nums}.`); }
+      if (!leftOut && d.pages && pageNo > d.pages) throw no(`${d.name} has ${d.pages} page${d.pages === 1 ? '' : 's'}. Give a page from 1 to ${d.pages}.`);
       await sweep();
-      const src = await pdfFor(d), want = input?.sheet && sheetCode(input.sheet) ? sheetCode(input.sheet) : null;
+      const src = await pdfFor(d);
+      // the page of the file a page of the document is (a document with sheets left out, or a part of a large set, is not the whole file)
+      const fileOf = (y) => (sameFile(y) ? (y.part ? PART_RE.exec(y.name) : null) : undefined);   // undefined: another file
+      const pageAt = leftOut ? leftOut.page : d.map ? d.map[pageNo - 1] : src.first + pageNo - 1;
       // With more than one plan file (an original and a revised set, an addendum), every result and every close-up says which file it is from.
       const setOf = (x) => [x.src, x.entry ?? '', x.part ? PART_RE.exec(x.name)?.[1] ?? x.name : x.name, !!x.revision].join('|'), many = new Set(docs.map(setOf)).size > 1, rev = d.revision ? ' (revised plans)' : '';
       // where a page of the file is, in the words the AI knows: the page of the document it has; for a part of a large set, the page of the whole set too
-      const where = (p) => { if (src.whole) return `page ${p} of ${d.name}${rev}`;
-        const x = docs.map((y) => ({ y, m: y.part && y.src === d.src && (y.entry ?? '') === (d.entry ?? '') ? PART_RE.exec(y.name) : null })).find(({ m }) => m && m[1] === src.stem && Number(m[4]) === src.total && p >= Number(m[2]) && p <= Number(m[3]));
-        return x ? `page ${p - Number(x.m[2]) + 1} of ${x.y.name}${rev} (page ${p} of the whole set)` : `page ${p} of the whole set ${src.name}${rev}, which is not among the pages you were given`; };
+      const where = (p) => {
+        if (src.whole) { const i = d.map ? d.map.indexOf(p) : p - 1; return i >= 0 ? `page ${i + 1} of ${d.name}${rev}` : `page ${p} of the file ${src.name}${rev}, a sheet that was left out of what you were given`; }
+        for (const y of docs) { const m = fileOf(y); if (!m || m[1] !== src.stem || Number(m[4]) !== src.total) continue;
+          const i = y.map ? y.map.indexOf(p) : p >= Number(m[2]) && p <= Number(m[3]) ? p - Number(m[2]) : -1; if (i >= 0) return `page ${i + 1} of ${y.name}${rev} (page ${p} of the whole set)`; }
+        return `page ${p} of the whole set ${src.name}${rev}, which is not among the pages you were given`; };
       onStep(`Zooming in on ${want ? 'sheet ' + want : 'page ' + pageNo} of ${d.name}…`);
       const dir = await fs.promises.mkdtemp(path.join(path.dirname(await tmpFile('.x')), 'zoom-'));
       try {
-        const r = await draw({ file: src.file, page: src.first + pageNo - 1, sheet: want, area: input?.area ?? null, maxTiles: Math.min(ZOOM.perCall, left), outDir: dir, known: src.entry.codes }, src.size);
+        const r = await draw({ file: src.file, page: pageAt, sheet: leftOut ? null : want, area: input?.area ?? null, maxTiles: Math.min(ZOOM.perCall, left), outDir: dir, known: src.entry.codes }, src.size);
         if (r.codes) Object.assign(src.entry.codes, r.codes);   // sheet numbers read on the way are kept for the next call on this file
         if (r.error === 'canvas') { unavailable = true; console.error('sheet zoom is not available:', r.detail); }
         if (r.error === 'big') throw big(src.name, src.size);
         if (src.total && r.pages && r.pages !== src.total) throw await changed(d, src.source);
-        if (r.error === 'page') throw no(`${src.whole ? d.name : src.name} has ${r.pages} pages; page ${src.first + pageNo - 1} is not one of them.`);
+        if (r.error === 'page') throw no(`${src.whole ? d.name : src.name} has ${r.pages} pages; page ${pageAt} is not one of them.`);
         const askedIs = r.askedSheet ? `is sheet ${r.askedSheet}` : 'has no sheet number that can be read';
         if (r.error === 'which') throw no(`Sheet ${want} is on more than one page: ${list(r.hits.map(where))}${r.searched === 'part' ? ', and perhaps more' : ''}. The page you gave (page ${pageNo}) ${askedIs}. Call again with the page you want.`);
         if (r.error === 'fit') throw no(left < ZOOM.perCall ? `Only ${left} close-up${left === 1 ? ' is' : 's are'} left, too few to show this ${input?.area ? 'part of the sheet' : 'sheet'} sharply. Ask for a smaller "area", or go on without it.`
           : `This sheet (${inches(r.widthIn)} x ${inches(r.heightIn)} inches) is too large to show sharply in ${ZOOM.perCall} close-ups. Ask for one part of it with "area".`);
         if (r.error) { if (r.error !== 'canvas') console.error('sheet zoom', r.error, r.detail || ''); throw no((r.error === 'scan' && r.soon ? WHY.scanSoon : WHY[r.error]) || WHY.failed); }
         // what = the name for the screen and the pictures (without a sheet number: the page of the estimator's own file); head and named = how the result says it
-        const here = where(r.page), what = r.sheet ? `Sheet ${r.sheet}` : `Page ${r.page} of ${src.name}`, cap = here[0].toUpperCase() + here.slice(1), head = r.sheet ? `${what}, ${here}` : cap, named = r.sheet ? `${what} (${here})` : cap;
+        const here = where(r.page), sheetNo = r.sheet || leftOut?.sheet || null, what = sheetNo ? `Sheet ${sheetNo}` : `Page ${r.page} of ${src.name}`, cap = here[0].toUpperCase() + here.slice(1), head = sheetNo ? `${what}, ${here}` : cap, named = sheetNo ? `${what} (${here})` : cap;
         const tiles = r.tiles.filter((t) => t.blank || (t.file && path.dirname(t.file) === dir)), shown = tiles.filter((t) => !t.blank), blank = tiles.length - shown.length;   // only pictures the program wrote where it was told to
         if (!shown.length) throw no(r.leftOut ? `${named}: nothing could be drawn where you asked. A picture on this sheet (a photo, a rendering or a scanned part) is too large for this server and is left out; if that is what you asked for, work from the page as attached.`
           : r.textMissing ? `${named}: nothing could be drawn where you asked. It is blank paper, or its text is in a font that could not be drawn: check the page as attached.` : `${named} is blank where you asked: nothing is drawn there.`);
-        const label = `${what}${many ? (r.sheet ? ` of ${src.name}${rev}` : rev) : ''}`;   // on each picture
+        const label = sheetNo ? `${what}${many ? ` of ${src.name}${rev}` : ''}` : cap;   // on each picture: the sheet, or the page as the AI has it
         const blocks = []; let k = 0, sent = 0, unread = 0;
         for (const t of tiles) { k++; if (t.blank) continue;
           const sha = await sha256File(t.file); let [f] = await q('SELECT file_id, unreadable FROM ai_files WHERE sha256=$1', [sha]);
@@ -235,9 +253,10 @@ export function zoomSession(opportunityId, docs, { used = 0, onStep = () => {} }
           r.leftOut ? 'A picture on this sheet (a photo, a rendering or a scanned part) was too large for this server and is left out of the close-ups: where a close-up is empty, work from the page as attached.' : '',
           r.textMissing ? 'Some text on this sheet could not be drawn (its font is not in the file): read that text from the page as attached.' : '',
           unread ? `${unread} close-up${unread === 1 ? '' : 's'} could not be read by the AI service before and ${unread === 1 ? 'is' : 'are'} not sent.` : '',
-          r.moved ? `The page you gave (page ${pageNo}) ${askedIs}; sheet ${r.sheet} was found on ${here} and that is what is shown.`
+          leftOut ? `Sheet ${leftOut.sheet} is one of the sheets left out of what you were given: it is shown here from the plan file.${!d.ghost && pageNo > 1 && pageNo <= (d.pages || 0) ? ` If you meant page ${pageNo} of ${d.name} as attached, call again without "sheet".` : ''}${outHits.length > 1 ? ` Sheet ${leftOut.sheet} is also on page${outHits.length > 2 ? 's' : ''} ${list(outHits.filter((o) => o !== leftOut).map((o) => o.page))} of the plan file, left out too: to see ${outHits.length > 2 ? 'one of those' : 'that one'}, call again with "sheet" ${leftOut.sheet} and that page.` : ''}`
+            : r.moved ? `The page you gave (page ${pageNo}) ${askedIs}; sheet ${r.sheet} was found on ${here} and that is what is shown.`
             : input?.sheet && !want ? `Note: "${String(input.sheet).slice(0, 40)}" is not a sheet number that can be checked here, so the page you gave is shown as it is: check it is the sheet you meant.`
-            : want && !sameSheet(want, r.sheet) ? `Note: you expected sheet ${want}, but this page ${r.sheet ? `reads as sheet ${r.sheet}` : 'has no sheet number that can be read'}, and ${r.searched === 'part' ? 'that number was not found on the pages nearest to it (the search was cut short)' : 'no other page reads as that number'}: check you have the right page.` : '',
+            : want && !leftOut && !sameSheet(want, r.sheet) ? `Note: you expected sheet ${want}, but this page ${r.sheet ? `reads as sheet ${r.sheet}` : 'has no sheet number that can be read'}, and ${r.searched === 'part' ? 'that number was not found on the pages nearest to it (the search was cut short)' : 'no other page reads as that number'}: check you have the right page.` : '',
           rightFile ? '' : `You wrote "${said.slice(0, 120)}"; the only plan file here is "${d.name}", and that is what is shown.`,
           twins > 1 ? `Note: ${twins} plan files here have this name; this is ${d.entry ? `the one at ${d.entry} in ${src.source.name}` : 'the last of them'}.` : '',
           r.area ? (r.ppi < 280 ? `A part this large is shown at about ${r.ppi} dots per inch; ask for a smaller part to see it sharper.` : '')

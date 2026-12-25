@@ -323,7 +323,9 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
     // plans: everything on the lead, sent to the AI service once. New ones since the last message are attached to this message.
     note('Getting the plans ready…');
     const sheet = await estimatingSheet({ fresh: true });   // the estimating sheet as it is in SharePoint right now
-    const prep = await preparePlans(o.id, (s) => note(s)), already = new Set((chat.docs || []).map((d) => d.sha256)), fresh = prep.docs.filter((d) => !already.has(d.sha256));
+    const already = new Set((chat.docs || []).map((d) => d.sha256)), prep = await preparePlans(o.id, (s) => note(s), new Map((chat.docs || []).map((d) => [d.sha256, d.name]))), fresh = prep.docs.filter((d) => !already.has(d.sha256));
+    // plan files of which nothing was sent (plans.js): the AI is told once. What is said about a file (sheets left out) is said when the file is new to the conversation.
+    const ghosts = prep.ghosts || [], newGhosts = ghosts.filter((g) => !already.has('ghost:' + g.srcSha)), newSrc = new Set([...fresh, ...newGhosts].map((d) => d.src));
     const history = await q(`SELECT role, blocks, system_note FROM estimate_messages WHERE chat_id=$1 AND status='done' AND blocks IS NOT NULL AND id <> $2 ORDER BY seq`, [chatId, userMessageId]);
     const first = !history.length, parts = [], label = (d) => `${d.name}${d.revision ? ` (revised plans${d.at ? ', added ' + todayEastern(new Date(d.at)) : ''})` : ''}`;
     for (const d of fresh) parts.push({ type: 'document', source: { type: 'file', file_id: d.fileId }, title: label(d).slice(0, 250) });
@@ -337,8 +339,8 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
       fresh.length && !first ? `[New plan files were added to the lead and are attached: ${fresh.map(label).join('; ')}]` : null,
       first && prep.docs.some((d) => d.revision) ? '[Files marked revised plans are a newer set. When the estimator asks, compare them with the earlier set sheet by sheet and list what changed.]' : null,
       revised.length && !first ? '[These are revised plans. Before anything else, compare them with the earlier set sheet by sheet and list what changed, then ask whether to revise the proposal.]' : null,
-      first && !prep.docs.length ? '[No plan PDFs are on this lead yet.]' : null,
-      (first || fresh.length) && prep.notes?.length ? `[Large plan sets: ${prep.notes.join(' ')} Mention this to the estimator once.]` : null, prep.problems.length ? `[Plan files that could not be attached: ${prep.problems.join(' ')}]` : null,
+      first && !prep.docs.length && !ghosts.length ? '[No plan PDFs are on this lead yet.]' : null,
+      ((said) => (said.length ? `[About the plan files: ${said.join(' ')} Mention this to the estimator once.]` : null))([...prep.docs, ...ghosts].filter((d) => d.note && (first || newSrc.has(d.src))).map((d) => d.note)), prep.problems.length ? `[Plan files that could not be attached: ${prep.problems.join(' ')}]` : null,
       sheet.problems.length ? `[Estimating sheet in SharePoint: ${sheet.problems.join(' ')} Tell the estimator.]` : null,
       attText.length ? `[Files the estimator attached to this message: ${attText.join('; ')}]` : null,
       purposes.has('takeoff') ? '[Use the PlanSwift quantities for pricing; they come before anything read off the plans. Say which quantities you used.]' : null,
@@ -346,7 +348,7 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
       ...told.map((d) => `[Since your last answer the estimator made the final proposal from Preview ${d.seq}: version ${d.final_version}${(d.final_files || []).length ? ` (${d.final_files.map((f) => f.name).join(' and ')})` : ''}.]`)].filter(Boolean).join('\n\n');
     parts.push({ type: 'text', text: (pre ? pre + '\n\n' : '') + um.body });
     await q('UPDATE estimate_messages SET blocks=$2 WHERE id=$1', [userMessageId, JSON.stringify(parts)]);
-    if (fresh.length) await q('UPDATE estimate_chats SET docs=$2 WHERE id=$1', [chatId, JSON.stringify([...(chat.docs || []), ...fresh.map((d) => ({ sha256: d.sha256, name: d.name }))])]);
+    if (fresh.length || newGhosts.length) await q('UPDATE estimate_chats SET docs=$2 WHERE id=$1', [chatId, JSON.stringify([...(chat.docs || []), ...fresh.map((d) => ({ sha256: d.sha256, name: d.name })), ...newGhosts.map((g) => ({ sha256: 'ghost:' + g.srcSha, name: g.name }))])]);
 
     // the instructions this conversation started with, sent word for word every time; a later change goes in a note (changeNote)
     const now = await promptParts(sheet), system = chat.frozen_system || composeSystem(now);
@@ -358,7 +360,7 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
     let checked = false;
     const turn = []; let texts = [];
     // sheet zoom: the AI may ask for sharp close-ups of a plan sheet (planZoom.js); they follow the results of its calls
-    zoom = zoomSession(o.id, prep.docs, { used: await zoomUsed(chatId), onStep: (s) => note([texts.join('\n\n'), s].filter(Boolean).join('\n\n')) });
+    zoom = zoomSession(o.id, [...prep.docs, ...ghosts], { used: await zoomUsed(chatId), onStep: (s) => note([texts.join('\n\n'), s].filter(Boolean).join('\n\n')) });
     note(prep.docs.length ? 'Reading the plans…' : 'Thinking…');
     let finished = false, fitted = false;
     for (let step = 0; step < STEPS; step++) {

@@ -83,6 +83,32 @@ test('after connecting the real company, rows read before that moment (the sandb
   await q(`DELETE FROM app_settings WHERE key='qbo_live_since'`);
 });
 
+test('an invoice a pay application made and a test QuickBooks invoice was matched to is kept by both clear-outs: only the match and the QuickBooks payment come off', async () => {
+  await q('DELETE FROM qb_invoices'); await q('DELETE FROM client_invoices'); await q(`DELETE FROM app_settings WHERE key='qbo_live_since'`);
+  const [app] = await q(`INSERT INTO pay_applications(project_id,number,period_to,status,retainage_pct,invoice_number,invoice_date,submitted_at) VALUES ($1,1,'2026-01-31','Submitted',10,'PA-9','2026-02-01',now()) RETURNING id`, [pid]);
+  const tie = async (qbId) => {
+    const [had] = await q('UPDATE client_invoices SET qb_invoice_id=$2 WHERE pay_application_id=$1 RETURNING id', [app.id, qbId]);
+    const id = had?.id ?? (await q(`INSERT INTO client_invoices(project_id,number,invoice_date,amount,retainage_held,qb_invoice_id,pay_application_id) VALUES ($1,'PA-9','2026-02-01',1000,100,$2,$3) RETURNING id`, [pid, qbId, app.id]))[0].id;
+    await q(`INSERT INTO client_payments(client_invoice_id,paid_date,amount,qb_payment_id) VALUES ($1,'2026-02-10',300,$2)`, [id, 'pay-' + qbId]); return id;
+  };
+  const state = async () => { const [r] = await q('SELECT ci.qb_invoice_id, ci.amount, (SELECT status FROM pay_applications WHERE id=ci.pay_application_id) AS app FROM client_invoices ci WHERE ci.pay_application_id=$1', [app.id]); return r && [r.qb_invoice_id, r.amount, r.app, (await q('SELECT amount, qb_payment_id FROM client_payments ORDER BY amount')).map((x) => [x.amount, x.qb_payment_id])]; };
+  // leftover rows after the live company was connected
+  await q(`INSERT INTO integrations(name,data) VALUES ('quickbooks',$1) ON CONFLICT (name) DO UPDATE SET data=$1`, [{ realmId: '9', environment: 'production', company: 'Real Co', connectedAt: new Date(Date.now() - 3600e3).toISOString() }]);
+  await q(`INSERT INTO qb_invoices(qb_id,doc_number,total,status,customer_id,synced_at) VALUES ('t9','PA-9',900,'Imported','c9', now() - interval '2 days'), ('t8','OTHER',50,'Imported','c9', now() - interval '2 days')`);
+  const id = await tie('t9'); await q(`INSERT INTO client_payments(client_invoice_id,paid_date,amount) VALUES ($1,'2026-02-12',200)`, [id]);   // one typed in by hand
+  await q(`INSERT INTO client_invoices(project_id,number,invoice_date,amount,qb_invoice_id) VALUES ($1,'OTHER','2026-01-01',50,'t8')`, [pid]);
+  assert.equal((await call('POST', '/api/quickbooks/clear-leftover', { confirm: 'CLEAR' }, owner)).status, 200);
+  assert.deepEqual(await state(), [null, 1000, 'Submitted', [[200, null]]], 'kept, untied, the hand payment stays');
+  assert.deepEqual((await q('SELECT number FROM client_invoices')).map((x) => x.number), ['PA-9'], 'the ordinary imported one went');
+  // Clear Test Data on a system that never went live
+  await q(`INSERT INTO integrations(name,data) VALUES ('quickbooks','{"realmId":"1","environment":"sandbox","company":"Sandbox Co"}') ON CONFLICT (name) DO UPDATE SET data=EXCLUDED.data`);
+  await tie('s9'); await q(`INSERT INTO client_invoices(project_id,number,invoice_date,amount,qb_invoice_id) VALUES ($1,'SB-1','2026-01-01',70,'s8')`, [pid]);
+  const s = (await call('GET', '/api/quickbooks/status', null, owner)).body.testData; assert.deepEqual([s.invoices, s.payments], [1, 1], 'the count shown is what will be removed');
+  const r = await call('POST', '/api/quickbooks/clear-test-data', { confirm: 'CLEAR' }, owner); assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(await state(), [null, 1000, 'Submitted', [[200, null]]]); assert.deepEqual((await q('SELECT number FROM client_invoices')).map((x) => x.number), ['PA-9']);
+  await q('DELETE FROM client_invoices'); await q('DELETE FROM pay_applications');
+});
+
 test('leftover test rows: a cost typed in on the platform that a test QuickBooks bill was tied to with Same Cost stays, with its own payment', async () => {
   await q('DELETE FROM qb_costs'); await q(`DELETE FROM app_settings WHERE key='qbo_live_since'`);
   await q(`INSERT INTO integrations(name,data) VALUES ('quickbooks',$1) ON CONFLICT (name) DO UPDATE SET data=$1`, [{ realmId: '9', environment: 'production', company: 'Real Co', connectedAt: new Date(Date.now() - 3600e3).toISOString() }]);

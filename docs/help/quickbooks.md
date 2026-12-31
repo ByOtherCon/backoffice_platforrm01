@@ -81,12 +81,22 @@ The window also lists payments already received in QuickBooks. They are added wi
 
 You can also review a suggested invoice from a project's Progress Billing tab, in the card of QuickBooks invoices that may belong there. It opens the same window with the project already chosen.
 
+#### An Invoice A Pay Application Already Made
+
+A submitted pay application makes its own invoice on the project. When the same invoice is later entered in QuickBooks, it is not added a second time.
+
+- Same **Invoice #** and same total: the QuickBooks invoice is matched to the pay application's invoice. Nothing is added to the billing, and its QuickBooks payments are recorded on it. The message says **Matched to Pay Application** and the number.
+- Same **Invoice #** but a different total: it is not imported. Fix the invoice in QuickBooks, or have the owner reopen the pay application, then import again.
+- The pay application's invoice already has a payment typed in by hand, and QuickBooks has a payment for it too: it is not matched, and a later QuickBooks payment is not added. The message says so. Remove the payment typed in by hand on the project's **Progress Billing** tab, then import again (a later payment is added at the next sync). This way the same money is never counted twice.
+- The QuickBooks invoice was imported while the pay application was still a draft: it went in as an ordinary invoice, and the application counts it as billed before. When the application is then submitted with that **Invoice #**, it is refused and says what to do: click **Update From QuickBooks** on the invoice, submit the application, and import the invoice again.
+- Same total but a different **Invoice #**: you are asked whether it is the same invoice. Answer that it is a separate invoice only when it really is.
+
 ### Other Invoice Actions
 
 - **Ignore** — sets a New invoice aside.
 - **Restore** — brings an Ignored invoice back to New.
 - **Ignore All Not Matched** — shows when the New list has invoices with no project and no suggestion. It ignores all of them at once. You can restore any of them later.
-- **Update From QuickBooks** — on an Imported or Changed invoice. It takes the invoice's billing off the project, reads the invoice from QuickBooks again, and opens it for review so you can import it again. Its QuickBooks payments are added again when you import it.
+- **Update From QuickBooks** — on an Imported or Changed invoice. It takes the invoice's billing off the project, reads the invoice from QuickBooks again, and opens it for review so you can import it again. Its QuickBooks payments are added again when you import it. An invoice made by a pay application stays on the project: only its match to QuickBooks and its QuickBooks payments are taken off.
 - **Search** — finds invoices by number, customer or memo. **Clear** removes the search.
 
 ### Review And Import A Cost
@@ -143,6 +153,8 @@ A cost marked "Looks like a non-project cost" is only a hint. Nothing is hidden 
 
 - Nothing goes into Job Costing until a person imports it, except confident invoice matches with automatic logging on. Why: a wrong match would put billing or cost on the wrong job.
 - A confident match imports by itself only when its project is the suggested one. Lines go to the trade they name; other lines are spread over the whole project by contract amount. If it fails, it stays New with a note that starts "Not imported automatically". Why: anything unclear waits for a person.
+- A QuickBooks invoice with the number and total of a pay application's invoice is matched to it, never added. With a different total it is refused. Why: the pay application already put that billing on the project, and counting it twice would overstate what the GC owes.
+- A QuickBooks payment is not added to a pay application's invoice while a payment typed in by hand is on it. Why: it is most likely the same money, and it must be counted once.
 - Importing an invoice remembers its QuickBooks customer for that project. Later invoices from that customer are confident matches. Why: one QuickBooks customer is one job.
 - When the QuickBooks items are kept, every invoice line needs a trade, the entire project, or a split. Why: billing is tracked by trade.
 - An invoice broken out by hand must add up to the work on the invoice, with each trade typed once. Why: the billing on the project must match the invoice sent; QuickBooks itself is never changed.

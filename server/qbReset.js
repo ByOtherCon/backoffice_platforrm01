@@ -6,8 +6,9 @@ import { HttpError } from './http.js';
 import * as QB from './quickbooks.js';
 
 const COUNTS = {
-  invoices: `SELECT count(*)::int n FROM client_invoices WHERE qb_invoice_id IS NOT NULL`,
-  payments: `SELECT count(*)::int n FROM client_payments WHERE qb_payment_id IS NOT NULL OR client_invoice_id IN (SELECT id FROM client_invoices WHERE qb_invoice_id IS NOT NULL)`,
+  // (an invoice a pay application made and QuickBooks was only matched to is not removed, so it is not counted: see `untie`)
+  invoices: `SELECT count(*)::int n FROM client_invoices WHERE qb_invoice_id IS NOT NULL AND pay_application_id IS NULL`,
+  payments: `SELECT count(*)::int n FROM client_payments WHERE qb_payment_id IS NOT NULL OR client_invoice_id IN (SELECT id FROM client_invoices WHERE qb_invoice_id IS NOT NULL AND pay_application_id IS NULL)`,
   costs: `SELECT count(*)::int n FROM supplier_invoices WHERE qb_bill_id IS NOT NULL OR source='QuickBooks'`,
   waiting: `SELECT (SELECT count(*) FROM qb_invoices) + (SELECT count(*) FROM qb_costs)  AS n`,
 };
@@ -36,7 +37,11 @@ export async function clearLeftover(user, b) {
   const ids = l.inv.map((x) => x.qb_id), bills = l.costs.filter((c) => c.qb_type === 'Bill').map((c) => c.qb_id), sis = l.costs.filter((c) => c.dup_decision !== 'Same').map((c) => c.supplier_invoice_id).filter(Boolean), customers = [...new Set(l.inv.map((x) => x.customer_id).filter(Boolean))];
   // (a cost a person marked Same Cost is tied to one typed in on the platform, not made by the import: that one is kept)
   await tx(async (t) => {
-    await t('DELETE FROM client_invoices WHERE qb_invoice_id = ANY($1::text[])', [ids]);
+    // An invoice a pay application made belongs to the application, which stays Submitted and counts it as billed. It is kept and only
+    // untied from the test QuickBooks invoice: the QuickBooks payments on it come off, payments typed in by hand stay.
+    await t('DELETE FROM client_payments WHERE qb_payment_id IS NOT NULL AND client_invoice_id IN (SELECT id FROM client_invoices WHERE qb_invoice_id = ANY($1::text[]) AND pay_application_id IS NOT NULL)', [ids]);
+    await t('UPDATE client_invoices SET qb_invoice_id=NULL WHERE qb_invoice_id = ANY($1::text[]) AND pay_application_id IS NOT NULL', [ids]);
+    await t('DELETE FROM client_invoices WHERE qb_invoice_id = ANY($1::text[]) AND pay_application_id IS NULL', [ids]);
     await t('DELETE FROM qb_payments WHERE invoice_qb_id = ANY($1::text[])', [ids]);
     await t('DELETE FROM qb_invoices WHERE qb_id = ANY($1::text[]) AND synced_at < $2', [ids, l.cutoff]);
     await t('DELETE FROM supplier_invoices WHERE id = ANY($1::uuid[]) OR qb_bill_id = ANY($2::text[])', [sis, bills]);
@@ -55,8 +60,10 @@ export async function clearTestData(user, b) {
   await tx(async (t) => {
     await t('DELETE FROM qb_costs'); await t('DELETE FROM qb_cost_payments'); await t('DELETE FROM qb_vendor_rules');
     await t('DELETE FROM qb_payments'); await t('DELETE FROM qb_invoices'); await t('DELETE FROM qb_customer_map');
-    await t('DELETE FROM client_invoices WHERE qb_invoice_id IS NOT NULL');                         // their payments go with them
     await t('DELETE FROM client_payments WHERE qb_payment_id IS NOT NULL');
+    // an invoice a pay application made is kept and only untied (the application stays Submitted and counts it as billed); its QuickBooks payments went just above
+    await t('UPDATE client_invoices SET qb_invoice_id=NULL WHERE qb_invoice_id IS NOT NULL AND pay_application_id IS NOT NULL');
+    await t('DELETE FROM client_invoices WHERE qb_invoice_id IS NOT NULL AND pay_application_id IS NULL');   // their payments go with them
     await t(`DELETE FROM supplier_invoices WHERE qb_bill_id IS NOT NULL OR source='QuickBooks'`);   // allocations and payments go with them
     await t('DELETE FROM sub_invoices WHERE qb_bill_id IS NOT NULL');
     // the next sync reads everything again from the chosen start date; the person's own choices (start date, automatic logging) stay

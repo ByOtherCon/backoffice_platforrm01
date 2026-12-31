@@ -8,7 +8,7 @@ import { APPROVERS } from './auth.js';
 import { afterVendorUpload, readVendorDocument } from './subVerify.js';
 
 export const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR || 'uploads');
-export const CATEGORIES = ['Contract', 'Proposal', 'COI', 'W-9', 'Exemption', 'Approved CO', 'Invoice', 'Client Invoice', 'Vendor Invoice', 'Receipt', 'Plans', 'Notice to Owner', 'Supplier Statement', 'Employee ID', 'Other'];
+export const CATEGORIES = ['Contract', 'Proposal', 'COI', 'W-9', 'Exemption', 'Approved CO', 'Invoice', 'Client Invoice', 'Vendor Invoice', 'Receipt', 'Plans', 'Notice to Owner', 'Supplier Statement', 'Employee ID', 'Lien Waiver', 'Other'];
 const VENDOR_DOC = { 'W-9': 'w9_document_id', COI: 'coi_document_id', Exemption: 'exemption_document_id' };
 const NOT_ON_PROJECT = 'A W-9, insurance certificate or exemption belongs to the subcontractor, not to a project. Add it on the Compliance page (Add / Update on the subcontractor); it is filed in their own folder under Subcontractors.';
 // Only these file types are accepted, and the first bytes must match the type, not just the name.

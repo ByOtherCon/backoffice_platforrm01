@@ -229,6 +229,84 @@ A revision shows **Revision N** next to the number.
 
 **Edit** saves a new revision; earlier files stay. Use **Mark Sent**, **Mark Rejected** or **Mark Approved**. Mark Approved asks for the **Approved Date** and adds one approved change order per trade. When the latest PDF came back signed by everyone, **Mark Approved** sits in the row with the signed date already filled in (see When A Change Order Comes Back Signed above).
 
+### Pay applications
+
+A pay application is the monthly request for payment sent to the GC: a summary page and a continuation sheet with one line per item of work. It is made on **Progress Billing**, in the **Pay Applications** card, and it becomes the invoice. The office makes and submits them; a project manager on the project can open them and their PDF.
+
+#### The schedule of values
+
+The schedule of values is the list of lines every application bills against. It starts with one line for each trade (its contract amount) and one for each approved change order. A trade or change order with no amount has no line. A change order that takes money off is a line with a minus amount.
+
+1. Click **Edit Schedule Of Values**.
+2. Change a **Description Of Work** to rename a line.
+3. Click **Split** to break a line into two, then type each **Scheduled Value**. Click **Remove** to take a split line out.
+4. Click **Save Schedule**.
+
+- The lines of a trade must add up to that trade's contract amount, and the lines of a change order to its amount. The form shows what is still to place.
+- The total always equals the contract plus approved change orders.
+- After the first pay application is started, the schedule is locked. Lines can still be renamed. They cannot be split, removed or given another value.
+- A change order approved later gets its own line when the next application is started. Until then the card says it is waiting. A trade added to the project later gets its line the same way.
+- If a change order that was already billed is deleted or is no longer approved, its line stays and is marked. The card says the schedule no longer adds up to the contract.
+- A line nothing was billed on leaves by itself when the next application is started, if its change order was deleted or is no longer approved. If its change order was moved to another trade, the line moves with it.
+
+#### When the schedule no longer adds up
+
+After the first application the schedule does not follow a change to a trade's contract amount, or to a change order's amount. The card marks the line and says how far apart the schedule and the contract are. Until they agree, **+ New Pay Application** and **Mark Submitted** are refused, because the form would show a contract sum the platform does not hold.
+
+To put it right:
+
+1. Put the trade's contract amount or the change order back as it was. A change order that was un-approved is approved again. A change order that was deleted is added again for the same trade and the same amount; it takes its line back when the next application is started.
+2. Enter the real change as a new change order and approve it. It gets its own line.
+3. If a draft is open and a line nothing was billed on is still marked, click **Delete Draft** and start the application again.
+
+#### Start an application
+
+1. Click **+ New Pay Application**.
+2. Pick **Period To**, the last day of the work the application covers. Click **Start Application**.
+
+It gets the next number for the project (1, 2, 3). **From Previous Application** is filled in from the earlier applications, and from any invoice on the project that was not made by an application. Only one application can be a draft at a time.
+
+#### Fill in the lines
+
+- **Percent Complete** — how far the line is to date, 0 to 100. **This Period** is worked out.
+- **This Period** — the dollars of work done this period. **Percent Complete** is worked out. Type one or the other.
+- **Stored Materials** — materials on site now that are not installed yet. Next month, when they are installed, clear this and count them in **This Period**.
+- **Total Completed And Stored**, **Balance To Finish** and **Retainage** are worked out as you type.
+
+A line cannot go past its **Scheduled Value**. The row turns red and the application is not saved; extra work goes in as a change order. A line also cannot go below what was already billed on it.
+
+**Retainage** is the project's **GC retainage %** on what each application bills, line by line, rounded to the cent on each line. The retainage to date on a line is the sum of what each application held on it. So it can be a cent or two away from the percent of **Total Completed And Stored**, and further when the percent was changed between applications. The summary, the continuation sheet and the retainage logged on the invoice always agree with each other. Changing the percent later changes the applications made after that, not the ones already sent.
+
+The box under the lines shows the nine figures of the summary page: **Original Contract Sum**, **Net Change By Change Orders**, **Contract Sum To Date**, **Total Completed And Stored To Date**, **Retainage**, **Total Earned Less Retainage**, **Less Previous Certificates For Payment**, **Current Payment Due** and **Balance To Finish, Including Retainage**. Each one is the sum of the lines, to the cent.
+
+Click **Save Draft** to keep it. Click **Save And Open PDF** to see the form. A draft changes nothing in billing, and its PDF is marked as a draft. **Delete Draft** removes it.
+
+#### The PDF
+
+The PDF is titled **Application For Payment**. Page 1 is the summary: the GC, our company name, the project, the application number, **Period To**, the contract date when the project has one, the nine figures, and blank lines for the signature, the notary and the GC's certificate. The next pages are the **Continuation Sheet** with columns A to I. A long schedule runs over several pages, each ending with **Total To Here**, and the last with the **Grand Total**. It is our own layout. If the GC requires a published form, copy the figures onto that form.
+
+The company name on the form comes from **Company Name On Forms** in the card. The owner clicks **Change** to set it. When it is not set, the name of the connected QuickBooks company is used, or the line is left blank.
+
+#### Mark it submitted
+
+1. Open the draft and click **Mark Submitted**.
+2. Fill **Invoice #**, **Invoice Date** and, if needed, **Due Date**. Click **Mark Submitted** again.
+
+- **Invoice #** must be free on the project. Type the number the invoice has in QuickBooks, so the two are matched later.
+- If the QuickBooks invoice with that number was already imported to the project, submitting is refused, because that invoice is counted as billed before. On the **QuickBooks** tab click **Update From QuickBooks** on it, which takes it off the project. Then mark the application submitted with that number and import the QuickBooks invoice again. It is matched to the application and counted once.
+
+Submitting makes the invoice in **Invoices To The GC** for the **Current Payment Due**, one line per trade billed, with the retainage logged beside it. From there it works like any invoice: payments, Money Owed To Us, the Billing Matrix and the alerts. The application is then locked. A mistake is corrected on the next application.
+
+The invoice shows **Pay Application** and its number. Only its **Due Date** can be changed in the list. It cannot be edited or deleted there, and **Review And Update** for retainage leaves it alone. Its **Invoice #** belongs to it: no other invoice, and no retainage invoice, can be added or renumbered under that number.
+
+A payment typed in on this invoice and the same payment coming from QuickBooks are never both counted. If both are there, the QuickBooks payment is not added and the message says to remove the one typed in by hand.
+
+#### Reopen (owner only)
+
+The owner can click **Reopen** on the latest submitted application. This removes the invoice it made and turns the application back into a draft with what was typed. It is refused when the invoice has a payment on it, when it is matched to a QuickBooks invoice, or when a later application was started.
+
+If a lien waiver was already produced for that invoice, the platform says so and asks again before reopening, because the waiver may already be with the GC. The waiver stays in the list, marked **For An Earlier Version Of This Invoice**. Produce a new waiver after the application is submitted again.
+
 ### Invoices to the GC
 
 1. On **Progress Billing**, click **+ New Invoice**.
@@ -246,7 +324,43 @@ At the end of the job, click **+ Retainage Invoice** for one invoice covering th
 
 In the **Invoices To The GC** list, **Due** shows the date the invoice is due (point at it to see where the date comes from) and **Status** shows how many days it is overdue. An invoice split over several trades is due on one day for all its lines: the earliest **Due Date** typed on any of them. An invoice that was chased shows a button such as **Chased 2 Times**; click it to read the chase log. Chasing is done in Compliance, **Money Owed To Us**. Deleting an invoice also deletes its chase log, once no line of that invoice number is left; to correct an invoice and keep its log, use **Edit**.
 
-The **Billing Matrix** shows each trade's contract and every invoice by trade, colored by paid, partly paid, unpaid or past due (by the same due date as the list). Click an amount to edit that invoice. **QuickBooks Invoices That May Belong Here** lists invoices waiting to be matched; click **Review And Import**. Type in **Billing Notes** and click **Add Note** to keep pay app dates or what the GC said.
+**Billing By Trade** shows each trade's contract, work billed, retainage held, received, owed and balance to finish. The **Billing Matrix** shows each trade's contract and every invoice by trade, colored by paid, partly paid, unpaid or past due (by the same due date as the list). Click an amount to edit that invoice. **QuickBooks Invoices That May Belong Here** lists invoices waiting to be matched; click **Review And Import**. Type in **Billing Notes** and click **Add Note** to keep pay app dates or what the GC said.
+
+### Lien waivers to the GC
+
+A lien waiver is our signed statement to the GC that we give up our lien for the work a payment covers. The GC usually asks for one with each invoice. The platform fills in the Florida form for a progress payment and keeps it with the invoice.
+
+There are two kinds:
+
+- **Conditional** — given before we are paid. It is for the amount the invoice asks for, and it only takes effect when that payment is received.
+- **Unconditional** — given after we are paid. It can be produced only once the payment for the whole invoice is recorded in **Invoices To The GC**.
+
+To produce one:
+
+1. On **Progress Billing**, find the invoice in **Invoices To The GC** and click **Lien Waiver**. For an invoice made by a pay application, you can also click **Lien Waivers** on the application's row in **Pay Applications**.
+2. Check the fields.
+3. Click **Produce Conditional Waiver** or **Produce Unconditional Waiver**. The PDF opens.
+4. Print it, have it signed by hand, and send it to the GC.
+
+- **Owner Of The Property** — filled in with the project's **Client**. Change it if the owner of the property is someone else. If you clear it, the form prints a line to write on.
+- **Work Furnished Through** — filled in with the pay application's **Period To**, or the invoice date for an invoice typed by hand. The waiver covers work up to this date.
+- **Date On The Waiver** — today is filled in.
+
+The rest is filled in for you: our company as lienor (the **Company Name On Forms** in the Pay Applications card), the GC as customer, the amount the invoice asks for, and the project name and address as the property.
+
+Every waiver produced is kept in the project's **Documents** under the type **Lien Waiver**, and in the project's SharePoint folder when SharePoint is connected. Under the invoice number a link such as **Lien Waivers: Conditional** opens the list: which waiver, the amount, the dates, when it was produced, by whom, and **Open PDF**. If the file is later deleted from Documents, the row stays and shows **File Removed**.
+
+A waiver is a record of what was produced that day. When something changed afterwards, the list and the link say so in red:
+
+- **For An Earlier Version Of This Invoice** — the invoice was removed after the waiver was produced (a reopened pay application, or a deleted invoice). The waiver does not belong to the invoice that has the number now.
+- **Invoice Changed** — the invoice now asks for a different amount than the waiver says.
+- **Payment No Longer Recorded In Full** — on an unconditional waiver: a payment was removed and money is owed on the invoice again.
+
+Check with the GC which waiver they hold, and produce a new one if needed.
+
+A pay application must be marked **Submitted** before a waiver can be produced for it, because the waiver is for the invoice it makes. No progress-payment waiver is produced for a retainage invoice. Final-payment waivers are not produced here.
+
+The unconditional waiver is the form in section 713.20(4) of the Florida Statutes, word for word. The conditional waiver is that form with the word CONDITIONAL in the title and a short paragraph of our own saying it depends on the payment being received. That paragraph is not the statute's wording, so the bottom line of the conditional PDF says it is based on the statutory form with a condition added, not that it is the statutory form. Have your attorney confirm both forms before the first use.
 
 ### Subcontractors
 
@@ -272,6 +386,33 @@ Under each subcontractor:
 - **Request Payment** — for everyone else, Sub Admins included. Pick the **Bill** and **Amount**, type a **Note For The Approver** if the owner should know something (optional, up to 500 characters), and click **Send For Approval**. The owner approves it on the Compliance page, where the note shows under the bill.
 - **Pay Without Invoice** — for cash, Zelle, a check on site or a credit. Fill **How Was It Paid?**, **Payment Date**, **Amount** and **Explanation (Required)**. The owner records it at once. For anyone else, Sub Admins included, the form opens as **Request A Payment Without An Invoice** and **Send For Approval** sends it to the owner. The **Payment Date** you typed is kept and filled in when the payment is recorded after approval.
 - **Release Hold** or **Re-Hold**, **Edit** and **Remove**.
+- **Lien Waiver Form** — the blank waiver to send them. See below.
+
+#### Lien waivers from subcontractors
+
+Each payment to a subcontractor should have their signed lien waiver on file. Under the subcontractor's bills, a second table lists every payment with **Payment Date**, **Bill #**, **Paid** and **Lien Waiver**:
+
+- **Missing** — nothing is on file for that payment.
+- **On File** — the signed waiver was uploaded. **Open** shows it. Under it you see who filed it and when. A project manager on the project sees this table too and can open the waiver, the same as the other documents of their project.
+- **Not Required** — someone marked that no waiver is needed, with the reason.
+
+On each payment:
+
+- **Upload Signed Waiver** — choose the waiver the subcontractor signed and sent back. PDF, PNG or JPG. It is kept in the project's **Documents** under **Lien Waiver**. **Replace** puts a new file in its place. If the same file is already in the project's Documents as a **Lien Waiver**, that entry is used and not saved twice. One of our own waivers to the GC cannot be uploaded here.
+- **Not Required** — type the **Reason (Required)**, up to 300 characters, and click **Mark Not Required**. Use it for a credit where no money was paid, for example.
+- **Form** — opens the blank waiver for that payment, to send to the subcontractor.
+- **Remove** takes the waiver or the Not Required mark off the payment again. The file that was uploaded for it is removed from Documents. A file that was already in Documents before it was attached to the payment stays there.
+
+To send a subcontractor the form before a payment, click **Lien Waiver Form** under their name:
+
+1. Choose **Waiver**: **Conditional (Before They Are Paid)** or **Unconditional (After They Are Paid)**.
+2. Type the **Amount** of the payment and choose **Work Furnished Through**.
+3. Check **Owner Of The Property** (filled in with the project's **Client**).
+4. Click **Open PDF**, then save or print it and send it to them.
+
+The form is the same Florida form, with the subcontractor as lienor and our company as their customer. The conditional version adds the same paragraph of our own; have your attorney confirm the forms before the first use. The date and the signature are left for them. The blank form is not kept; the signed one they send back is what you upload.
+
+When the waiver for a subcontractor's last payment on the project is missing, a yellow note under their name says so. It names the payment, its date and its bill. The same note shows in **Request Payment**, **Pay Now** and **Pay Without Invoice**, and on the Compliance page where the payment is approved and recorded. It is a reminder only. The payment is never stopped.
 
 ### Vendor invoices
 
@@ -333,6 +474,7 @@ On the **Documents** tab, the contract comes first (see Contract and invoice sch
 - If the folder was deleted from SharePoint, the owner, a Sub Admin or the Exec Assistant can click **Open The Project Folder** to find it again or make a new one in the usual place. Anyone else sees a page saying who can do it.
 - If SharePoint cannot be reached, a page says so. Try again shortly.
 - Click **+ Add Document**, pick the **Type**, give an optional **Name**, and choose a **File** or paste a **Link**. Click **Add**.
+- Lien waivers produced for the GC, and the signed waivers uploaded for subcontractor payments, are listed here under the type **Lien Waiver**.
 - Files go into the project's numbered SharePoint folder (contracts in 04. Documents, approved change orders in 03. Change Orders), named with the contract code.
 - **Send For Signature** emails a PDF through DocuSign to up to three signers in order. The signed PDF comes back into the list. When the PDF is a change order that is not approved yet, the office gets the **Change order signed** alert.
 
@@ -348,6 +490,20 @@ The **Labor** tab lists time clock entries. A supervisor's hours show as **Whole
 - A signed change order is not approved by the platform. It raises one alert and offers **Mark Approved** with the signed date; a person clicks it. Why: approving changes the contract, and the GC's approval date is not always the day of the last signature.
 - **Mark Approved** on a signed proposal asks you to confirm first; on a signed change order it does not. Why: approving a proposal adds change orders to the contract, one per trade, and that should not happen on a slip of the mouse.
 - The signed alert goes to the owner, Sub Admins and the Exec Assistant, once for each signature request. Why: they are the roles that approve change orders, and the same news must not arrive twice.
+- A pay application line cannot be billed past its scheduled value or below what was already billed. Why: the GC rejects an application that bills more than the line, and money already billed cannot be un-billed on a later one.
+- The schedule of values always adds up to the contract plus approved change orders, and it is locked once the first pay application is started. Why: every application must bill against the same lines, or previous billing no longer lines up.
+- No pay application is started or submitted while the schedule does not add up to the contract plus approved change orders. Why: the form would print a contract sum different from the one the platform holds.
+- The invoice number of a pay application is used by no other invoice on the project. Why: a second invoice under that number would change what the locked invoice asks for, and the amount on its lien waiver.
+- A submitted pay application is locked and its invoice cannot be edited or deleted in Progress Billing. Only the owner reopens it, and only while the invoice has no payment and is not matched to QuickBooks. Why: the invoice must stay equal to the form the GC received.
+- Retainage on a pay application is the project percent on what that application bills, rounded to the cent on each line, and it is logged beside the invoice like on every other invoice. Why: the same retainage rule everywhere, so the figures agree.
+- An unconditional lien waiver is produced only after the payment for the whole invoice is recorded. Before that, only the conditional waiver is produced. Why: an unconditional waiver gives up our lien whether or not we are paid, so it must never go out before the money is in.
+- A lien waiver to the GC is for the amount the invoice asks for, and uses the wording of the Florida form for a progress payment. Why: Florida law says a GC cannot require a different form, and the amount must match the invoice it is given for.
+- No progress-payment waiver is produced for a retainage invoice. Why: the Florida progress form says it does not cover retention; retainage is released with the final-payment waiver.
+- A lien waiver stays listed after its invoice is removed or changed, marked with what changed. Why: the paper may already be with the GC, and it must never be taken for the waiver of a newer invoice.
+- Taking a subcontractor's waiver off a payment removes only the file that upload saved. Why: a file filed on Documents by someone else, or one of our own waivers, is not this payment's to delete.
+- Lien waivers are signed by hand. Why: the owner decided no electronic signature is used for them yet.
+- A missing lien waiver from a subcontractor warns and never stops a payment. The warning is about their last payment on the project. Why: the owner decided the reminder is enough, and a payment must not be held up by paperwork that is on its way.
+- Marking a subcontractor payment **Not Required** needs a reason. Why: later, someone must be able to see why no waiver was asked for.
 - The invoice amount is what will be paid; retainage is logged beside it and never taken off. Why: it matches the invoices we send, and retainage is billed once at the end on the retainage invoice.
 - A due date cannot be before the invoice date, and payments cannot be more than the invoice. Why: it keeps what is owed to us right.
 - Subcontractor bills cannot be more than the subcontract, and payments cannot be more than the bills. Why: raise the subcontract first, so the cost on the job is true.

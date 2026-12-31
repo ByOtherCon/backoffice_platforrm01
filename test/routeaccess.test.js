@@ -85,3 +85,39 @@ test('extra work tickets: every route is listed here, and each side is closed to
     for (const [who, c] of [['ordinary crew', empCookie], ['supervisor', supCookie], ['estimator', estCookie], ['project manager not on the project', pmCookie]]) assert.equal(await hit(at(r), c), 403, `${who} ${label(r)}`);
   }
 });
+
+// Pay applications follow Progress Billing: read by whoever reads the project's billing, written by the office only, reopened by the owner only.
+test('pay applications: every route is listed here; a stranger, the crew, an estimator and a project manager off the project are refused', async () => {
+  const mine = _routes.filter((r) => /^\/api\/projects\/:id\/pay-apps/.test(r.pattern));
+  assert.deepEqual(mine.map(label).sort(), ['DELETE /api/projects/:id/pay-apps/:aid', 'GET /api/projects/:id/pay-apps', 'GET /api/projects/:id/pay-apps/:aid', 'GET /api/projects/:id/pay-apps/:aid/pdf', 'POST /api/projects/:id/pay-apps', 'POST /api/projects/:id/pay-apps/:aid/reopen',
+    'POST /api/projects/:id/pay-apps/:aid/submit', 'PUT /api/projects/:id/pay-apps/:aid', 'PUT /api/projects/:id/pay-apps/schedule']);
+  const [gc] = await q(`INSERT INTO gcs(name) VALUES ('Pay App Access GC') RETURNING id`), [p] = await q(`INSERT INTO projects_all(name,gc_id,client,address) VALUES ('Pay App Access Job',$1,'C','1 Test Way') RETURNING id`, [gc.id]);
+  const at = (r) => ({ ...r, pattern: r.pattern.replace(':id/pay-apps', `${p.id}/pay-apps`) });   // a real project, so the answer is about the person
+  const settings = _routes.filter((r) => r.pattern === '/api/settings/company'); assert.equal(settings.length, 2);
+  for (const r of [...mine.map(at), ...settings]) {
+    assert.equal(await hit(r), 401, `stranger ${label(r)}`);
+    for (const [who, c] of [['crew', empCookie], ['estimator', estCookie], ['project manager not on the project', pmCookie]]) assert.equal(await hit(r, c), 403, `${who} ${label(r)}`);
+  }
+  // on the project, a project manager reads and nothing more
+  const [pm] = await q(`SELECT id FROM app_users WHERE email='pm@x.net'`); await q('INSERT INTO project_members(project_id,user_id) VALUES ($1,$2)', [p.id, pm.id]);
+  for (const r of mine.map(at)) { const s = await hit(r, pmCookie); if (r.method === 'GET') assert.ok([200, 404].includes(s), `${s} ${label(r)}`); else assert.equal(s, 403, `project manager ${label(r)}`); }
+  await q('DELETE FROM project_members WHERE project_id=$1', [p.id]);
+});
+
+// Lien waivers. Ours to the GC follow Progress Billing (read by whoever reads the project's billing, produced by the office). The
+// subcontractors' follow Costs & Payables: only the office files one against a payment, marks it Not Required, removes it, or prints the form.
+test('lien waivers: every route is listed here; only the office writes, and a project manager on the project reads the list', async () => {
+  const mine = _routes.filter((r) => /\/lien-waivers$|\/waiver(-form)?$/.test(r.pattern));
+  assert.deepEqual(mine.map(label).sort(), ['DELETE /api/projects/:id/sub-payments/:pid/waiver', 'GET /api/projects/:id/commitments/:cid/waiver-form', 'GET /api/projects/:id/lien-waivers', 'POST /api/projects/:id/lien-waivers',
+    'POST /api/projects/:id/sub-payments/:pid/waiver', 'PUT /api/projects/:id/sub-payments/:pid/waiver']);
+  const [gc] = await q(`INSERT INTO gcs(name) VALUES ('Waiver Access GC') RETURNING id`), [p] = await q(`INSERT INTO projects_all(name,gc_id,client,address) VALUES ('Waiver Access Job',$1,'C','1 Test Way') RETURNING id`, [gc.id]);
+  const at = (r) => ({ ...r, pattern: r.pattern.replace('/projects/:id/', `/projects/${p.id}/`) });   // a real project, so the answer is about the person
+  for (const r of mine.map(at)) {
+    assert.equal(await hit(r), 401, `stranger ${label(r)}`);
+    for (const [who, c] of [['crew', empCookie], ['estimator', estCookie], ['project manager not on the project', pmCookie]]) assert.equal(await hit(r, c), 403, `${who} ${label(r)}`);
+  }
+  // on the project, a project manager reads our waivers and nothing more
+  const [pm] = await q(`SELECT id FROM app_users WHERE email='pm@x.net'`); await q('INSERT INTO project_members(project_id,user_id) VALUES ($1,$2)', [p.id, pm.id]);
+  for (const r of mine.map(at)) { const s = await hit(r, pmCookie); if (r.method === 'GET' && r.pattern.endsWith('/lien-waivers')) assert.equal(s, 200); else assert.equal(s, 403, `project manager ${label(r)}`); }
+  await q('DELETE FROM project_members WHERE project_id=$1', [p.id]);
+});

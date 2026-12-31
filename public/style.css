@@ -546,6 +546,10 @@ tr.ew-hit td{background:var(--warn-bg)}
 .ew-signed{display:block;max-width:min(260px,100%);background:#fff;border:1px solid var(--line-strong);border-radius:8px}
 .ew-line{display:grid;grid-template-columns:minmax(0,1fr) 5.2rem 6rem auto;gap:.4rem;margin-bottom:.5rem;align-items:end}.ew-cap{display:block;font-size:11px;color:var(--muted);margin-bottom:.1rem}.ew-line input,.ew-line select{width:100%;min-width:0}
 @media (max-width:700px){.ew-line{grid-template-columns:1fr 1fr auto}.ew-line>:first-child{grid-column:1/-1}.ew-sum .kv{grid-template-columns:6.5rem 1fr}}
+/* Pay applications: the sheet needs the width of the window; a line past its scheduled value is marked while it is typed */
+.modal:has(.pa-sheet){max-width:1240px}.pa-table input{width:7.2rem;text-align:right;padding:.25rem .4rem}.pa-table td:nth-child(5) input{width:5rem}.pa-table tr.pa-over td{background:var(--bad-row)}.pa-table tr.pa-over input{border-color:var(--bad-line)}
+.pa-flag,.pa-off{color:var(--bad-ink);font-size:12.5px}.pa-figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:.15rem 1.5rem;margin-top:.9rem;padding:.7rem .9rem;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface-2)}
+.pa-fig{display:flex;justify-content:space-between;gap:1rem;font-size:14px;font-variant-numeric:tabular-nums}.pa-fig.due{color:var(--navy)}.pa-fig.due span{font-weight:600}
 /* "A newer version is ready" */
 .update-bar{position:fixed;left:0;right:0;bottom:0;z-index:9999;background:var(--brand-fill);color:var(--on-brand);padding:.55rem 1rem;display:flex;gap:.8rem;justify-content:center;align-items:center;font-size:14px}
 @media (max-width:700px){html{font-weight:400}.update-bar{bottom:calc(58px + env(safe-area-inset-bottom));flex-wrap:wrap}}

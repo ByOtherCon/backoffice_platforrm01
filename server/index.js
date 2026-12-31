@@ -56,6 +56,8 @@ import * as acc from './access.js';
 import * as gl from './googleLogin.js';
 import * as lt from './loginTime.js';
 import * as xw from './extraWork.js';
+import * as pa from './payApps.js';
+import * as lw from './lienWaivers.js';
 import { bootstrapOwner, recoverOwner } from './bootstrap.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -177,10 +179,33 @@ route('GET', '/api/projects/:id/retainage-check', async ({ user, params }) => { 
 route('POST', '/api/projects/:id/retainage-apply', async ({ user, params }) => bl.retainageApply(write(user, params)));
 route('PUT', '/api/projects/:id/invoices/:iid', async ({ user, params, body }) => { await bl.updateInvoice(write(user, params), uuid(params.iid), body); return { ok: true }; });
 route('DELETE', '/api/projects/:id/invoices/:iid', async ({ user, params }) => { await bl.deleteInvoice(write(user, params), uuid(params.iid)); return { ok: true }; });
+// Pay applications: the schedule of values and the numbered applications for payment. Read by whoever reads the billing; made, saved,
+// submitted and deleted by the people who add invoices here (the office). Only the owner reopens a submitted one.
+route('GET', '/api/projects/:id/pay-apps', async ({ user, params }) => pa.overview(await view(user, params), user));
+route('PUT', '/api/projects/:id/pay-apps/schedule', async ({ user, params, body }) => pa.saveSchedule(write(user, params), body));
+route('POST', '/api/projects/:id/pay-apps', async ({ user, params, body }) => pa.create(write(user, params), user, body));
+route('GET', '/api/projects/:id/pay-apps/:aid', async ({ user, params }) => pa.getApplication(await view(user, params), uuid(params.aid)));
+route('PUT', '/api/projects/:id/pay-apps/:aid', async ({ user, params, body }) => pa.save(write(user, params), uuid(params.aid), body));
+route('DELETE', '/api/projects/:id/pay-apps/:aid', async ({ user, params }) => pa.remove(write(user, params), uuid(params.aid)));
+route('POST', '/api/projects/:id/pay-apps/:aid/submit', async ({ user, params, body }) => pa.submit(write(user, params), uuid(params.aid), user, body));
+route('POST', '/api/projects/:id/pay-apps/:aid/reopen', async ({ user, params, body }) => { ownerOr(user, 'Only the owner reopens a submitted pay application. Correct it with the next pay application, or ask the owner.'); return pa.reopen(await view(user, params), uuid(params.aid), body); });
+route('GET', '/api/projects/:id/pay-apps/:aid/pdf', async ({ res, user, params }) => { const f = await pa.pdf(await view(user, params), uuid(params.aid)); res.writeHead(200, fileHead(f)); res.end(f.bytes); return 'sent'; });
+// The company name printed on forms (From on a pay application). The office reads it; the owner sets it.
+route('GET', '/api/settings/company', async ({ user }) => { manage(user); return pa.company(); });
+route('PUT', '/api/settings/company', async ({ user, body }) => { auth.requireRole(user, auth.SUPER); return pa.saveCompany(body); });
+// Lien waivers. Ours to the GC follow Progress Billing: read by whoever reads the project's billing, produced by the office. The
+// subcontractors' follow Costs & Payables: the office files the signed waiver against a payment, marks it Not Required, or takes it
+// off again, and prints the blank form to send. A missing waiver only warns; no route here stops a payment.
+route('GET', '/api/projects/:id/lien-waivers', async ({ user, params }) => lw.listOurs(await view(user, params)));
+route('POST', '/api/projects/:id/lien-waivers', async ({ user, params, body }) => lw.produce(write(user, params), user, body));
+route('POST', '/api/projects/:id/sub-payments/:pid/waiver', async ({ req, user, params }) => lw.uploadSubWaiver(user, write(user, params), uuid(params.pid), await readRaw(req), fname(req)), { raw: true });
+route('PUT', '/api/projects/:id/sub-payments/:pid/waiver', async ({ user, params, body }) => lw.markNotRequired(user, write(user, params), uuid(params.pid), body));
+route('DELETE', '/api/projects/:id/sub-payments/:pid/waiver', async ({ user, params }) => lw.clearSubWaiver(write(user, params), uuid(params.pid)));
+route('GET', '/api/projects/:id/commitments/:cid/waiver-form', async ({ req, res, user, params }) => { const f = await lw.subForm(write(user, params), uuid(params.cid), { kind: q1(req, 'kind'), amount: q1(req, 'amount'), throughDate: q1(req, 'through'), ownerName: new URL(req.url, 'http://x').searchParams.get('owner') ?? undefined }); res.writeHead(200, fileHead(f)); res.end(f.bytes); return 'sent'; });
 route('POST', '/api/projects/:id/invoices/:iid/payments', async ({ user, params, body }) => { await bl.addClientPayment(write(user, params), uuid(params.iid), body); return { ok: true }; });
 route('PUT', '/api/projects/:id/invoices/:iid/payments/:pid', async ({ user, params, body }) => bl.updateClientPayment(write(user, params), uuid(params.iid), uuid(params.pid), body));
 route('DELETE', '/api/projects/:id/invoices/:iid/payments/:pid', async ({ user, params }) => { await bl.deleteClientPayment(write(user, params), uuid(params.iid), uuid(params.pid)); return { ok: true }; });
-route('GET', '/api/projects/:id/costs', async ({ user, params }) => bl.getCosts(await view(user, params), { rates: auth.SUPER.includes(user.role) }));
+route('GET', '/api/projects/:id/costs', async ({ user, params }) => lw.withWaivers(await bl.getCosts(await view(user, params), { rates: auth.SUPER.includes(user.role) })));   // each payment with its lien waiver, each subcontractor with the reminder about their last payment
 route('POST', '/api/projects/:id/commitments', async ({ user, params, body }) => bl.addCommitment(write(user, params), body));
 route('PUT', '/api/projects/:id/commitments/:cid', async ({ user, params, body }) => { await bl.updateCommitment(write(user, params), uuid(params.cid), body); return { ok: true }; });
 route('DELETE', '/api/projects/:id/commitments/:cid', async ({ user, params }) => { await bl.deleteCommitment(write(user, params), uuid(params.cid), { approver: auth.APPROVERS.includes(user.role) }); return { ok: true }; });
@@ -287,7 +312,7 @@ route('GET', '/api/tax/1099/export', async ({ req, res, user }) => { manage(user
 route('POST', '/api/admin/subcontractors/:id/folder', async ({ user, params }) => { manage(user); return sv.ensureSubFolder(uuid(params.id)); });
 route('DELETE', '/api/admin/subcontractors/:id/documents/:cat', async ({ user, params }) => { manage(user); await cp.clearVendorDoc(uuid(params.id), decodeURIComponent(params.cat)); return { ok: true }; });
 route('POST', '/api/compliance/scan', async ({ user }) => { manage(user); const a = await cp.scan(), b = await cp.scanNtos(); return { ...a, ntos: b, ...(await cp.sendQueued()) }; });
-route('GET', '/api/payment-requests', async ({ req, user }) => { manage(user); const u = new URL(req.url, 'http://x').searchParams; return ap.listRequests({ status: u.get('status'), projectId: u.get('projectId') }); });
+route('GET', '/api/payment-requests', async ({ req, user }) => { manage(user); const u = new URL(req.url, 'http://x').searchParams; return lw.withPreviousWaiver(await ap.listRequests({ status: u.get('status'), projectId: u.get('projectId') })); });
 route('POST', '/api/payment-requests/:id/approve', async ({ user, params, body }) => { ownerOr(user, ap.OWNER_DECIDES); await ap.approve(user, uuid(params.id), body); return { ok: true }; });
 route('POST', '/api/payment-requests/:id/reject', async ({ user, params, body }) => { ownerOr(user, ap.OWNER_DECIDES); await ap.reject(user, uuid(params.id), body.reason); return { ok: true }; });
 route('POST', '/api/payment-requests/:id/pay', async ({ user, params, body }) => { manage(user); await ap.pay(user, uuid(params.id), body); return { ok: true }; });

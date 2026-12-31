@@ -173,7 +173,11 @@ export async function reopen(invoiceId) {
     const [{ n }] = await t(`SELECT count(*)::int AS n FROM client_payments WHERE client_invoice_id = ANY($1::uuid[]) AND qb_payment_id IS NULL`, [ids]);
     if (n) throw new HttpError(409, `This invoice has ${n} payment${n === 1 ? '' : 's'} entered by hand on the project (not from QuickBooks). Remove ${n === 1 ? 'it' : 'them'} on the project's Progress Billing tab first, so nothing entered by hand is lost, then update again.`);
     await t(`UPDATE invoice_schedule SET status='Tentative', client_invoice_id=NULL WHERE client_invoice_id = ANY($1::uuid[])`, [ids]);
-    await t('DELETE FROM client_invoices WHERE id = ANY($1::uuid[])', [ids]);                                  // their payments go with them
+    // an invoice a pay application made belongs to the application: it stays on the project and is only untied from QuickBooks (its
+    // QuickBooks payments come off, and return when the invoice is matched again)
+    await t(`DELETE FROM client_payments WHERE qb_payment_id IS NOT NULL AND client_invoice_id IN (SELECT id FROM client_invoices WHERE id = ANY($1::uuid[]) AND pay_application_id IS NOT NULL)`, [ids]);
+    await t('UPDATE client_invoices SET qb_invoice_id=NULL WHERE id = ANY($1::uuid[]) AND pay_application_id IS NOT NULL', [ids]);
+    await t('DELETE FROM client_invoices WHERE id = ANY($1::uuid[]) AND pay_application_id IS NULL', [ids]);   // their payments go with them
     await t('UPDATE qb_payments SET imported=false WHERE invoice_qb_id=$1', [inv.qb_id]);                        // and are applied again at the next import
     await t(`UPDATE qb_invoices SET status='New', hold=true, imported_at=NULL, imported_total=NULL, imported_sig=NULL, message='Taken off the project to be updated. Review it and import it again.' WHERE id=$1`, [invoiceId]);
     for (const pid of new Set(rows.map((r) => r.project_id))) await assertValid(t, pid);
@@ -191,6 +195,9 @@ export async function importInvoice(invoiceId, b) {
     if (inv.status === 'Imported' || inv.status === 'Changed') throw new HttpError(409, 'This invoice was already imported.');
     const projectId = b.projectId || inv.project_id; if (!projectId) throw bad('Choose the project first.');
     const [proj] = await t('SELECT id, retainage_pct FROM projects WHERE id=$1', [projectId]); if (!proj) throw bad('Project not found.');
+    // The project's lock comes before anything is read about its invoices, so a pay application being submitted or reopened at the same
+    // moment is either finished or not started when the checks below look (the QuickBooks invoice first, then the project, as in reopen).
+    await lockProjects(t, [projectId]);
     const lines = inv.lines, ptIds = new Set((await t('SELECT id FROM project_trades WHERE project_id=$1', [projectId])).map((x) => x.id));
     const weights = new Map((await t(`SELECT pt.id, (pt.original_amount + COALESCE((SELECT SUM(amount) FROM change_orders WHERE project_trade_id=pt.id AND status='Approved'),0))::float8 AS w FROM project_trades pt WHERE pt.project_id=$1`, [projectId])).map((x) => [x.id, x.w]));
     // Broken out by hand: whatever the QuickBooks lines say ("Pay App 3" alone, or items that do not follow the trades), the work on
@@ -210,6 +217,31 @@ export async function importInvoice(invoiceId, b) {
     };
     const number = String(inv.doc_number || 'QB-' + inv.qb_id).slice(0, 60), d = inv.txn_date || new Date().toISOString().slice(0, 10), due = inv.due_date && inv.due_date >= d ? inv.due_date : null;
     const fmt = (n) => '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    // A pay application already made this invoice on the project. An invoice it made with the same number is the same invoice: the
+    // QuickBooks invoice is tied to those rows and its payments go on them, and nothing is added, so it is never counted twice. The
+    // amounts must agree to the cent; when they do not, nothing is imported and a person decides. An invoice a pay application made
+    // for exactly this amount under another number is most likely the same one too, so a person is asked before it goes in as a second invoice.
+    const cents = (n) => Math.round(Number(n) * 100);
+    const fromApps = await t(`SELECT ci.id, ci.number, (ci.amount - ci.retainage_held)::float8 AS amount, pa.number AS app FROM client_invoices ci JOIN pay_applications pa ON pa.id=ci.pay_application_id
+      WHERE ci.project_id=$1 AND ci.qb_invoice_id IS NULL ORDER BY ci.id`, [projectId]);
+    const same = fromApps.filter((r) => r.number.trim().toLowerCase() === number.trim().toLowerCase());
+    if (same.length) {
+      const have = same.reduce((n, r) => n + cents(r.amount), 0);
+      if (have !== cents(inv.total)) throw new HttpError(409, `Not imported. Pay Application ${same[0].app} on this project already made invoice ${number} for ${fmt(have / 100)}, and QuickBooks shows it as ${fmt(inv.total)}. It was not added a second time. Make the invoice in QuickBooks match the pay application and press Sync Now, or have the owner reopen the pay application and correct it.`);
+      await handPaid(t, inv.qb_id, same.map((r) => r.id), `Not matched. Invoice ${number} of Pay Application ${same[0].app}`, 'then import it again');
+      const tied = await t('UPDATE client_invoices SET qb_invoice_id=$2 WHERE id = ANY($1::uuid[]) AND pay_application_id IS NOT NULL AND qb_invoice_id IS NULL RETURNING id', [same.map((r) => r.id), inv.qb_id]);
+      if (tied.length !== same.length) throw new HttpError(409, 'The pay application changed just now. Try again.');
+      await t(`UPDATE qb_invoices SET status='Imported', project_id=$2, imported_at=now(), imported_total=$3, imported_sig=$4, hold=false, message=$5 WHERE id=$1`, [invoiceId, projectId, inv.total, sigOf(inv), `Matched to Pay Application ${same[0].app} on the project (same invoice number and amount). Nothing was added to the billing.`]);
+      if (inv.customer_id) await t(`INSERT INTO qb_customer_map(qb_customer_id,customer_name,project_id) VALUES ($1,$2,$3) ON CONFLICT (qb_customer_id) DO UPDATE SET project_id=$3, customer_name=$2`, [inv.customer_id, inv.customer_name, projectId]);
+      await applyPayments(t, inv.qb_id, same.map((r) => ({ id: r.id, amount: r.amount })));
+      await assertValid(t, projectId);
+      return { projectId, invoices: 0, matched: same.length, payApplication: same[0].app, scheduled: false };
+    }
+    if (!b.separateInvoice) {
+      const byNumber = new Map(); for (const r of fromApps) { const g = byNumber.get(r.number) ?? byNumber.set(r.number, { app: r.app, cents: 0 }).get(r.number); g.cents += cents(r.amount); }
+      const twin = [...byNumber.entries()].find(([, g]) => g.cents === cents(inv.total));
+      if (twin) throw new HttpError(409, `Not imported. This QuickBooks invoice (${number}, ${fmt(inv.total)}) may be the same invoice as Pay Application ${twin[1].app}, which made invoice ${twin[0]} for the same amount on this project. If it is the same, give it the number ${twin[0]} in QuickBooks and press Sync Now, so it is not counted twice. If it is another invoice, press Review And Import and confirm it is separate.`);
+    }
     const rowIds = [];
     if (b.retainageInvoice === undefined ? isRetainageBill(lines) : !!b.retainageInvoice) {
       // The invoice for retainage held back earlier. It is not new work: it is shared over the trades by the retainage each still has held.
@@ -254,6 +286,14 @@ export async function importInvoice(invoiceId, b) {
   });
   return res;
 }
+// An invoice a pay application made may already carry payments typed in on Progress Billing (the unconditional lien waiver needs the
+// payment recorded). The same money arriving from QuickBooks would be counted on top of them, or refused by the billing rule with a
+// message nobody can act on. So nothing is applied while both are there: a person removes the hand-typed ones first.
+async function handPaid(t, qbInvoiceId, rowIds, what, after) {
+  if (!rowIds.length || !(await t('SELECT 1 FROM qb_payments WHERE invoice_qb_id=$1 AND NOT imported LIMIT 1', [qbInvoiceId])).length) return;
+  const [{ n }] = await t(`SELECT count(*)::int AS n FROM client_payments WHERE client_invoice_id = ANY($1::uuid[]) AND qb_payment_id IS NULL AND kind='Payment'`, [rowIds]); if (!n) return;
+  throw new HttpError(409, `${what} has ${n === 1 ? 'a payment' : n + ' payments'} entered by hand on the project, and QuickBooks has a payment for the same invoice. Remove the hand-entered payment${n === 1 ? '' : 's'} on the project's Progress Billing tab, so the QuickBooks payment is not counted on top, ${after}.`);
+}
 async function applyPayments(t, qbInvoiceId, rowIds) {
   let n = 0;
   const pays = await t(`SELECT * FROM qb_payments WHERE invoice_qb_id=$1 AND NOT imported ORDER BY paid_date FOR UPDATE`, [qbInvoiceId]);
@@ -276,8 +316,9 @@ export async function importPayments(invoiceId) {
   return tx(async (t) => {
     const [inv] = await t('SELECT qb_id, project_id FROM qb_invoices WHERE id=$1', [invoiceId]);
     if (inv.project_id) await lockProjects(t, [inv.project_id]);   // like every other payment writer, so two writers never both pass the billing check
-    const rows = await t(`SELECT ci.id, (ci.amount - ci.retainage_held)::float8 AS amount FROM client_invoices ci WHERE ci.qb_invoice_id=$1 AND ci.project_id=$2 ORDER BY ci.id`, [inv.qb_id, inv.project_id]);   // shared by what each row of the invoice asks for
+    const rows = await t(`SELECT ci.id, ci.number, ci.pay_application_id, (ci.amount - ci.retainage_held)::float8 AS amount FROM client_invoices ci WHERE ci.qb_invoice_id=$1 AND ci.project_id=$2 ORDER BY ci.id`, [inv.qb_id, inv.project_id]);   // shared by what each row of the invoice asks for
     if (!rows.length) return 0;
+    const fromApp = rows.filter((r) => r.pay_application_id); if (fromApp.length) await handPaid(t, inv.qb_id, fromApp.map((r) => r.id), `Invoice ${fromApp[0].number}, made by a pay application,`, 'and the QuickBooks payment is added at the next sync');
     const n = await applyPayments(t, inv.qb_id, rows); if (n) await assertValid(t, inv.project_id); return n;
   });
 }
@@ -287,6 +328,6 @@ async function autoImport(invoiceId, projectId) {
   const { guess } = await guessTrades(invoiceId, projectId);
   const [inv] = await q('SELECT lines, suggested_by FROM qb_invoices WHERE id=$1', [invoiceId]);
   const lines = inv.lines.map((l, i) => (l.retainage ? null : guess[i] ? { index: i, projectTradeId: guess[i] } : { index: i, spread: true })).filter(Boolean);
-  await importInvoice(invoiceId, { projectId, lines });
-  await q(`UPDATE qb_invoices SET message=$2 WHERE id=$1`, [invoiceId, `Imported automatically (matched by ${inv.suggested_by}).`]);
+  const done = await importInvoice(invoiceId, { projectId, lines });
+  if (!done.payApplication) await q(`UPDATE qb_invoices SET message=$2 WHERE id=$1`, [invoiceId, `Imported automatically (matched by ${inv.suggested_by}).`]);   // tied to a pay application: the note already says so
 }

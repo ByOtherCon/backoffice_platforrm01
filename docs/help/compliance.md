@@ -37,6 +37,8 @@ Payments to vendors (suppliers) are not covered by an approval step. They are re
 
 Each request shows the **Project**, **Subcontractor**, **Trade**, **Bill**, **Amount**, **Requested By** and **Status**. Under the bill you see the **Note For The Approver** the person typed, or, for a payment without an invoice, how it was paid and the explanation. Requests waiting for approval are at the top, then approved ones, then the rest, newest first.
 
+When no lien waiver is on file for the subcontractor's last payment on that project, a yellow note shows under the subcontractor's name on requests that are **Requested** or **Approved**. It names that payment, its date and its bill. It is a reminder only: the request can still be approved and paid. The waiver is uploaded, or the payment is marked **Not Required**, on the project's **Costs & Payables** tab.
+
 - **Requested**: waiting for the owner. Everyone but the owner sees **Waiting For The Owner** where the owner sees **Approve** and **Decline**.
 - **Approved**: ready to pay.
 - **Rejected**: declined. The reason shows under the status.
@@ -112,6 +114,8 @@ Only the owner sees **Approve** and **Decline**.
 
 If the subcontractor is unverified, approval stops with a message saying why. Only the owner is asked **Proceed anyway?** and can go ahead.
 
+If a yellow note under the subcontractor says the lien waiver for their last payment is missing, you can still approve. Ask the office to get the signed waiver.
+
 ### Record A Payment
 
 1. Find the request with status **Approved**.
@@ -122,6 +126,8 @@ If the subcontractor is unverified, approval stops with a message saying why. On
 - **Check / Reference #**: the check or ACH number. Optional, up to 100 characters.
 
 The amount cannot be more than is left on the bill, or more than is free while part of the subcontract is held.
+
+The form shows the same yellow note when the lien waiver for the subcontractor's last payment on the project is missing. The payment is still recorded. After recording, upload the signed waiver for the new payment on the project's **Costs & Payables** tab when it arrives.
 
 ### Cancel A Request
 
@@ -301,6 +307,7 @@ Set **Statement day** on the vendor in Admin, Vendors: the day of the month the 
 - The owner's own payments are recorded directly, with no request. Why: the owner is the one who approves.
 - Only the owner is alerted and emailed when a request is waiting. Why: nobody else can approve it, and the owner must know without opening the platform.
 - Payments to vendors (suppliers) have no approval step. Why: the approval rule was made for subcontractors; vendor payments are mostly records of bills and card charges already paid.
+- A missing lien waiver for a subcontractor's last payment on the project shows a warning where the next payment is requested, approved and recorded. It never stops the payment. Why: the owner wants to see it before paying again, but decided a payment must not be held up by it.
 - Only an approved request can be recorded as paid. Why: no money goes out before it is approved.
 - A decline needs a reason. Why: the person who asked needs to know what to fix.
 - Only the person who asked, the owner or a Sub Admin can cancel a request, and only before it is paid. Why: a paid request is part of the job's costs.

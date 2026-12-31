@@ -23,8 +23,8 @@ const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_Yo
 
 // ------------------------------------------------------------------ progress billing (customer side)
 export async function getBilling(projectId) {
-  const inv = await q(`SELECT ci.*, t.name AS trade FROM client_invoices ci JOIN project_trades pt ON pt.id=ci.project_trade_id JOIN trades t ON t.id=pt.trade_id
-                       WHERE ci.project_id=$1 ORDER BY ci.invoice_date DESC, ci.number`, [projectId]);
+  const inv = await q(`SELECT ci.*, t.name AS trade, pa.number AS pay_app FROM client_invoices ci JOIN project_trades pt ON pt.id=ci.project_trade_id JOIN trades t ON t.id=pt.trade_id
+                       LEFT JOIN pay_applications pa ON pa.id=ci.pay_application_id WHERE ci.project_id=$1 ORDER BY ci.invoice_date DESC, ci.number`, [projectId]);
   const pay = inv.length ? await q('SELECT * FROM client_payments WHERE client_invoice_id = ANY($1::uuid[]) ORDER BY paid_date, id', [inv.map((i) => i.id)]) : [];
   const asOf = today();
   // when each invoice is due (its own date, or the project's Payment Terms, or 30 days) and every time it was chased: the same rule and
@@ -41,7 +41,8 @@ export async function getBilling(projectId) {
     return {
       id: i.id, number: i.number, projectTradeId: i.project_trade_id, trade: i.trade, date: i.invoice_date, dueDate: i.due_date, amount: i.amount, retainageHeld: i.retainage_held,
       // the invoice as it was sent (what will be paid), what is still owed on it, and whether it is the invoice for retainage held back earlier
-      payable: r2(i.amount - i.retainage_held), owed: r2(Math.max(0, i.amount - i.retainage_held - payments)), retainageInvoice: i.is_retainage, fromQuickBooks: !!i.qb_invoice_id,
+      payable: r2(i.amount - i.retainage_held), owed: r2(Math.max(0, i.amount - i.retainage_held - payments)), retainageInvoice: i.is_retainage, fromQuickBooks: !!i.qb_invoice_id, payApplication: i.pay_app ?? null,   // payApplication: made by that pay application, so it is locked here
+     
       retainageOutstanding: r2(i.retainage_held - released), collected, outstanding: r2(i.amount - collected), aging: aging({ amount: i.amount - i.retainage_held, paid: payments, dueDate: d.due }, asOf), dueBy: d.due, dueFrom: d.from, chases: chasesOf(chases, projectId, i.number),
       payments: mine.map((p) => ({ id: p.id, date: p.paid_date, amount: p.amount, kind: p.kind })),
     };
@@ -52,21 +53,34 @@ export async function getBilling(projectId) {
 // with the retainage part noted. `amount` (work billed, retainage inside it) is still accepted for older callers.
 export async function addInvoice(projectId, b) {
   if (b.retainageInvoice) return addRetainageInvoice(projectId, b);
+  const f = invoiceFields(b);
+  return run(async (t) => { await lockProjects(t, [projectId]); await numberFree(t, projectId, f.number); const row = await insertInvoice(t, projectId, b, f); await assertValid(t, projectId); return row; });
+}
+// The invoice a pay application made is locked, and its number is its own: a row typed in under that number would change what the
+// locked invoice asks for (and the amount printed on its lien waiver). Inside a transaction that holds the project's lock.
+export async function numberFree(t, projectId, number) {
+  const [a] = await t('SELECT pa.number FROM client_invoices ci JOIN pay_applications pa ON pa.id=ci.pay_application_id WHERE ci.project_id=$1 AND lower(btrim(ci.number))=lower(btrim($2)) LIMIT 1', [projectId, number]);
+  if (a) throw new HttpError(409, `Invoice # ${String(number).trim()} is the invoice of Pay Application ${a.number} on this project. Use another number.`);
+}
+// What the invoice form says, checked before anything is locked.
+export function invoiceFields(b) {
   const number = text(b.number, 'Invoice #', { max: 60 }), net = b.payable !== undefined, entered = money(net ? b.payable : b.amount, 'Invoice amount');
   if (!(entered > 0)) throw bad('Invoice amount must be greater than zero.');
   const date = dateStr(b.date, 'Invoice date', true), due = dateStr(b.dueDate, 'Due date');
   if (due && due < date) throw bad('Due date cannot precede the invoice date.');
-  return run(async (t) => {
-    await lockProjects(t, [projectId]);
-    await ownsTrade(t, projectId, b.projectTradeId);
-    const [{ retainage_pct }] = await t('SELECT retainage_pct FROM projects WHERE id=$1', [projectId]);
-    const blank = b.retainageHeld === undefined || b.retainageHeld === '' || b.retainageHeld === null;
-    const held = net && b.retainageHeld === undefined ? retainageOn(entered, Number(retainage_pct)) : blank ? 0 : money(b.retainageHeld, 'Retainage');
-    const amount = net ? r2(entered + held) : entered;
-    if (held > amount) throw bad('Retainage cannot exceed the invoice amount.');
-    const [row] = await t('INSERT INTO client_invoices(project_id,project_trade_id,number,invoice_date,due_date,amount,retainage_held,net_basis) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id', [projectId, b.projectTradeId, number, date, due, amount, held, net]);
-    await assertValid(t, projectId); return { id: row.id };
-  });
+  return { number, net, entered, date, due };
+}
+// One progress invoice row, written inside a transaction that already holds the project's lock. New Invoice uses it, and so does a pay
+// application when it is submitted, so both make the same rows by the same rules. The caller checks the billing rules (assertValid) after.
+export async function insertInvoice(t, projectId, b, { number, net, entered, date, due } = invoiceFields(b)) {
+  await ownsTrade(t, projectId, b.projectTradeId);
+  const [{ retainage_pct }] = await t('SELECT retainage_pct FROM projects WHERE id=$1', [projectId]);
+  const blank = b.retainageHeld === undefined || b.retainageHeld === '' || b.retainageHeld === null;
+  const held = net && b.retainageHeld === undefined ? retainageOn(entered, Number(retainage_pct)) : blank ? 0 : money(b.retainageHeld, 'Retainage');
+  const amount = net ? r2(entered + held) : entered;
+  if (held > amount) throw bad('Retainage cannot exceed the invoice amount.');
+  const [row] = await t('INSERT INTO client_invoices(project_id,project_trade_id,number,invoice_date,due_date,amount,retainage_held,net_basis) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id', [projectId, b.projectTradeId, number, date, due, amount, held, net]);
+  return { id: row.id };
 }
 // The trades a retainage invoice is shared over: by the retainage each one still has held back, or by contract amount when none was logged.
 export async function retainageWeights(t, projectId) {
@@ -82,7 +96,7 @@ export async function addRetainageInvoice(projectId, b) {
   const date = dateStr(b.date, 'Invoice date', true), due = dateStr(b.dueDate, 'Due date');
   if (due && due < date) throw bad('Due date cannot precede the invoice date.');
   return run(async (t) => {
-    await lockProjects(t, [projectId]);
+    await lockProjects(t, [projectId]); await numberFree(t, projectId, number);
     const w = await retainageWeights(t, projectId); if (!w.length) throw bad('Add the project trades first.');
     const parts = spreadPayment(amount, w.map((x) => x.weight)), ids = [];
     for (let i = 0; i < w.length; i++) if (parts[i] > 0) ids.push((await t('INSERT INTO client_invoices(project_id,project_trade_id,number,invoice_date,due_date,amount,retainage_held,is_retainage,net_basis) VALUES ($1,$2,$3,$4,$5,$6,0,true,true) RETURNING id', [projectId, w[i].ptId, number, date, due, parts[i]]))[0].id);
@@ -98,7 +112,7 @@ export async function retainageCheck(projectId, t = q) {
   const rows = await t(`SELECT ci.id, ci.number, ci.invoice_date, ci.amount, ci.retainage_held, ci.net_basis, ci.qb_invoice_id, tr.name AS trade, qi.imported_total, qi.total AS qb_total, qi.lines AS qb_lines,
       COALESCE((SELECT SUM(amount) FROM client_payments WHERE client_invoice_id=ci.id AND kind='Retainage Release'),0) AS released
     FROM client_invoices ci LEFT JOIN project_trades pt ON pt.id=ci.project_trade_id LEFT JOIN trades tr ON tr.id=pt.trade_id LEFT JOIN qb_invoices qi ON qi.qb_id=ci.qb_invoice_id
-    WHERE ci.project_id=$1 AND NOT ci.is_retainage ORDER BY ci.invoice_date, ci.number, tr.name`, [projectId]);
+    WHERE ci.project_id=$1 AND NOT ci.is_retainage AND ci.pay_application_id IS NULL ORDER BY ci.invoice_date, ci.number, tr.name`, [projectId]);   // an invoice made by a pay application carries that application's own retainage and is locked
   const groups = new Map(); for (const r of rows) if (r.qb_invoice_id) { const g = groups.get(r.qb_invoice_id) ?? groups.set(r.qb_invoice_id, { gross: 0, net: 0 }).get(r.qb_invoice_id); g.gross += toCents(Number(r.amount)); g.net += toCents(Number(r.amount)) - toCents(Number(r.retainage_held)); }
   const out = [], unclear = [], settle = [];
   for (const r of rows) {
@@ -138,8 +152,15 @@ export async function updateInvoice(projectId, id, b) {
     await lockProjects(t, [projectId]);
     const [cur] = await t('SELECT * FROM client_invoices WHERE id=$1 AND project_id=$2', [id, projectId]);
     if (!cur) throw new HttpError(404, 'Invoice not found.');
+    if (cur.pay_application_id) {
+      // made by a pay application: the application is the record of it, so only the due date is changed here (on every row of the invoice)
+      if (Object.keys(b).some((k) => k !== 'dueDate' && b[k] !== undefined)) throw new HttpError(409, await lockedByPayApp(t, cur.pay_application_id));
+      const due = dateStr(b.dueDate, 'Due date'); if (due && due < cur.invoice_date) throw bad('Due date cannot precede the invoice date.');
+      await t('UPDATE client_invoices SET due_date=$3 WHERE pay_application_id=$1 AND project_id=$2', [cur.pay_application_id, projectId, due]);
+      await t('UPDATE pay_applications SET due_date=$2 WHERE id=$1', [cur.pay_application_id, due]); return;
+    }
     const v = {};
-    if (b.number !== undefined) v.number = text(b.number, 'Invoice #', { max: 60 });
+    if (b.number !== undefined) { v.number = text(b.number, 'Invoice #', { max: 60 }); if (v.number !== cur.number) await numberFree(t, projectId, v.number); }
     if (b.amount !== undefined) { v.amount = money(b.amount, 'Invoice amount'); if (!(v.amount > 0)) throw bad('Invoice amount must be greater than zero.'); }
     if (b.retainageHeld !== undefined) v.retainage_held = cur.is_retainage || b.retainageHeld === '' || b.retainageHeld === null ? 0 : money(b.retainageHeld, 'Retainage');
     // entered the way it was sent: the invoice total stays what will be paid, and the retainage logged sits on top of it
@@ -156,22 +177,32 @@ export async function updateInvoice(projectId, id, b) {
     // the chase log follows an invoice whose number was corrected (once no row of the invoice still carries the old number)
     if (v.number !== undefined && v.number !== cur.number && !(await t('SELECT 1 FROM client_invoices WHERE project_id=$1 AND number=$2 LIMIT 1', [projectId, cur.number])).length) {
       await t('UPDATE invoice_chases SET invoice_number=$3 WHERE project_id=$1 AND invoice_number=$2', [projectId, cur.number, v.number]);
+      await t('UPDATE lien_waivers SET invoice_number=$3 WHERE project_id=$1 AND invoice_number=$2', [projectId, cur.number, v.number]);   // the lien waivers produced for it stay listed with it
       await t('UPDATE invoice_overdue_alerts a SET invoice_number=$3 WHERE project_id=$1 AND invoice_number=$2 AND NOT EXISTS (SELECT 1 FROM invoice_overdue_alerts x WHERE x.project_id=$1 AND x.invoice_number=$3 AND x.step=a.step)', [projectId, cur.number, v.number]);
     }
     await assertValid(t, projectId);
   });
 }
+const lockedByPayApp = async (t, appId) => { const [a] = await t('SELECT number FROM pay_applications WHERE id=$1', [appId]); return `This invoice was made by Pay Application ${a?.number ?? ''} and is locked. It is corrected with the next pay application, or the owner reopens the application (Progress Billing, Pay Applications).`; };
 export const deleteInvoice = (projectId, id) => run(async (t) => {
   await lockProjects(t, [projectId]);
+  const [cur] = await t('SELECT pay_application_id FROM client_invoices WHERE id=$1 AND project_id=$2', [id, projectId]);
+  if (cur?.pay_application_id) throw new HttpError(409, await lockedByPayApp(t, cur.pay_application_id));
+  await dropInvoice(t, projectId, id);
+  await assertValid(t, projectId);
+});
+// Takes one invoice row off the project, inside a transaction that holds the project's lock. Delete uses it, and so does reopening a pay application.
+export async function dropInvoice(t, projectId, id) {
   const [gone] = await t('DELETE FROM client_invoices WHERE id=$1 AND project_id=$2 RETURNING number', [id, projectId]); if (!gone) throw new HttpError(404, 'Invoice not found.');
   // the last row of that invoice number is gone: its chase log and its reminder steps go with it, so a new invoice that takes the number
   // later starts clean (it would otherwise show chases of another invoice and miss its own 7, 30 and 60 day reminders)
   if (!(await t('SELECT 1 FROM client_invoices WHERE project_id=$1 AND number=$2 LIMIT 1', [projectId, gone.number])).length) {
     await t('DELETE FROM invoice_chases WHERE project_id=$1 AND invoice_number=$2', [projectId, gone.number]);
     await t('DELETE FROM invoice_overdue_alerts WHERE project_id=$1 AND invoice_number=$2', [projectId, gone.number]);
+    // lien waivers produced for it are a record and stay; they are marked, so they are never taken for waivers of the next invoice with this number
+    await t('UPDATE lien_waivers SET superseded_at=now() WHERE project_id=$1 AND invoice_number=$2 AND superseded_at IS NULL', [projectId, gone.number]);
   }
-  await assertValid(t, projectId);
-});
+}
 export async function addClientPayment(projectId, invoiceId, b) {
   const amount = money(b.amount, 'Amount'); if (!(amount > 0)) throw bad('Amount must be greater than zero.');
   const kind = b.kind === 'Retainage Release' ? 'Retainage Release' : 'Payment', date = dateStr(b.date, 'Payment date', true);
@@ -434,8 +465,10 @@ export async function updateSubPayment(projectId, payId, b, { owner = false } = 
     const changed = toCents(amount) !== toCents(Number(p.amount));
     if (changed && !owner) throw new HttpError(403, 'Only the owner changes the amount of a recorded payment. You can correct its date. To pay more, send a new request.');
     const asked = (await t('SELECT id FROM payment_requests WHERE sub_payment_id=$1', [payId])).map((r) => r.id);   // the request this payment paid: it follows the corrected payment
+    const waiver = await t('SELECT status, document_id, reason, recorded_by, recorded_at, own_file FROM sub_payment_waivers WHERE sub_payment_id=$1', [payId]);   // the lien waiver on file follows the corrected payment
     await t('DELETE FROM sub_payments WHERE id=$1', [payId]);
     const id = await recordSubPayment(t, projectId, p.sub_invoice_id, amount, date, { method: p.method, memo: p.memo, allowUnverified: true, correction: true });
+    for (const w of waiver) await t('INSERT INTO sub_payment_waivers(sub_payment_id,status,document_id,reason,recorded_by,recorded_at,own_file) VALUES ($1,$2,$3,$4,$5,$6,$7)', [id, w.status, w.document_id, w.reason, w.recorded_by, w.recorded_at, w.own_file]);
     if (asked.length) await t('UPDATE payment_requests SET sub_payment_id=$2, paid_date=$3, amount=$4 WHERE id = ANY($1::uuid[])', [asked, id, date, amount]);   // the request shows what was really paid
     if (p.qb_payment_id) await t('UPDATE sub_payments SET qb_payment_id=$2 WHERE id=$1', [id, p.qb_payment_id]);
     return { id };

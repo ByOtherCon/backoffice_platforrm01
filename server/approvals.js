@@ -10,7 +10,7 @@ const SQL = `SELECT pr.*, p.name AS project, s.id AS subcontractor_id, s.name AS
     rq.name AS requested_by_name, rq.email AS requested_by_email, dc.name AS decided_by_name
   FROM payment_requests pr JOIN projects p ON p.id=pr.project_id LEFT JOIN sub_invoices si ON si.id=pr.sub_invoice_id JOIN sub_commitments sc ON sc.id=COALESCE(si.commitment_id, pr.commitment_id) JOIN subcontractors s ON s.id=sc.subcontractor_id
   LEFT JOIN project_trades pt ON pt.id=sc.project_trade_id LEFT JOIN trades t ON t.id=pt.trade_id JOIN app_users rq ON rq.id=pr.requested_by LEFT JOIN app_users dc ON dc.id=pr.decided_by`;
-const shape = (r) => ({ id: r.id, projectId: r.project_id, project: r.project, vendor: r.vendor, trade: r.trade, bill: r.bill, billAmount: r.bill_amount, amount: r.amount, note: r.note, method: r.method ?? null, memo: r.memo ?? null, payDate: r.pay_date ?? null, noInvoice: !r.sub_invoice_id, status: r.status,
+const shape = (r) => ({ id: r.id, projectId: r.project_id, project: r.project, subcontractorId: r.subcontractor_id, vendor: r.vendor, trade: r.trade, bill: r.bill, billAmount: r.bill_amount, amount: r.amount, note: r.note, method: r.method ?? null, memo: r.memo ?? null, payDate: r.pay_date ?? null, noInvoice: !r.sub_invoice_id, status: r.status,
   requestedBy: r.requested_by_name || r.requested_by_email, requestedById: r.requested_by, requestedAt: r.requested_at, decidedBy: r.decided_by_name, decidedAt: r.decided_at, rejectReason: r.reject_reason, paidDate: r.paid_date, reference: r.reference });
 // A request is waiting: the owner gets the alert in the app and an email (sent the way message and to-do emails are; with no sender set up it
 // is simply not sent). Nobody else is told, because nobody else can approve it.

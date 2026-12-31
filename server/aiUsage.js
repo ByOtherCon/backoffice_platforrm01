@@ -74,13 +74,18 @@ export const REASONS = {
   rounding: 'Rounding.',
   unknown: 'None of the usual reasons fits. Ask for this day to be looked at.' };
 // One report, every page of it. `kind` is 'usage' or 'cost'. A page list that never ends is reported instead of being cut short quietly.
+// The workspace ID as typed on the server, without the spaces or quote marks a paste can bring along.
+export const workspaceId = () => String(process.env.ANTHROPIC_WORKSPACE_ID || '').trim().replace(/^["']+|["']+$/g, '').trim();
+const WORKSPACE_WRONG = 'ANTHROPIC_WORKSPACE_ID on the server is not a workspace ID, so Anthropic was not asked. A workspace ID starts with wrkspc_ (Anthropic Console, Settings, Workspaces, the ID column). Paste only that value, or remove the setting to compare the whole Anthropic account.';
 async function analytics(kind, params) {
+  const ws = workspaceId();   // a name or a pasted link is refused by Anthropic with a message that does not say what to fix, so it is caught here
+  if (ws && !/^wrkspc_[A-Za-z0-9_-]+$/.test(ws)) { const e = new Error(WORKSPACE_WRONG); e.shown = true; throw e; }
   const rows = []; let page = null, refreshed = null, again = false;
   for (let i = 0; ; i++) {
     if (i >= MAX_PAGES) { const e = new Error('Anthropic\'s report for this month has more pages than the platform reads, so nothing is shown instead of a part. Tell the developer.'); e.shown = true; throw e; }
     const u = new URL(`https://api.anthropic.com/v1/organizations/analytics/${kind}`);
     for (const [k, v] of params) u.searchParams.append(k, v);
-    if (process.env.ANTHROPIC_WORKSPACE_ID) u.searchParams.append('workspace_ids[]', process.env.ANTHROPIC_WORKSPACE_ID);
+    if (ws) u.searchParams.append('workspace_ids[]', ws);
     if (page) u.searchParams.append('page', page);
     const res = await aiFetch(u.toString(), { signal: AbortSignal.timeout(30000), headers: { 'x-api-key': process.env.ANTHROPIC_ADMIN_KEY, 'anthropic-version': '2026-10-21', 'anthropic-beta': 'analytics-usage-cost-2026-08-24', 'user-agent': 'ByOtherDesk/1.0' } });
     // Anthropic's place in a long report can run out when its data refreshes (410): the report is read once more from its first page.
@@ -145,7 +150,7 @@ export async function billed(monthIn) {
   const months = []; for (let d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)), stopAt = first?.month && first.month < thisMonth ? first.month : thisMonth; ; d.setUTCMonth(d.getUTCMonth() - 1)) { const m = d.toISOString().slice(0, 7); months.push(m); if (m <= stopAt || months.length >= 600) break; }
   const plat = new Map(); for (const r of mine) { const k = r.day + '|' + modelKey(r.model, 'platform'), c = plat.get(k) || { ...tokensZero(), cost: 0, calls: 0, unpriced: 0, rough: 0 }; for (const f of [...KINDS, 'cost', 'calls', 'unpriced', 'rough']) c[f] += Number(r[f]); plat.set(k, c); }
   const sum = (f) => [...plat.values()].reduce((n, c) => n + c[f], 0);
-  const out = { month, months, connected: !!process.env.ANTHROPIC_ADMIN_KEY, scope: process.env.ANTHROPIC_WORKSPACE_ID ? 'workspace' : 'organization', reasons: REASONS,
+  const out = { month, months, connected: !!process.env.ANTHROPIC_ADMIN_KEY, scope: workspaceId() ? 'workspace' : 'organization', reasons: REASONS,
     estimate: { total: r2(sum('cost')), calls: sum('calls'), unpriced: sum('unpriced') }, billed: null, billedList: null, discount: null, compared: null, refreshedAt: null, days: [], rows: [], total: null, byModel: [], byKey: [], unavailable: null, error: null };
   // the table from the platform's figures and whatever Anthropic sent (nothing, when it is not connected or could not be asked)
   const build = (theirs) => {

@@ -262,6 +262,10 @@ test('a workspace ID Anthropic does not know (every report empty) names the sett
   delete process.env.ANTHROPIC_WORKSPACE_ID; aiu.clearBillCache(); r = await aiu.billed(M); assert.equal(r.unavailable, null); assert.ok(r.rows.some((x) => x.result === 'diff'));
   // and a workspace with something reported is compared as usual
   process.env.ANTHROPIC_WORKSPACE_ID = 'wrkspc_made_up'; aiu.clearBillCache(); anthropic({ cost: [cRow(M + '-02', OPUS, 0.015)] }); r = await aiu.billed(M); assert.equal(r.unavailable, null); assert.ok(r.compared);
+  // a value that is not a workspace ID (a name, a pasted link) is caught before Anthropic is asked; spaces and quote marks from a paste are dropped
+  process.env.ANTHROPIC_ADMIN_KEY = 'admin-test'; process.env.ANTHROPIC_WORKSPACE_ID = 'Front Office'; aiu.clearBillCache(); const seen = anthropic({}), before = seen.length; r = await aiu.billed(M);
+  assert.match(r.error, /^ANTHROPIC_WORKSPACE_ID on the server is not a workspace ID, so Anthropic was not asked\./); assert.equal(seen.length, before);
+  process.env.ANTHROPIC_WORKSPACE_ID = ' "wrkspc_made_up" '; assert.equal(aiu.workspaceId(), 'wrkspc_made_up');
   delete process.env.ANTHROPIC_ADMIN_KEY; delete process.env.ANTHROPIC_WORKSPACE_ID; aiu.clearBillCache();
 });
 

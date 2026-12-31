@@ -141,6 +141,7 @@ For supervisors only, on the Time Clock page with a PIN. Use it when the GC asks
 - **What The GC Asked For**: required. Say what and where. Up to 2,000 characters.
 - **Who Asked (Name)** and **Who Asked (Company)**: both required.
 - **Night Or After-Hours Work**: tick it only when this work was done at night or after hours. It is written on the ticket the GC signs.
+- **Return Trip To The Job**: tick it when we came back to the job for this work: an add-on, or to fix something that is not our fault or not part of our scope. It is written on the ticket the GC signs. It shows no price.
 - **Crew Hours By Trade**: at least one line. For each: the **Trade**, **People** (1 to 50) and **Hours Each** (0.25 to 24, in quarter hours). Click **+ Another Trade** for more lines, up to 12.
 - **Materials Used**: optional. For each: **What Was Used**, **Quantity** and **Unit** (sheets, boxes, feet). Click **+ Material** for a line, up to 30.
 
@@ -185,6 +186,7 @@ Under the button, the **Extra Work** card lists your own tickets of the last 30 
 - A ticket is signed only as it was read. If it changed after the signing screen was opened, it is shown again first. Why: the GC must sign what is really on the ticket.
 - An extra work ticket never shows a price or a rate. Why: the signature only confirms that the work was asked for and done; the office sets the price on the change order.
 - **Night Or After-Hours Work** is ticked only when the work really was done at night or after hours. Why: the GC signs it, and the office prices night work differently.
+- **Return Trip To The Job** is ticked only when we really came back to the job for this work. Why: the GC signs it, and the office decides on the change order whether a trip is charged.
 - Once a ticket is signed, or saved as Not Signed, nobody can change what it says, and it cannot be deleted. Only an **Open** ticket can be deleted, by the supervisor who wrote it or by the office. Why: the GC signed exactly what was on the screen, and the office was told with exactly that.
 - **Not Signed** needs a reason. Why: the office has to know why before it prices work the GC did not sign for.
 - You can add a day by hand only for today or the 14 days before it. An older day is refused and nothing is saved: call or text the office, and they add it in Time & Pay. Why: older days may already be counted in pay, so the office adds those. Every day you can add yourself still shows in **My Week**.

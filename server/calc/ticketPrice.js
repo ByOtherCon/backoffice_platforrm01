@@ -6,16 +6,23 @@
 // Nothing is built in and nothing is guessed. A trade whose tab prices labor by quantity (per square foot, linear foot or item), a crew
 // day rate with no crew size or hours beside it, a rule missing from the sheet, or a sheet that cannot be read each leave the price
 // empty with the exact reason. Materials on a ticket have no price on the sheet, so they are listed for the office to add.
-// The Minimum Ticket / Trip Charge is the one figure that does not come from the sheet: the owner types it per trade in Admin, AI
-// Estimating, and it is handed in with the ticket (ticket.minimums). It is a floor on the whole ticket, used once: the highest minimum
-// among the ticket's trades that have one. Hours that work out to less start at the minimum; hours that work out to more are left alone.
-// A ticket whose trades the sheet does not price by the hour at all starts at the minimum as a starting figure, said as one, with the
-// hours listed for the office to price. When the hours should have been priced and could not be (the sheet was not read, a rate cell is
-// unclear), the box stays empty as before and the minimum is only named: a real price may be far above it.
+// Materials have a price only when the office types one on the form (ticket.materialsAmount); it is added as its own line.
+// The Minimum Ticket / Trip Charge is the one figure that does not come from the sheet or the form: the owner types it per trade in
+// Admin, AI Estimating, and it is handed in with the ticket (ticket.minimums). One amount is used per ticket, the highest among the
+// ticket's trades that have one, and it does two things (public/tickettotal.js, the same arithmetic the form shows):
+//   Trip Charge    : when Add Trip Charge is ticked (it starts ticked on a ticket that says Return Trip To The Job), the amount is
+//                    ADDED as its own line on top of labor and materials.
+//   Minimum Ticket : the total of labor, materials and the trip charge never starts below the amount. A trip charge already equals it,
+//                    so the two never stack into double the amount.
+// A ticket whose trades the sheet does not price by the hour gets a starting figure, said as one: materials and the trip charge, raised
+// to the minimum, with the hours listed for the office to price. When the hours should have been priced and could not be (the sheet
+// was not read, a rate cell is unclear), the box stays empty as before and the amount is only named: a real price may be far above it.
 // Office only: this is called from the project's change order routes, never from the Time Clock, and never reaches the ticket's PDF.
 import { TRADES, overheadOf, noBook } from './index.js';
 import { readRates, grab, num } from './sheet.js';
 import { COMMON_RATES, line, finish, fmt, usd, rateText, r2 } from './common.js';
+import { ticketTotal, MIN_LABEL, MIN_SOURCE, TRIP_WHEN } from '../../public/tickettotal.js';
+export { MIN_LABEL, MIN_SOURCE, TRIP_WHEN };
 
 // the crew behind a day rate, in the sheet's own words: "4 men × 8 hrs", "4-man crew", "8-hour day"; and an hourly figure written beside it
 const PEOPLE = /(\d+)\s*-?\s*(?:men|man|people|person|workers?)\b/i, HOURS = /(\d+(?:\.\d+)?)\s*-?\s*(?:hrs?|hours?)\b/i, PER_HOUR = /\$\s?(\d[\d,]*(?:\.\d+)?)\s*\/\s*(?:hr|hour)\b/i;
@@ -26,35 +33,30 @@ const tradeFor = (name) => TRADES.find((t) => t.matches.test(String(name || ''))
 const people = (n) => `${fmt(n)} ${n === 1 ? 'person' : 'people'}`;
 const changed = (iso) => { const d = iso ? new Date(iso) : null; return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' }) : null; };
 export const NOT_IN = 'Lifts, rentals, hotel nights and the estimating sheet\'s own minimum charge for a trade are not in it.';
-export const MIN_LABEL = 'Minimum Ticket / Trip Charge', MIN_SOURCE = 'Admin, AI Estimating: Minimum Ticket And Trip Charge';
-export const MIN_WHEN = `The ${MIN_LABEL} applies when we return to a job for an add-on ticket or to fix something that is not our fault or not part of our scope.`;
 
 // book: { wb, connected, chosen, problems } as workbookInUse() gives it; { wb: null, reason } when the read itself failed, with why.
-// ticket: { labor: [{ tradeId, trade, people, hours }], materials, night, signed, minimums: { tradeId: dollars } }.
-// signed: false when the GC did not sign the ticket (saved Not Signed); the night work is then the supervisor's word only, and is said so.
-// Returns { suggested (dollars, or null), sheet, sheetLine, rows: [{ text, amount, source, total }], reasons, notes, notIncluded, night, minimum, text }.
-// minimum: null when no trade on the ticket has one; else { amount, trade, applied, starting, worked } (worked: what the hours came to, or null).
+// ticket: { labor: [{ tradeId, trade, people, hours }], materials, night, signed, minimums: { tradeId: dollars }, returnTrip, tripCharge, materialsAmount }.
+// signed: false when the GC did not sign the ticket (saved Not Signed); the night work and the return trip are then the supervisor's word only, and are said so.
+// returnTrip: the ticket says we came back to the job. tripCharge: Add Trip Charge on the form (when not sent, it follows returnTrip). materialsAmount: dollars typed by the office, or none.
+// Returns { suggested (dollars, or null), sheet, sheetLine, rows: [{ text, amount, source, total }], reasons, notes, notIncluded, night, labor, materials, trip, minimum, parts, text }.
+// labor: what the priced hours came to (null when none were); materials: the dollars typed; trip: { amount, trade } when the trip charge was added, else null.
+// minimum: null when no trade on the ticket has an amount; else { amount, trade, applied (it raised the total), starting, worked (the total before it) }.
+// parts: what the form needs to show the total again as the office types (see public/tickettotal.js); parts.headRows and parts.headNotes count the lines that come before the total's own.
 // rows are the working, line by line; text is the same as plain words, kept with the ticket when the change order is created.
 export function ticketPrice(book, ticket) {
   const wb = book?.wb ?? null, labor = ticket.labor || [], materials = ticket.materials || [], night = !!ticket.night;
-  const notIncluded = [materials.length ? `Materials are not in it. The sheet holds no price for the materials written on a ticket, so add them to the price: ${materials.map((m) => `${m.quantity} ${m.unit} ${m.description}`).join('; ')}.` : null, NOT_IN].filter(Boolean);
-  // the floor: the highest minimum among the ticket's trades that have one, used once for the whole ticket
+  // one amount for the whole ticket: the highest among the ticket's trades that have one
   const mins = ticket.minimums || {}, floor = labor.reduce((best, l) => { const a = Number(mins[l.tradeId]); return a > 0 && (!best || a > best.amount) ? { amount: a, trade: l.trade } : best; }, null);
-  const hoursOf = (l) => `${l.trade}: ${people(l.people)} × ${fmt(l.hours)} hours each = ${fmt(r2(l.people * l.hours))} hours`;
-  // o.sum: what the priced hours came to; o.byHand: the lines of trades the sheet does not price by the hour; o.failed: hours that should have been priced were not
-  const out = ({ sum = 0, byHand = [], failed = false, ...o }) => { let suggested = o.suggested, minimum = null; const rows = [...o.rows], notes = [...o.notes];
-    if (floor) { const is = `${usd(floor.amount)} for ${floor.trade}`;
-      if (suggested !== null && suggested < floor.amount) { minimum = { ...floor, applied: true, starting: false, worked: suggested };
-        rows.push({ text: `${MIN_LABEL} (${floor.trade}): the crew hours work out to ${usd(suggested)}, which is below it`, amount: floor.amount, source: MIN_SOURCE, total: true }); notes.push(MIN_WHEN); suggested = floor.amount;
-      } else if (suggested !== null) { minimum = { ...floor, applied: false, starting: false, worked: suggested }; notes.push(`The ${MIN_LABEL} (${is}) did not apply: the crew hours work out to ${usd(suggested)}, which is ${suggested === floor.amount ? 'the same' : 'more'}.`);
-      } else if (byHand.length && !failed && sum < floor.amount) { minimum = { ...floor, applied: true, starting: true, worked: sum > 0 ? sum : null };
-        rows.push({ text: `${MIN_LABEL} (${floor.trade})${sum > 0 ? `: the hours the sheet could price come to ${usd(sum)}, which is below it` : ''}`, amount: floor.amount, source: MIN_SOURCE, total: true }); notes.push(MIN_WHEN);
-        notes.push(`The minimum is a starting figure. The estimating sheet does not price ${[...new Set(byHand.map((l) => l.trade))].join(', ')} by the hour, so price the labor on the ticket yourself (${byHand.map(hoursOf).join('; ')}) and charge more if it comes to more.${night ? ' The ticket says the work was done at night or after hours: nothing is added to the minimum for that.' : ''}`); suggested = floor.amount;
-      } else { minimum = { ...floor, applied: false, starting: false, worked: null };
-        notes.push(byHand.length && !failed ? `The ${MIN_LABEL} (${is}) did not apply: the hours the sheet could price already come to ${usd(sum)}, which is ${sum === floor.amount ? 'the same' : 'more'}.` : `The ${MIN_LABEL} is ${is}. It was not filled in because the crew hours could not be priced and may come to more: charge at least the minimum.`); } }
-    const reason = suggested === null ? o.reasons.join(' ') : null;
+  const hoursOf = (l) => `${l.trade}: ${people(l.people)} × ${fmt(l.hours)} hours each = ${fmt(r2(l.people * l.hours))} hours`, tradesOf = (ls) => [...new Set(ls.map((l) => l.trade))].join(', ');
+  // o.suggested: what every trade's hours came to, or null; o.sum: what the priced hours came to; o.byHand: the lines of trades the sheet does not price by the hour; o.failed: hours that should have been priced were not
+  const out = ({ sum = 0, byHand = [], failed = false, ...o }) => {
+    const mode = o.suggested !== null ? 'priced' : byHand.length && !failed ? 'starting' : 'none';
+    const parts = { mode, labor: mode === 'priced' ? o.suggested : sum, amount: floor?.amount ?? null, trade: floor?.trade ?? null, trades: tradesOf(labor), byHand: tradesOf(byHand), hours: byHand.map(hoursOf).join('; '), night, returnTrip: !!ticket.returnTrip, signed: ticket.signed !== false,
+      materialsList: materials.length ? materials.map((m) => `${m.quantity} ${m.unit} ${m.description}`).join('; ') : null, headRows: o.rows.length, headNotes: o.notes.length };
+    const t = ticketTotal(parts, { materials: ticket.materialsAmount, trip: ticket.tripCharge ?? !!ticket.returnTrip });
+    const suggested = t.suggested, rows = [...o.rows, ...t.rows], notes = [...o.notes, ...t.notes], notIncluded = [...t.notIncluded, NOT_IN], reason = suggested === null ? o.reasons.join(' ') : null;
     const text = [o.sheetLine ? `Estimating sheet: ${o.sheetLine}.` : null, ...rows.map((r) => `${r.text}${r.amount === null || r.amount === undefined ? '' : ` = ${usd(r.amount)}`}`), ...(suggested === null ? [] : o.reasons.map((r) => `Not priced: ${r}`)), ...notes, suggested === null ? `No price was suggested: ${reason}` : `Suggested price: ${usd(suggested)}.`, ...notIncluded.map((n) => `Not in the price: ${n}`)].filter(Boolean).join('\n');
-    return { ...o, suggested, rows, notes, reason, notIncluded, night, minimum, text }; };
+    return { ...o, suggested, rows, notes, reason, notIncluded, night, labor: t.labor, materials: t.materials, trip: t.trip, minimum: t.minimum, parts, text }; };
   // SharePoint is connected but the sheet did not come: the reason is what the read itself reported (the folder could not be read, the file could not be downloaded)
   const problems = book?.connected && Array.isArray(book.problems) ? book.problems.filter(Boolean).map(String) : [];
   const rows = [], reasons = [], notes = [], groups = [], byHand = [];
@@ -63,8 +65,8 @@ export function ticketPrice(book, ticket) {
     if (!t) { reasons.push(`${l.trade}: the estimating sheet has no tab for this trade, so its ${fmt(total)} hours are not priced.`); byHand.push(l); continue; }
     let g = groups.find((x) => x.t === t); if (!g) groups.push(g = { t, labor: [] }); g.labor.push({ ...l, total }); }
   // No sheet. That matters only when a trade on the ticket is priced from it: a ticket of trades the sheet never prices by the hour
-  // still starts at its minimum, when one is set.
-  if (!wb && !(floor && labor.length && groups.every((g) => !g.t.crewDay))) return out({ suggested: null, sheet: null, sheetLine: null, rows: [], reasons: [book?.reason ? String(book.reason) : problems.length ? `${problems.join(' ')} So no price was worked out. Try again in a minute.` : noBook(book?.chosen ?? null, !!book?.connected)], notes: [], failed: true });
+  // still gets its starting figure (materials, the trip charge, the minimum).
+  if (!wb && !(labor.length && groups.every((g) => !g.t.crewDay))) return out({ suggested: null, sheet: null, sheetLine: null, rows: [], reasons: [book?.reason ? String(book.reason) : problems.length ? `${problems.join(' ')} So no price was worked out. Try again in a minute.` : noBook(book?.chosen ?? null, !!book?.connected)], notes: [], failed: true });
   const where = wb ? wb.name.replace(/\.xlsx$/i, '') : null, when = wb ? changed(wb.modified) : null, sheet = wb ? { name: wb.name, version: wb.version, modified: wb.modified ?? null } : null, sheetLine = wb ? `${wb.name}${when ? `, last changed ${when}` : ''}` : null;
   const common = wb ? readRates(wb, COMMON_RATES) : null;
   if (!labor.length) reasons.push('The ticket has no crew hours to price.');

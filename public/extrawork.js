@@ -3,6 +3,7 @@
 // A ticket has no price anywhere on the Time Clock or on its PDF. Only the office sees a price: the change order it creates from the
 // ticket starts with a suggested price from the estimating sheet, shown with its working (priceWorking below), which the office can change.
 import { h, usd, guard, notice, modal, formModal, field, todayStr, day } from '/ui.js';
+import { ticketTotal, revenueFollower } from '/tickettotal.js';
 const hrs = (n) => (Math.round(Number(n) * 100) / 100).toString();
 const stamp = (ts) => (ts ? new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
 const PILL = { Signed: 'Approved', 'Not Signed': 'Pending', 'Change Order Created': 'Paid', Void: 'Rejected', Open: '' };
@@ -11,8 +12,12 @@ export const ageText = (t) => (t.ageDays === 0 ? 'Today' : `${t.ageDays} day${t.
 const MAX_PHOTOS = 8;
 // Office only: how the suggested price was worked out, line by line, as the server sends it (never sent to the Time Clock).
 // p: the pricing on a change order draft, or the basis kept with a ticket once its change order exists (then it also has entered and at).
-export function priceWorking(p) {
+// typed: on the form only, what the office has typed so far ({ materials, trip }). The lines for materials, the trip charge, the minimum
+// and the total are then worked out again here, with the same arithmetic the server uses (tickettotal.js); the server works it out once
+// more when the change order is created, and that is what is kept.
+export function priceWorking(p, typed = null) {
   if (!p) return '';
+  if (typed && p.parts) { const t = ticketTotal(p.parts, typed); p = { ...p, suggested: t.suggested, rows: [...p.rows.slice(0, p.parts.headRows), ...t.rows], notes: [...p.notes.slice(0, p.parts.headNotes), ...t.notes], notIncluded: [...t.notIncluded, ...p.notIncluded.slice(-1)] }; }
   const small = 'margin:.2rem 0;font-size:13px';
   return h('div', { class: 'ew-state', style: 'margin:0' },
     h('div', {}, h('b', {}, p.suggested === null ? 'No Suggested Price' : `Suggested Price: ${usd(p.suggested)}`), p.entered !== undefined && p.entered !== null ? ` (the change order was created at ${usd(p.entered)}${p.by ? ` by ${p.by}` : ''})` : ''),
@@ -22,6 +27,25 @@ export function priceWorking(p) {
     (p.notIncluded || []).map((n) => h('p', { style: small }, h('b', {}, 'Not In The Price: '), n)));
 }
 
+// Office only, on Create Change Order from a ticket: the Materials box, the Add Trip Charge tick and the working, which is shown again
+// as the office types. Revenue Change (the amount box handed in) follows the suggestion until the office types its own figure there.
+// d: the change order draft from the server; ticket: the ticket it is made from. values(): what is sent with the change order.
+export function ticketPriceFields(d, ticket, amount) {
+  const parts = d.pricing?.parts || {}, has = Number(parts.amount) > 0, box = h('div');
+  const mat = h('input', { type: 'number', min: '0', step: '0.01', inputmode: 'decimal', placeholder: 'Optional', value: d.materials ?? '' }), trip = h('input', { type: 'checkbox', disabled: has ? null : true }); trip.checked = has && !!d.tripCharge;
+  const typed = () => ({ materials: Number(mat.value), trip: trip.checked }), follow = revenueFollower(); amount.addEventListener('input', () => follow.typed(amount.value));
+  const redraw = () => { const s = ticketTotal(parts, typed()).suggested; box.replaceChildren(priceWorking(d.pricing, typed())); amount.value = follow.next(amount.value, s); };
+  mat.oninput = redraw; trip.onchange = redraw; box.replaceChildren(priceWorking(d.pricing, typed()));
+  const listed = ticket.materials?.length ? `On the ticket: ${ticket.materials.map((m) => `${m.quantity} ${m.unit} ${m.description}`).join('; ')}.` : 'The ticket lists no materials.';
+  const hint = (t) => h('p', { class: 'muted', style: 'margin:.1rem 0 0;font-size:13px' }, t);
+  return { values: () => ({ materials: mat.value.trim(), tripCharge: trip.checked }), fields: [
+    h('div', {}, field('Materials', mat), hint(`The price of the materials, in dollars. Leave empty for none. ${listed}`)),
+    h('div', {}, h('label', { style: 'display:flex;gap:.5rem;align-items:center;text-transform:none;letter-spacing:0;font-weight:400;font-size:14px' }, trip, 'Add Trip Charge'),
+      hint(has ? `Adds the Trip Charge of ${usd(parts.amount)} (${parts.trade}) as its own line, on top of labor and materials. ${ticket.returnTrip ? `The ticket says Return Trip To The Job${ticket.status === 'Not Signed' ? ', but the GC did not sign it, so that is the supervisor\'s word only: confirm it first' : ''}.` : 'The ticket does not say Return Trip To The Job.'}`
+        : `No amount is set for ${parts.trades || 'this trade'}, so there is no Trip Charge to add${ticket.returnTrip ? ', although the ticket says Return Trip To The Job' : ''}. The owner sets it in Admin, AI Estimating, Minimum Ticket And Trip Charge.`)),
+    h('div', { class: 'wide' }, h('label', {}, 'How The Suggested Price Was Worked Out'), box)] };
+}
+
 // Admin, AI Estimating: the Minimum Ticket / Trip Charge, one dollar amount per trade. Everyone in the tab sees it; only the owner types it.
 export async function ticketMinimumCard({ api, owner, render }) {
   const title = 'Minimum Ticket And Trip Charge', err = h('div');
@@ -29,7 +53,7 @@ export async function ticketMinimumCard({ api, owner, render }) {
   const boxes = d.trades.map((t) => ({ t, box: h('input', { type: 'number', min: '0', max: String(d.max), step: '0.01', inputmode: 'decimal', placeholder: 'No Minimum', value: t.amount ?? '', disabled: owner ? null : true, style: 'max-width:9rem', 'aria-label': `Minimum for ${t.name}` }) }));
   const save = guard(err, async () => { await api('PUT', '/settings/ticket-minimums', { amounts: Object.fromEntries(boxes.map(({ t, box }) => [t.id, box.value.trim()])) }); render(); });
   return h('div', { class: 'card' }, h('h2', {}, title),
-    h('p', { class: 'muted', style: 'margin-top:0' }, 'The least an extra work ticket is priced at, by trade. It is also the trip charge: it applies when we return to a job for an add-on ticket or to fix something that is not our fault or not part of our scope. On Create Change Order from a ticket, Revenue Change starts at this amount when the crew hours work out to less; when they work out to more, the worked-out price stands. A ticket with several trades uses the highest minimum among them, once. Leave a trade empty for no minimum. The office can still change the price on the form. The crew never sees it.'),
+    h('p', { class: 'muted', style: 'margin-top:0' }, 'One amount for each trade, used two ways on Create Change Order from an extra work ticket. Trip charge: when we return to a job for an add-on ticket or to fix something that is not our fault or not part of our scope, the amount is added as its own line on top of labor and materials. Minimum ticket: it is the least any ticket in that trade starts at, so a total that works out to less starts at this amount. On a return trip the trip charge already meets the minimum, so the amount is never counted twice. A ticket with several trades uses the highest amount among them, once. Leave a trade empty for no trip charge and no minimum. The office can still change the price on the form. The crew never sees it.'),
     d.setAt ? h('p', { class: 'muted', style: 'font-size:13px' }, `Last changed ${stamp(d.setAt)}${d.setBy ? ` by ${d.setBy}` : ''}.`) : h('p', {}, h('strong', {}, 'No minimum is set yet. '), owner ? 'Type the amount beside each trade that has one and press Save Minimums.' : ''),
     d.trades.length ? h('div', { class: 'scroll' }, h('table', { class: 'nostack' }, h('thead', {}, h('tr', {}, h('th', {}, 'Trade'), h('th', {}, 'Minimum Ticket / Trip Charge ($)'))),
       h('tbody', {}, boxes.map(({ t, box }) => h('tr', { class: t.archived ? 'muted' : '' }, h('td', { style: 'white-space:normal' }, t.name, t.archived ? ' (archived)' : ''), h('td', {}, box))))))
@@ -78,7 +102,7 @@ export function makeExtraWork({ api, root, office = null, projects = [], trades 
   // ---- what the ticket says, read-only: the same on the ticket window and on the screen the GC signs
   function summary(t) {
     const kv = (k, v) => [h('b', {}, k), h('span', {}, v)];
-    return h('div', { class: 'ew-sum' }, h('div', { class: 'kv' }, kv('Project', t.project), kv('Date Of The Work', day(t.date)), t.night ? kv('Night Or After Hours', 'Yes') : '', kv('Asked By', `${t.askedByName}, ${t.askedByCompany}`), t.madeBy ? kv('Written By', t.madeBy) : ''),
+    return h('div', { class: 'ew-sum' }, h('div', { class: 'kv' }, kv('Project', t.project), kv('Date Of The Work', day(t.date)), t.night ? kv('Night Or After Hours', 'Yes') : '', t.returnTrip ? kv('Return Trip To The Job', 'Yes') : '', kv('Asked By', `${t.askedByName}, ${t.askedByCompany}`), t.madeBy ? kv('Written By', t.madeBy) : ''),
       h('h3', {}, 'What The GC Asked For'), h('p', { class: 'ask' }, t.request),
       h('h3', {}, 'Crew Hours By Trade'), h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Trade'), h('th', { class: 'n' }, 'People'), h('th', { class: 'n' }, 'Hours Each'), h('th', { class: 'n' }, 'Total Hours'))),
         h('tbody', {}, t.labor.map((l) => h('tr', {}, h('td', {}, l.trade), h('td', { class: 'n' }, l.people), h('td', { class: 'n' }, hrs(l.hours)), h('td', { class: 'n' }, hrs(l.totalHours))))), h('tfoot', {}, h('tr', { class: 'total' }, h('td', { colspan: 3 }, 'Total'), h('td', { class: 'n' }, hrs(t.totalHours))))),
@@ -94,7 +118,7 @@ export function makeExtraWork({ api, root, office = null, projects = [], trades 
     if (proj) proj.value = t?.projectId || defaultProjectId || '';
     const date = h('input', { type: 'date', value: t?.date || todayStr(), max: todayStr(), ...(minDate ? { min: minDate } : {}) }), ask = h('textarea', { rows: 3, placeholder: 'What did the GC ask for? Say what and where.', value: t?.request || '' });
     const who = h('input', { placeholder: 'Name', value: t?.askedByName || '' }), co = h('input', { placeholder: 'Company', value: t?.askedByCompany || '' });
-    const night = h('input', { type: 'checkbox' }); night.checked = !!t?.night;
+    const night = h('input', { type: 'checkbox' }); night.checked = !!t?.night; const back = h('input', { type: 'checkbox' }); back.checked = !!t?.returnTrip;
     const laborBox = h('div'), matBox = h('div'), labor = [], mats = [], cap = (label, box) => h('div', {}, h('span', { class: 'ew-cap' }, label), box);   // a small name over each box: a filled box no longer shows its hint
     const addLabor = (l = {}) => { const tr = h('select', { 'aria-label': 'Trade' }, h('option', { value: '' }, 'Trade…'), trades.map((x) => h('option', { value: x.id }, x.name))); if (l.tradeId) tr.value = l.tradeId;
       const people = h('input', { type: 'number', min: '1', max: '50', step: '1', inputmode: 'numeric', placeholder: 'People', 'aria-label': 'Number of people', value: l.people ?? '' }), hours = h('input', { type: 'number', min: '0.25', max: '24', step: '0.25', inputmode: 'decimal', placeholder: 'Hours each', 'aria-label': 'Hours each', value: l.hours ?? '' });
@@ -106,12 +130,13 @@ export function makeExtraWork({ api, root, office = null, projects = [], trades 
       h('p', { class: 'muted wide', style: 'margin:0' }, 'Write down work the GC asked for that is not in the contract. No price goes on a ticket: the office prices it on the change order.'),
       proj ? field('Job', proj) : '', field('Date Of The Work', date), field('What The GC Asked For', ask, 'wide'), field('Who Asked (Name)', who), field('Who Asked (Company)', co),
       h('div', { class: 'wide' }, h('label', { style: 'display:flex;gap:.5rem;align-items:center;text-transform:none;letter-spacing:0;font-weight:400;font-size:14px' }, night, 'Night Or After-Hours Work'), h('p', { class: 'muted', style: 'margin:.1rem 0 0;font-size:13px' }, 'Tick it only when this work was done at night or after hours. It is written on the ticket the GC signs.')),
+      h('div', { class: 'wide' }, h('label', { style: 'display:flex;gap:.5rem;align-items:center;text-transform:none;letter-spacing:0;font-weight:400;font-size:14px' }, back, 'Return Trip To The Job'), h('p', { class: 'muted', style: 'margin:.1rem 0 0;font-size:13px' }, 'We came back to the job for this work: an add-on, or to fix something that is not our fault or not part of our scope.')),
       h('div', { class: 'wide' }, h('label', {}, 'Crew Hours By Trade'), h('p', { class: 'muted', style: 'margin:.1rem 0 .4rem;font-size:13px' }, 'One line per trade: the trade, how many people, and the hours each person worked.'), laborBox, h('button', { class: 'small', type: 'button', onclick: () => addLabor() }, '+ Another Trade')),
       h('div', { class: 'wide' }, h('label', {}, 'Materials Used'), h('p', { class: 'muted', style: 'margin:.1rem 0 .4rem;font-size:13px' }, 'Leave empty when no materials were used. For each: what it is, how much, and the unit (sheets, boxes, feet).'), matBox, h('button', { class: 'small', type: 'button', onclick: () => addMat() }, '+ Material'))],
     async () => {
       if (proj && !proj.value) throw new Error('Choose the job.');
       const ls = labor.map((r) => r._get()); if (ls.some((l) => !l.tradeId)) throw new Error('Choose a trade for every line of crew hours.'); if (ls.some((l) => !(l.people >= 1) || !(l.hours > 0))) throw new Error('Enter the number of people and the hours each for every trade.');
-      const body = { ...(proj ? { projectId: proj.value } : {}), date: date.value, request: ask.value, askedByName: who.value, askedByCompany: co.value, night: night.checked, labor: ls, materials: mats.map((r) => r._get()) };
+      const body = { ...(proj ? { projectId: proj.value } : {}), date: date.value, request: ask.value, askedByName: who.value, askedByCompany: co.value, night: night.checked, returnTrip: back.checked, labor: ls, materials: mats.map((r) => r._get()) };
       const saved = t ? await api('PUT', url(t), body) : await api('POST', root, body); changed(); done?.(saved);
     }, t ? 'Save Changes' : 'Save Ticket');
   }

@@ -184,14 +184,14 @@ Each line shows the ticket number, the date of the work, what the GC asked for, 
 - **Change Order Created** — a change order was made from it; the CO # is shown beside it.
 - **Void** — cancelled by the office, with the reason.
 
-Click **Open** on a line to see everything: the request, who asked, whether it was night or after-hours work, crew hours by trade, materials, the photos, the signature with the printed name and the time, and **Open The Ticket As A PDF**. A ticket and its PDF never show a price. Once a ticket has its change order, the office also sees **How The Price Was Suggested** on the ticket.
+Click **Open** on a line to see everything: the request, who asked, whether it was night or after-hours work, whether it was a return trip to the job, crew hours by trade, materials, the photos, the signature with the printed name and the time, and **Open The Ticket As A PDF**. A ticket and its PDF never show a price. Once a ticket has its change order, the office also sees **How The Price Was Suggested** on the ticket.
 
-When a ticket is signed or saved as Not Signed, the owner, every Sub Admin, the Exec Assistant and the project managers on the project get the alert **Extra work ticket signed** (or **not signed**) with the project name, the ticket, who asked and the crew hours. It is listed in each person's daily alert email the next business morning.
+When a ticket is signed or saved as Not Signed, the owner, every Sub Admin, the Exec Assistant and the project managers on the project get the alert **Extra work ticket signed** (or **not signed**) with the project name, the ticket, who asked and the crew hours. It also says when the ticket is night work or a return trip. It never gives a price. It is listed in each person's daily alert email the next business morning.
 
 #### Start a ticket from the office
 
 1. On **Change Orders**, click **+ Extra Work Ticket**.
-2. Fill in **Date Of The Work**, **What The GC Asked For**, **Who Asked (Name)**, **Who Asked (Company)**, **Crew Hours By Trade** and, if any, **Materials Used**. Tick **Night Or After-Hours Work** only when the work was done at night or after hours. Click **Save Ticket**.
+2. Fill in **Date Of The Work**, **What The GC Asked For**, **Who Asked (Name)**, **Who Asked (Company)**, **Crew Hours By Trade** and, if any, **Materials Used**. Tick **Night Or After-Hours Work** only when the work was done at night or after hours. Tick **Return Trip To The Job** when we came back to the job for this work: an add-on, or to fix something that is not our fault or not part of our scope. Click **Save Ticket**.
 3. On the ticket, add photos with **+ Add Photo**, then click **Get GC Signature** or **Save As Not Signed**.
 
 The fields and limits are the same as on the Time Clock. The office is not held to 14 days back; the date still cannot be in the future.
@@ -204,13 +204,17 @@ The fields and limits are the same as on the Time Clock. The office is not held 
 
 - **CO #** — required and unique on the project. It starts empty.
 - **Trade** — starts on the ticket's trade with the most hours, when the project has that trade. When the project has none of the ticket's trades, it starts on **Choose the trade…** and a note says so: choose the trade yourself before saving.
-- **Description** — starts with the ticket number and date, the request, who asked, the hours by trade, the materials, and who signed. Up to 1,000 characters. A long request is shortened, ending in three dots, so that who asked, the hours, the materials and who signed still fit. The full request stays on the ticket and its PDF.
-- **How The Suggested Price Was Worked Out** — a box you read, not one you fill in. It shows the suggested price for the ticket's crew hours, the estimating sheet it came from with the date the sheet was last changed, and each line of the working.
-- **Revenue Change** — required. It starts at the suggested price when the estimating sheet gives one, at the **Minimum Ticket / Trip Charge** when the hours work out to less than it, and empty with the reason when there is neither. It is a suggestion: change it to the price agreed with the GC.
+- **Description** — starts with the ticket number and date, the request, who asked, the hours by trade, the materials, night work or a return trip when the ticket says so, and who signed. Up to 1,000 characters. A long request is shortened, ending in three dots, so that who asked, the hours, the materials and who signed still fit. The full request stays on the ticket and its PDF.
+- **Materials** — optional, in dollars, with at most two decimals. It starts empty. Type the price of the materials yourself; the materials written on the ticket are listed under the box. What you type is added to the suggested price as its own line.
+- **Add Trip Charge** — a tick box. It starts ticked when the ticket says **Return Trip To The Job**, and you can change it. When ticked, the trade's **Trip Charge** is added as its own line on top of labor and materials. When no amount is set for the ticket's trade, the box cannot be ticked and says so: the owner sets the amount in Admin, **AI Estimating**, **Minimum Ticket And Trip Charge**. On a ticket saved **Not Signed**, the line under the box says the return trip is the supervisor's word only.
+- **How The Suggested Price Was Worked Out** — a box you read, not one you fill in. It shows the estimating sheet the labor came from with the date the sheet was last changed, each line of the working, then **Labor**, **Materials**, **Trip Charge** and the total. It is worked out again on the screen as you type **Materials** or change **Add Trip Charge**.
+- **Revenue Change** — required. It starts at the suggested price and follows it as you type **Materials** or change **Add Trip Charge**. It starts empty, with the reason, when the crew hours could not be priced. It is a suggestion: change it to the price agreed with the GC. Once you type your own figure there, it stays, also when the suggestion later comes to the same number; the box above still shows the suggestion. Empty **Revenue Change** and it follows the suggestion again.
 
 #### The suggested price
 
-The suggested price follows the pricing rules of the estimating sheet in use, the same sheet and rules as the **Price Calculator**. The platform holds no rate of its own. Each line of the working is shown:
+The suggested price is **Labor** plus **Materials** plus the **Trip Charge** when **Add Trip Charge** is ticked. It never starts below the **Minimum Ticket**.
+
+Labor follows the pricing rules of the estimating sheet in use, the same sheet and rules as the **Price Calculator**. The platform holds no rate of its own. Each line of the working is shown:
 
 1. The trade's crew day rate from its tab on the sheet, divided by the people and the hours the sheet writes beside that rate. That gives the price per hour.
 2. Each line of crew hours on the ticket: people times hours each, times that price per hour.
@@ -218,7 +222,7 @@ The suggested price follows the pricing rules of the estimating sheet in use, th
 4. Overhead & Insurance from OVERALL RULES, unless the sheet prices that trade at cost. The box says which.
 5. The trade's total, rounded up to whole dollars as the Price Calculator does.
 
-**Revenue Change** starts empty, and the box gives the exact reason after **Not Priced**, when:
+Labor is not priced, and the box gives the exact reason after **Not Priced**, when:
 
 - The trade's tab prices labor by the amount of work (per square foot, linear foot or item) and has no price by the hour or the day.
 - The tab gives a crew day rate but does not say how many people or how many hours make that day. Write the crew size and the hours in a day beside that rate on the sheet and the hours are priced from then on.
@@ -226,29 +230,39 @@ The suggested price follows the pricing rules of the estimating sheet in use, th
 - The sheet has no tab for the trade, or a percent the price needs is not on OVERALL RULES.
 - The estimating sheet cannot be read, for example when SharePoint is not connected or its folder could not be opened. The box gives the reason SharePoint gave.
 - SharePoint took too long to answer. The form does not wait for it: open the ticket again in a minute.
-- The ticket has several trades and one of them cannot be priced. The working for the others is shown, but no total is offered.
+- The ticket has several trades and one of them cannot be priced. The working for the others is shown.
 
-After **Not In The Price** the box says what the suggestion leaves out. Materials written on the ticket are listed there for you to add, because the sheet holds no price for them. Lifts, rentals, hotel nights and the estimating sheet's own minimum charge for a trade are not in it either.
+What **Revenue Change** starts at then depends on why:
 
-#### The Minimum Ticket / Trip Charge
+- The sheet does not price the trade by the hour at all (for example Framing & Drywall and Painting), or has no tab for it. **Revenue Change** starts at a starting figure: **Materials** plus the **Trip Charge**, plus any hours of another trade the sheet could price, raised to the **Minimum Ticket**. The box says it is a starting figure and lists the hours on the ticket. Price that labor yourself and add it. Night work adds nothing for the hours the sheet does not price. When the trade has no amount set and no materials are typed, **Revenue Change** starts empty.
+- Hours that the sheet does price could not be priced this time (the sheet could not be read, SharePoint was slow, a rate cell is unclear). **Revenue Change** stays empty whatever you type in **Materials**, and a note names the **Minimum Ticket / Trip Charge**. Price the hours, add the materials and the trip charge, and charge at least the minimum.
 
-The owner sets a **Minimum Ticket / Trip Charge** for each trade in Admin, **AI Estimating**, **Minimum Ticket And Trip Charge**. It is the least a ticket is priced at, and it is also the trip charge. It applies when we return to a job for an add-on ticket or to fix something that is not our fault or not part of our scope. A trade with no amount set has no minimum, and the form works as described above.
+After **Not In The Price** the box says what the suggestion leaves out. Until you type a price in **Materials**, the materials written on the ticket are listed there, because the sheet holds no price for them. Lifts, rentals, hotel nights and the estimating sheet's own minimum charge for a trade are never in it.
 
-- When the crew hours work out to less than the minimum, **Revenue Change** starts at the minimum. The box still shows the working for the hours, then the line **Minimum Ticket / Trip Charge** with the trade and the amount, and the sentence on when it applies.
-- When the crew hours work out to the minimum or more, the worked-out price stands and the box says the minimum did not apply.
-- When the sheet does not price the trade by the hour at all (for example Framing & Drywall and Painting), **Revenue Change** starts at the minimum as a starting figure. The box says so and lists the hours on the ticket. Price that labor yourself and charge more if it comes to more. Night work adds nothing to a starting figure.
-- A ticket with several trades uses the minimum once, on the whole ticket: the highest minimum among its trades that have one. Two trades never add two minimums.
-- When hours that the sheet does price could not be priced this time (the sheet could not be read, SharePoint was slow, a rate cell is unclear), **Revenue Change** stays empty and a note names the minimum. Charge at least that.
-- When one trade on the ticket is priced and another cannot be priced by the hour, and the priced hours alone already come to the minimum or more, no total is offered, as before. The box says the minimum did not apply.
+#### The Trip Charge And The Minimum Ticket
 
-The minimum is still a suggestion. Change **Revenue Change** to the price agreed with the GC.
+The owner sets one amount for each trade in Admin, **AI Estimating**, **Minimum Ticket And Trip Charge**. The same amount is used two ways.
+
+- **Trip Charge** — added to labor and materials when we return to a job for an add-on ticket or to fix something that is not our fault or not part of our scope. It is its own line in the box, with the trade and the amount. It is added when **Add Trip Charge** is ticked, which starts ticked on a ticket that says **Return Trip To The Job**.
+- **Minimum Ticket** — the least any ticket in that trade starts at. When labor, materials and the trip charge together come to less, **Revenue Change** starts at the minimum. The box shows the lines above it, then the line **Minimum Ticket** with the trade and the amount.
+
+More on how the two work:
+
+- On a return trip the trip charge alone already meets the minimum, so the minimum adds nothing on top. The amount is never counted twice.
+- When the total comes to the minimum or more, it stands, and the box says the minimum did not raise it.
+- A ticket with several trades uses one amount for the whole ticket: the highest among its trades that have one. That is one trip charge and one minimum. Two trades never add two.
+- A trade with no amount set has no trip charge and no minimum. **Add Trip Charge** cannot be ticked, and the form says where the owner sets the amount.
+- When you untick **Add Trip Charge** on a ticket that says **Return Trip To The Job**, or tick it on one that does not, the box says so.
+
+The suggested price is still a suggestion. Change **Revenue Change** to the price agreed with the GC.
 
 The box also carries notes for you to read before you send a price:
 
-- When the trade's tab on the sheet has its own minimum charge (Demolition: a number of crew-days) and the hours come to less, the note gives that minimum and its amount and says it is not applied. It is only a note. The amount that fills the box is the owner's **Minimum Ticket / Trip Charge**.
+- When the trade's tab on the sheet has its own minimum charge (Demolition: a number of crew-days) and the hours come to less, the note gives that minimum and its amount and says it is not applied. It is only a note. The minimum that counts on a ticket is the owner's **Minimum Ticket**.
 - When the ticket was saved **Not Signed** and says **Night Or After-Hours Work**, the note says the night work is the supervisor's word only. The differential is in the suggestion; confirm the night work before you charge it.
+- When the ticket was saved **Not Signed** and says **Return Trip To The Job**, the note says the return trip is the supervisor's word only. The trip charge is in the suggestion; confirm the return trip before you charge it.
 
-When the change order is created, the platform keeps how the price was suggested with the ticket: the sheet and its date, each line, the suggested price, whether the **Minimum Ticket / Trip Charge** was applied and its amount, the amount the change order was created at and who created it. Open the ticket to read it under **How The Price Was Suggested**. The change order itself has no notes box, so the record is kept on the ticket. It is never shown on the Time Clock or on the ticket's PDF.
+When the change order is created, the platform keeps how the price was suggested with the ticket: the sheet and its date, each line, the labor, the materials you typed, the trip charge, whether the **Minimum Ticket** raised the total, the suggested price, the amount the change order was created at and who created it. The total is worked out again by the platform when the change order is created, from the materials and the tick you sent. Open the ticket to read it under **How The Price Was Suggested**. The change order itself has no notes box, so the record is kept on the ticket. It is never shown on the Time Clock or on the ticket's PDF.
 
 The change order is added as **Pending**, with the ticket attached as a PDF in its **File** column. The ticket then shows **Change Order Created** with the change order number. Click the number to go to that change order's row in **Change Orders**; the row is marked for a moment. One ticket makes one change order. If that change order is deleted, the ticket goes back to **Signed** or **Not Signed** and a new one can be made.
 
@@ -621,13 +635,16 @@ Below the labor budget, the **Labor** tab lists time clock entries. A supervisor
 - One ticket makes at most one change order, always **Pending**. Why: the same extra work must not be billed twice, and only approved change orders change the contract, which a person decides.
 - **Revenue Change** on a change order made from a ticket starts at a suggested price worked out from the estimating sheet, and the office can change it. Why: extra work should follow the same pricing rules as a proposal. Employees' pay is a cost and not a price, and is never used.
 - The suggested price uses only what the estimating sheet says: the trade's crew day rate with the people and hours written beside it, the night/after-hours differential and Overhead & Insurance from OVERALL RULES. When the sheet does not give one of these, **Revenue Change** starts empty with the reason. Why: the sheet is the only pricing authority; a guessed rate would put a wrong price in front of the GC.
-- Materials on a ticket are never priced by the platform; they are listed for the office to add. Why: the sheet holds no price for materials written by hand on a ticket.
+- Materials on a ticket are never priced by the platform. The office types their price in **Materials** on the change order form, and it is added to the suggested price. Why: the sheet holds no price for materials written by hand on a ticket.
 - **Night Or After-Hours Work** is part of what the GC signs, and it alone adds the night/after-hours differential to the suggested price. On a ticket saved **Not Signed** the differential is still suggested, with a note for the office to confirm the night work first. Why: the differential is charged only when the work really was at night; the signed ticket is the proof, and a ticket the GC did not sign is only the supervisor's word.
-- A ticket is never suggested below the **Minimum Ticket / Trip Charge** the owner set for its trade. When the crew hours work out to less, **Revenue Change** starts at the minimum; when they work out to more, the worked-out price stands. Why: returning to a job for an add-on, or to fix something that is not our fault or not part of our scope, costs a trip whatever the hours are.
-- A ticket with several trades uses the minimum once, at the highest amount among its trades. Why: it is one trip.
-- A trade the sheet does not price by the hour starts at its minimum as a starting figure, and the office prices the hours. When hours the sheet does price could not be priced, the box stays empty and the minimum is only named. Why: the minimum is the least to charge, and a real price may be far above it.
-- The amount of the minimum is typed by the owner in Admin and is not part of the platform. Why: the company's prices belong to the owner and change over time.
-- The estimating sheet's own minimum charge for a trade (Demolition: a number of crew-days) is not applied to a ticket; hours that come to less carry a note with its amount. Why: that minimum is written for a whole estimate. The minimum for a ticket is the owner's **Minimum Ticket / Trip Charge**.
+- The **Trip Charge** is added on top of labor and materials when we return to a job, as its own line. Why: returning to a job for an add-on, or to fix something that is not our fault or not part of our scope, costs a trip whatever the hours are.
+- **Return Trip To The Job** is a fact written on the ticket, locked with it when it is signed or saved as Not Signed. It starts the **Add Trip Charge** tick on the change order form, and the office can change the tick. On a ticket saved **Not Signed** a note asks the office to confirm the return trip first. Why: the crew knows whether it came back; the office decides the price; a ticket the GC did not sign is only the supervisor's word.
+- A ticket never starts below the **Minimum Ticket** the owner set for its trade: when labor, materials and the trip charge come to less, **Revenue Change** starts at the minimum; when they come to more, the total stands. Why: a small job still costs a crew, a truck and the office's time.
+- The trip charge and the minimum are the same amount and never stack: a ticket with a trip charge already meets the minimum. Why: the owner set one amount for both; charging it twice would double it.
+- A ticket with several trades uses one trip charge and one minimum, at the highest amount among its trades. Why: it is one trip.
+- A trade the sheet does not price by the hour starts at a starting figure (materials and the trip charge, raised to the minimum), and the office prices the hours. When hours the sheet does price could not be priced, the box stays empty and the amount is only named. Why: the minimum is the least to charge, and a real price may be far above it.
+- The amount of the trip charge and minimum is typed by the owner in Admin and is not part of the platform. Why: the company's prices belong to the owner and change over time.
+- The estimating sheet's own minimum charge for a trade (Demolition: a number of crew-days) is not applied to a ticket; hours that come to less carry a note with its amount. Why: that minimum is written for a whole estimate. The minimum for a ticket is the owner's **Minimum Ticket**.
 - How the price was suggested is kept with the ticket when its change order is created. Why: so the price can be explained later, even after the sheet has changed.
 - A ticket that has been **Signed** or **Not Signed** for more than 7 days with no change order raises one alert to the owner, once for that ticket. Why: extra work that is not priced and sent is not paid.
 - A trade's labor budget is its **Budget Hours** plus the **Added Hours** of its approved change orders. Pending and rejected change orders add nothing. Why: only approved change orders change the contract, and the budget follows the contract.

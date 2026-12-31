@@ -332,19 +332,28 @@ The Word file for the proposals and change orders written on a project (the Chan
 
 ### Minimum Ticket And Trip Charge (AI Estimating, Owner Changes It)
 
-The least an extra work ticket is priced at, by trade. It is also the trip charge. It applies when we return to a job for an add-on ticket or to fix something that is not our fault or not part of our scope. The owner types it; Sub Admins see it. Nobody else sees it, and the crew never does.
+One amount for each trade, used two ways on a change order made from an extra work ticket. As the **Trip Charge**, it is added on top of labor and materials when we return to a job for an add-on ticket or to fix something that is not our fault or not part of our scope. As the **Minimum Ticket**, it is the least any ticket in that trade starts at. The owner types it; Sub Admins see it. Nobody else sees it, and the crew never does.
 
-The platform comes with no amount. Until you type one, no trade has a minimum.
+The platform comes with no amount. Until you type one, no trade has a trip charge or a minimum.
 
 1. Open Admin, **AI Estimating**, **Minimum Ticket And Trip Charge**. Every trade on the **Trades** list is shown.
-2. Type the dollar amount beside each trade that has a minimum: **Demolition**, **Framing & Drywall** and **Painting**. If Framing and Drywall are two trades on your list, type it on both.
-3. Leave a trade empty for no minimum. Typing 0 is the same as empty.
+2. Type the dollar amount beside each trade that has one: **Demolition**, **Framing & Drywall** and **Painting**. If Framing and Drywall are two trades on your list, type it on both.
+3. Leave a trade empty for no trip charge and no minimum. Typing 0 is the same as empty.
 4. Click **Save Minimums**. The card shows when it was last changed and by whom.
 
 - **Minimum Ticket / Trip Charge ($)** — 0 or more, with at most two decimals, and not above $100,000.
 - An archived trade stays on the card only while it holds an amount. Clear the amount and it leaves the card.
 
-What it does: on **Create Change Order** from an extra work ticket, **Revenue Change** starts at this amount when the crew hours work out to less. When they work out to more, the worked-out price stands. A ticket with several trades uses the highest minimum among them, once. A trade the estimating sheet does not price by the hour (Framing & Drywall and Painting today) starts at the minimum as a starting figure, and the office prices the hours. The office can always change the price on the form. The full steps are on the **Projects** help page, under **The Minimum Ticket / Trip Charge**.
+What it does on **Create Change Order** from an extra work ticket:
+
+- **Trip Charge**: when the ticket says **Return Trip To The Job**, **Add Trip Charge** starts ticked and the amount is added as its own line on top of labor and materials. The office can untick it, or tick it on another ticket.
+- **Minimum Ticket**: when labor, materials and the trip charge together come to less than the amount, **Revenue Change** starts at the amount. When they come to more, the total stands.
+- On a return trip the trip charge already meets the minimum, so the amount is never counted twice.
+- A ticket with several trades uses the highest amount among them, once.
+- A trade the estimating sheet does not price by the hour (Framing & Drywall and Painting today) starts at a starting figure: materials and the trip charge, raised to the minimum. The office prices the hours.
+- A trade with no amount has no trip charge and no minimum. The form says so and points here.
+
+The office can always change the price on the form. The full steps are on the **Projects** help page, under **The Trip Charge And The Minimum Ticket**.
 
 A change takes effect on the next ticket opened. A change order already created keeps the price it was created at.
 
@@ -415,6 +424,7 @@ The reasons the platform can give:
 - If Anthropic refuses the request, the card shows what Anthropic said. Only a refused key (error 401 or 403) means the Admin API key needs checking.
 - To turn the check on, the owner creates an Admin API key in the Anthropic Console (Settings, Admin Keys) and adds it on Render as **ANTHROPIC_ADMIN_KEY**. Never paste the key anywhere else.
 - To compare this platform only, set **ANTHROPIC_WORKSPACE_ID** on Render to the ID of the workspace the platform's API key was made in. It starts with wrkspc_ and is shown in the Anthropic Console under Settings, Workspaces. Without it the whole Anthropic account is compared. The setting only filters Anthropic's reports. It is never sent with a call to the AI, so a wrong value cannot stop AI reading or the estimating chat. Anthropic answers a workspace ID it does not know with empty reports, not with an error. When that happens the card says **Anthropic reports nothing for the workspace in ANTHROPIC_WORKSPACE_ID** and compares nothing, so a wrong ID is not shown as a month of differences. Correct the ID on Render.
+- A workspace ID is short and starts with wrkspc_. It is not an API key: a value that starts with sk-ant is a key and must never go in this setting. If the setting holds something that is not a workspace ID, the card says so and Anthropic is not asked. Spaces and quote marks pasted by mistake are ignored.
 - The platform's API key must be one made for a single workspace. Anthropic refuses AI calls from a key made for the whole organization unless each call names a workspace, and the platform does not name one. If that happens, AI reading and the estimating chat say the key is made for the whole organization. Replace **ANTHROPIC_API_KEY** on Render with a key made for one workspace (Anthropic Console, API Keys, Create Key, Scope).
 - A newer version of a model is not priced at an older version's price. Until its own price is added to the platform, its calls show under the yellow no-price note.
 - A document read is recorded under the model name Anthropic says it ran, so the line carries the same name as Anthropic's report.
@@ -449,6 +459,7 @@ Estimate With AI keeps the plans, the instructions and the conversation in the A
 - Two records in one list cannot share a name. Why: people pick from these lists by name.
 - Only the owner sees and sets pay type and rate. Why: pay is private.
 - Only the owner sets the **Minimum Ticket / Trip Charge**, and the platform comes with none. Why: it is a company price; prices belong to the owner and are not built into the platform.
+- The one amount is added as a trip charge on a return trip and is the least any ticket in that trade starts at; the two never stack. Why: the owner set one amount for both, and a ticket that already carries the trip charge has met the minimum.
 - A subcontractor is verified only with a W-9 and a certificate of insurance that has not expired, or a workers comp exemption. An unverified one cannot be paid. Why: the company must not pay uninsured labor.
 - Only the owner can verify a subcontractor by hand. Why: paying without full papers is the owner's risk to take.
 - An employee is ready for the 1099 only with a W-9 and a verified address that matches it. When the W-9 name differs, the 1099 uses the W-9 name. Why: the forms must match what the IRS has.

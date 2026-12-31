@@ -108,7 +108,8 @@ function previewCard(d, canWrite, onFinal, err) {
 export async function estimateChatView(oppId, canWrite) {
   let data = await api('GET', `/opportunities/${oppId}/estimate-chat${C.state.estChatId ? '?chat=' + C.state.estChatId : ''}`), timer = 0, alive = true, latest = {};
   const here = location.hash, err = h('div'), list = h('div', { class: 'chat-list' }), side = h('div'), box = h('textarea', { rows: 2, placeholder: 'Ask about the plans, price a trade, or ask for the proposal…', disabled: canWrite ? null : true });
-  const send = h('button', { class: 'primary', type: 'button' }, 'Send');
+  const send = h('button', { class: 'primary', type: 'button' }, 'Send'), NO_TRADE = 'Tick at least one trade first.', needTrade = h('p', { class: 'muted', role: 'status', style: 'font-size:13px;margin:.3rem 0 0;font-weight:600;color:var(--ink)', hidden: true }, NO_TRADE);
+  let chosen = new Set(data.chosenTrades || []);   // the trades ticked under Trades To Estimate
   const nearBottom = () => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
   const toBottom = () => window.scrollTo({ top: document.documentElement.scrollHeight });
   const fileChip = (f) => h('a', { class: 'chat-file', href: `/api/opportunity-files/${f.id}`, target: '_blank', rel: 'noopener' }, h('strong', {}, f.kind || (/\.pdf$/i.test(f.name) ? 'PDF' : 'Word')), ' ', f.name);
@@ -151,11 +152,17 @@ export async function estimateChatView(oppId, canWrite) {
     list.replaceChildren(...(data.messages.length ? data.messages.map(bubble) : [h('div', { class: 'chat-empty' }, h('h2', {}, 'Estimate this job with the AI'),
       h('p', { class: 'muted' }, 'It reads the plans on this lead and follows the byOther estimating sheet. Ask it anything, attach a PlanSwift takeoff or photos, or a proposal for it to check. Each proposal shows as a preview with the pricing method of every trade; press Create Final Proposal to save the Word and PDF on the lead as a new version. This conversation stays with the lead.'),
       canWrite ? h('div', { class: 'chat-starters' }, STARTERS.map((s) => h('button', { type: 'button', class: 'small', onclick: () => { box.value = s; box.focus(); } }, s))) : '')]));
-    send.disabled = !canWrite || data.working || !data.aiConnected ? true : null; send.textContent = data.working ? 'Answering…' : 'Send';
+    drawSend();
     if (stick) toBottom();
   };
+  function drawSend() {
+    send.disabled = !canWrite || data.working || !data.aiConnected || !chosen.size ? true : null; send.textContent = data.working ? 'Answering…' : 'Send';
+    needTrade.hidden = !canWrite || chosen.size > 0;   // Send stays off until a trade is ticked (the server refuses it too)
+  }
+  // the trades as the lead has them now (they can be changed on the lead page or by someone else)
+  const freshTrades = () => { const now = new Set(data.chosenTrades || []); if (now.size !== chosen.size || [...now].some((x) => !chosen.has(x))) { chosen = now; drawTrades(); } };
   const load = () => api('GET', `/opportunities/${oppId}/estimate-chat${data?.chatId ? '?chat=' + data.chatId : ''}`);
-  const poll = () => { clearTimeout(timer); if (!alive || location.hash !== here) { alive = false; return; } timer = setTimeout(async () => { try { const stick = nearBottom(); const was = data.working; data = await load(); draw(stick); if (was && !data.working) { drawSide(); loadLatest(); } } catch { /* try again */ } if (data.working) poll(); }, 1300); };
+  const poll = () => { clearTimeout(timer); if (!alive || location.hash !== here) { alive = false; return; } timer = setTimeout(async () => { try { const stick = nearBottom(); const was = data.working; data = await load(); freshTrades(); draw(stick); if (was && !data.working) { drawSide(); loadLatest(); } } catch { /* try again */ } if (data.working) poll(); }, 1300); };
   // the latest proposal (PDF and Word) wherever it was saved, and the library folder; read on opening and again after each answer
   const loadLatest = async () => { try { latest = await api('GET', `/opportunities/${oppId}/proposal-files`); if (alive) drawSide(); } catch { /* the side card shows without it */ } };
   let startNew = false, pending = data.attachments || [];
@@ -179,18 +186,18 @@ export async function estimateChatView(oppId, canWrite) {
   const attach = h('select', { class: 'chat-attach', disabled: canWrite ? null : true, title: 'Attach a file to your next message', onchange: (e) => { const k = e.target.value; e.target.value = ''; if (k) pickFile(k); } },
     h('option', { value: '' }, 'Attach…'), Object.entries(KINDS).map(([k, [l]]) => h('option', { value: k }, l)));
   const submit = guard(err, async () => {
-    const t = box.value.trim(); if ((!t && !pending.length) || data.working) return; notice(err, '');
+    const t = box.value.trim(); if ((!t && !pending.length) || data.working || !chosen.size) return; notice(err, '');
     const files = pending.map((a) => a.id);
     const ids = await api('POST', `/opportunities/${oppId}/estimate-chat`, startNew ? { text: t, newChat: true, attachments: files } : { text: t, chatId: data.chatId, attachments: files });
     startNew = false; box.value = ''; pending = []; drawChips(); C.state.estChatId = ids.chatId; data = await api('GET', `/opportunities/${oppId}/estimate-chat?chat=${ids.chatId}`); draw(true); poll();
   });
   // Trades to estimate: bubbles to tap on or off. Saved on the lead at once (the lead's "Trades being considered"); the AI estimates only these.
-  let chosen = new Set(data.chosenTrades || []); const tradesBox = h('div');
+  const tradesBox = h('div');
   function tradesCard() { drawTrades(); return tradesBox; }
   function drawTrades() {
-    const save = guard(err, async (next) => { const r = await api('PUT', `/opportunities/${oppId}/estimate-chat/trades`, { tradeIds: [...next] }); chosen = new Set(r.chosen); drawTrades(); });
+    const save = guard(err, async (next) => { const r = await api('PUT', `/opportunities/${oppId}/estimate-chat/trades`, { tradeIds: [...next] }); chosen = new Set(r.chosen); drawTrades(); drawSend(); });
     tradesBox.replaceChildren(h('div', { class: 'card', style: 'margin:.6rem 0' }, h('div', { class: 'row spread', style: 'flex-wrap:wrap;gap:.3rem' }, h('label', { style: 'margin:0' }, 'Trades To Estimate'),
-      h('span', { class: 'muted', style: 'font-size:13px' }, chosen.size ? `The AI estimates only these ${chosen.size}.` : 'None chosen: the AI will ask which trades to include.')),
+      h('span', { class: 'muted', style: 'font-size:13px' }, chosen.size ? `The AI estimates only these ${chosen.size}.` : NO_TRADE)),
       h('div', { class: 'trade-bubbles' }, (data.tradeList || []).map((t) => h('button', { type: 'button', class: 'trade-bubble' + (chosen.has(t.id) ? ' on' : ''), disabled: canWrite ? null : true, 'aria-pressed': chosen.has(t.id) ? 'true' : 'false',
         onclick: () => { const next = new Set(chosen); if (next.has(t.id)) next.delete(t.id); else next.add(t.id); save(next); } }, chosen.has(t.id) ? '✓ ' + t.name : '+ ' + t.name)),
         canWrite && chosen.size ? h('button', { type: 'button', class: 'linklike', style: 'font-size:13px', onclick: () => save(new Set()) }, 'Clear') : '')));
@@ -217,7 +224,7 @@ export async function estimateChatView(oppId, canWrite) {
     modelLine,
     ['Super Admin', 'Sub Admin'].includes(C.state.user?.role) ? h('p', { class: 'muted', style: 'font-size:13px;margin:.1rem 0 0' }, 'The sheet version, model, instructions and templates are chosen in ', h('a', { href: '#/admin/estimating' }, 'Admin, AI Estimating'), '.') : '',
     tradesCard(), side, list, err,
-    chips, h('div', { class: 'chat-compose' }, attach, box, send), h('p', { class: 'muted', style: 'font-size:12px;margin:.3rem 0 0' }, 'Enter sends, Shift+Enter starts a new line. Attach a PlanSwift takeoff, photos, a proposal to check, or revised plans. Every proposal shows as a preview first; the Word and PDF are made when you press Create Final Proposal. The first answer on a full plan set can take a few minutes.'))]);
+    chips, h('div', { class: 'chat-compose' }, attach, box, send), needTrade, h('p', { class: 'muted', style: 'font-size:12px;margin:.3rem 0 0' }, 'Enter sends, Shift+Enter starts a new line. Attach a PlanSwift takeoff, photos, a proposal to check, or revised plans. Every proposal shows as a preview first; the Word and PDF are made when you press Create Final Proposal. The first answer on a full plan set can take a few minutes.'))]);
 }
 
 // The estimating sheet the AI prices from (the version chosen in Admin, or every file in the Estimating Sheet folder), by name and date.

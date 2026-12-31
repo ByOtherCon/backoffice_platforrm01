@@ -24,7 +24,7 @@ const today = todayEastern();
 // ---- a stand-in for the AI service: it keeps every request, takes file uploads, and answers a conversation with whatever `script` holds next
 let uploads = [], requests = [], script = [], fileSeq = 0; const unreadable = new Set(), counted = [];
 const sse = (events) => events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
-const startMsg = (usage = { input_tokens: 120, cache_creation_input_tokens: 9000, cache_read_input_tokens: 0, output_tokens: 1 }) => ({ type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-6', content: [], usage } });
+const startMsg = (usage = { input_tokens: 120, cache_creation_input_tokens: 9000, cache_read_input_tokens: 0, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 9000 }, output_tokens: 1 }) => ({ type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-6', content: [], usage } });
 const endMsg = (reason, out = 50) => [{ type: 'message_delta', delta: { stop_reason: reason }, usage: { output_tokens: out } }, { type: 'message_stop' }];
 const textAnswer = (...pieces) => sse([startMsg(), { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } }, { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig-abc' } }, { type: 'content_block_stop', index: 0 },
   { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } }, ...pieces.map((t) => ({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: t } })), { type: 'content_block_stop', index: 1 }, ...endMsg('end_turn')]);
@@ -83,8 +83,10 @@ before(async () => {
   owner = await login('owner@x.net'); est = await login('est@x.net'); pm = await login('pm@x.net');
   const v = (await call('POST', '/api/address/verify', { street: '1200 13th St', city: 'St Cloud', state: 'FL', zip: '34769', kind: 'project' }, est)).body;
   const r = await call('POST', '/api/opportunities', { name: 'Wingstop - St Cloud', client: 'Wingstop', gc: 'CW Hayes Construction', addr: { ...v.address, token: v.token }, sourceType: 'Referral', estimatorId: estId, due: shift(today, 7), type: 'Other' }, est);
-  assert.equal(r.status, 200, JSON.stringify(r.body)); oid = r.body.id;
+  assert.equal(r.status, 200, JSON.stringify(r.body)); oid = r.body.id; await tick(oid);
 });
+// Send is refused on a lead with no trade ticked, so a test lead gets one unless the test ticks its own
+const tick = async (lead, name = 'Demolition') => q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) SELECT $1, id FROM trades WHERE name=$2 ON CONFLICT DO NOTHING', [lead, name]);
 after(async () => { server.close(); await pool.end(); fs.rmSync(process.env.UPLOAD_DIR, { recursive: true, force: true }); });
 
 test('a lead can be a project type of Other and come from a Referral', async () => {
@@ -137,17 +139,18 @@ test('the plans already on the lead are used: nothing is asked for again, each f
   // that no longer matches the conversation (the sheet or instructions changed, or the chat began on another model) is left out instead of the answer being refused.
   assert.equal(rq.stream, true); assert.equal(rq.model, 'claude-opus-5-6'); assert.deepEqual(rq.output_config, { effort: 'high' }); assert.deepEqual(rq.thinking, { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } }); assert.equal(rq.fallbacks, undefined); assert.equal(requests[0].headers['anthropic-beta'], 'thinking-binding-controls-2026-08-01');
   process.env.ANTHROPIC_ESTIMATE_MODEL = 'claude-sonnet-5-5'; assert.equal(await ai.chatModel(), 'claude-opus-5-6'); delete process.env.ANTHROPIC_ESTIMATE_MODEL;
-  assert.match(rq.system[0].text, /byOther Construction — Estimating Skill/); assert.match(rq.system[0].text, /How byOther proposals are written/); assert.deepEqual(rq.system[0].cache_control, { type: 'ephemeral' });
+  assert.match(rq.system[0].text, /byOther Construction — Estimating Skill/); assert.match(rq.system[0].text, /How byOther proposals are written/); assert.deepEqual(rq.system[0].cache_control, { type: 'ephemeral', ttl: '1h' });
   assert.deepEqual(first.filter((b) => b.type === 'document').map((b) => [b.source.type, b.source.file_id, b.title]), [['file', 'file_1', 'G-0.0 Cover BID SET.pdf'], ['file', 'file_2', 'A-1.0 Floor Plan.pdf'], ['file', 'file_3', 'A-2.0 RCP.pdf']]);
-  assert.deepEqual(first[2].cache_control, { type: 'ephemeral' });   // the plans are cached for the turns that follow
+  assert.deepEqual(first[2].cache_control, { type: 'ephemeral', ttl: '1h' });   // the plans are cached for the turns that follow
   const txt = first.at(-1).text; assert.match(txt, /Project: Wingstop - St Cloud/); assert.match(txt, /GC: CW Hayes Construction/); assert.match(txt, /Read these plans and list the demolition scope\./);
   assert.deepEqual(rq.tools.map((t) => t.name), ['preview_proposal', 'zoom_sheet']); assert.equal(rq.tool_choice, undefined);
   c = await chat(); assert.equal(c.chatId, ids.chatId); assert.deepEqual(c.messages.map((m) => [m.role, m.status, m.text]), [['user', 'done', 'Read these plans and list the demolition scope.'], ['assistant', 'done', 'Here is the demolition scope.']]);
   assert.equal(c.messages[0].who, 'Juliana'); assert.equal(c.working, false);
-  const [use] = await q(`SELECT kind, model, input_tokens, output_tokens, cache_write_tokens FROM ai_usage WHERE kind='estimate'`); assert.deepEqual([use.model, use.input_tokens, use.output_tokens, use.cache_write_tokens], ['claude-opus-5-6', 9120, 50, 9000]);
+  // what was saved to memory is kept one hour and priced at twice the input price; this is the first message of its conversation
+  const [use] = await q(`SELECT kind, model, input_tokens, output_tokens, cache_write_tokens, cache_write_1h_tokens, follow_up FROM ai_usage WHERE kind='estimate'`); assert.deepEqual([use.model, use.input_tokens, use.output_tokens, use.cache_write_tokens, use.cache_write_1h_tokens, use.follow_up], ['claude-opus-5-6', 9120, 50, 9000, 9000, false]);
   // the answer's cost (120 plain input at $4, 9,000 cache write at $5, 50 out at $20 per million) is kept; only the owner is shown it
-  assert.equal(Number((await q(`SELECT cost_usd FROM estimate_messages WHERE id=$1`, [c.messages[1].id]))[0].cost_usd), 0.04648); assert.equal(c.messages[1].cost, undefined); assert.equal(c.chatCost, undefined);
-  const oc = (await call('GET', `/api/opportunities/${oid}/estimate-chat`, null, owner)).body; assert.equal(oc.messages[1].cost, 0.04648); assert.equal(oc.messages[0].cost, null); assert.equal(oc.chatCost, 0.05);
+  assert.equal(Number((await q(`SELECT cost_usd FROM estimate_messages WHERE id=$1`, [c.messages[1].id]))[0].cost_usd), 0.07348); assert.equal(c.messages[1].cost, undefined); assert.equal(c.chatCost, undefined);
+  const oc = (await call('GET', `/api/opportunities/${oid}/estimate-chat`, null, owner)).body; assert.equal(oc.messages[1].cost, 0.07348); assert.equal(oc.messages[0].cost, null); assert.equal(oc.chatCost, 0.07);
 });
 
 test('a proposal shows as a preview first (nothing saved); Create Final Proposal makes the .pdf and .docx as version 1 in the template, prices in whole dollars rounded up', async () => {
@@ -348,14 +351,20 @@ test('trades to estimate: bubbles on the chat page, saved as the lead\'s trades 
   assert.deepEqual((await call('GET', `/api/opportunities/${oid}`, null, est)).body.consideredTrades.map((t) => t.name), ['Demolition', 'Framing & Drywall']);
   script = [textAnswer('Demolition and framing only.')]; await say('Go.');
   assert.match(requests.at(-1).body.messages.at(-1).content.at(-1).text, /\[Trades to estimate: Demolition, Framing & Drywall\. Only these: no scope, price or preview for any other trade\.\]/);
-  await call('PUT', `/api/opportunities/${oid}/estimate-chat/trades`, { tradeIds: [] }, est); script = [textAnswer('Which trades?')]; await say('And now?');
-  assert.match(requests.at(-1).body.messages.at(-1).content.at(-1).text, /No trades are chosen to estimate\. Ask the estimator which trades to include/);
+  const [later] = await q(`SELECT follow_up, cache_write_1h_tokens FROM ai_usage WHERE kind='estimate' ORDER BY created_at DESC LIMIT 1`); assert.deepEqual([later.follow_up, later.cache_write_1h_tokens], [true, 9000]);   // a later message of its conversation, marked so AI Usage can count cold starts
+  // no trade ticked: the message is refused in plain words before the AI is called or a plan is sent; the conversation can still be read
+  await call('PUT', `/api/opportunities/${oid}/estimate-chat/trades`, { tradeIds: [] }, est); const sentBefore = requests.length, upBefore = uploads.length, usedBefore = (await q('SELECT count(*)::int AS n FROM ai_usage'))[0].n;
+  c = await chat(); assert.deepEqual(c.chosenTrades, []); const kept = c.messages.length, chatsBefore = c.chats.length; assert.ok(kept >= 2);
+  for (const bodyOf of [{ text: 'And now?' }, { text: 'And now?', chatId: c.chatId }, { text: 'And now?', newChat: true }]) { const no = await call('POST', `/api/opportunities/${oid}/estimate-chat`, bodyOf, est); assert.deepEqual([no.status, no.body.error], [400, 'Tick at least one trade first.']); }
+  assert.deepEqual([requests.length, uploads.length, (await q('SELECT count(*)::int AS n FROM ai_usage'))[0].n], [sentBefore, upBefore, usedBefore]);
+  c = await chat(); assert.equal(c.messages.length, kept); assert.equal(c.working, false); assert.equal(c.chats.length, chatsBefore);   // nothing was added, and no empty conversation was started
   assert.ok((await call('GET', `/api/opportunities/${oid}`, null, est)).body.notes.some((n) => /Trades considered: Demolition, Framing & Drywall → — \(set in the estimating chat by Juliana\)/.test(n.body)));
   c = await chat(); assert.deepEqual(c.chosenTrades, []);
+  await tick(oid);   // the tests that follow send messages on this lead
 });
 
 test('a PDF the AI service cannot read ("Could not process PDF") is found, left out with a note to the estimator, and never sent again; the answer still comes', async () => {
-  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Broken PDF Job','GC','Orlando','Accepted','broken1') RETURNING id`);
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Broken PDF Job','GC','Orlando','Accepted','broken1') RETURNING id`); await tick(lead);
   for (const [b, n] of [[pdf('good sheet'), 'A-1.0 Good BID SET.pdf'], [pdf('locked sheet'), 'A-2.0 Locked BID SET.pdf']]) assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, b, est, n)).status, 200);
   const sayOn = async (text, extra = {}) => { const r = await call('POST', `/api/opportunities/${lead}/estimate-chat`, { text, ...extra }, est); assert.equal(r.status, 200, JSON.stringify(r.body)); await settle(); };
   const n = uploads.length; script = [{ status: 400, message: 'messages.0.content.1.pdf.source: Could not process PDF' }, textAnswer('Here is the scope from the good sheet.')];
@@ -377,7 +386,7 @@ test('a PDF the AI service cannot read ("Could not process PDF") is found, left 
 test('a large plan set is split into parts the AI can read (up to 40 pages each); past about 580 pages in all, the rest is left out and the estimator is told', async () => {
   const { PDFDocument } = await import('pdf-lib');
   const book = async (n, label = 'Sheet') => { const d = await PDFDocument.create(); for (let i = 0; i < n; i++) d.addPage([612, 792]).drawText(`${label} ${i + 1}`, { x: 50, y: 700 }); return Buffer.from(await d.save()); };
-  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Big Set Job','GC','Bunnell','Accepted','bigset1') RETURNING id`);
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Big Set Job','GC','Bunnell','Accepted','bigset1') RETURNING id`); await tick(lead);
   assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await book(120), est, '01 CK Bunnell, FL- Combined- OTB BID SET.pdf')).status, 200);
   assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await book(12, 'Small'), est, 'A-9.0 Small BID SET.pdf')).status, 200);
   const n = uploads.length; let r = await plans.preparePlans(lead);
@@ -395,7 +404,7 @@ test('a large plan set is split into parts the AI can read (up to 40 pages each)
 });
 
 test('a server without the memory to split a very large set does not try: the estimator is told to split it', async () => {
-  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Huge Set Job','GC','Bunnell','Accepted','hugeset1') RETURNING id`);
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Huge Set Job','GC','Bunnell','Accepted','hugeset1') RETURNING id`); await tick(lead);
   const big = Buffer.concat([pdf('huge'), Buffer.alloc(31 * 1024 * 1024, 32)]); assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, big, est, 'Huge BID SET.pdf')).status, 200);
   const real = plans.roomToSplit; plans.setRoomToSplit(() => false); const n = uploads.length;
   try { const r = await plans.preparePlans(lead); assert.deepEqual(r.docs, []); assert.equal(uploads.length, n); assert.match(r.problems[0], /^Huge BID SET\.pdf \(31 MB\) is too large for this server to split for the AI\. Split it into smaller PDFs/); }
@@ -410,7 +419,7 @@ test('a large set keeps page 1 through the last architectural or structural shee
   const bytes = Buffer.from(await d.save()), tmp = path.join(process.env.UPLOAD_DIR, 'sheets.pdf'); fs.writeFileSync(tmp, bytes);
   const map = await plans.sheetMap(tmp); assert.deepEqual([map[0], map[2], map[62], map[63], map[83], map.at(-1)], ['G-001', 'A-100', 'ID-1.0', 'S-200', 'M-300', 'FP-1.0']); fs.rmSync(tmp);
   assert.equal(plans.keepThrough(map), 82); assert.equal(plans.keepThrough(['M-1', null]), null);
-  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('CK Bunnell','GC','Bunnell','Accepted','ckb1') RETURNING id`);
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('CK Bunnell','GC','Bunnell','Accepted','ckb1') RETURNING id`); await tick(lead);
   assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, bytes, est, 'CK Combined BID SET.pdf')).status, 200);
   const r = await plans.preparePlans(lead);
   assert.deepEqual(r.docs.map((x) => x.name), ['CK Combined BID SET (pages 1-40 of 125).pdf', 'CK Combined BID SET (pages 41-80 of 125).pdf', 'CK Combined BID SET (pages 81-83 of 125).pdf']);
@@ -442,7 +451,7 @@ test('a conversation keeps the instructions it started with; a change made later
   const n = rq.messages.at(-1); assert.equal(n.role, 'system'); assert.equal(rq.messages.at(-2).role, 'user');
   assert.match(n.content, /^This is the byOther platform, not the estimator\. Since earlier in this conversation, Estimating Instructions was updated\./);
   assert.match(n.content, /# Estimating Instructions \(current version\)\n\nVersion 2\.43: drywall is now \$2\.25 per SF\./); assert.match(n.content, /Do not reprice what you already gave unless the estimator asks\./);
-  assert.deepEqual(rq.messages.at(-2).content.at(-1).cache_control, { type: 'ephemeral' });   // the cache mark stays on the estimator's message
+  assert.deepEqual(rq.messages.at(-2).content.at(-1).cache_control, { type: 'ephemeral', ttl: '1h' });   // the cache mark stays on the estimator's message
   // the next answer: the note stays where it was (the conversation is only added to), and it is not given again
   script = [textAnswer('Done.')]; await say('Thanks.');
   const later = requests.at(-1).body.messages, notes = later.filter((m) => m.role === 'system');
@@ -507,7 +516,7 @@ test('sheet zoom, how a sheet is cut: a whole sheet at 150 dots per inch in up t
 });
 
 test('sheet zoom: the AI asks for a sheet and gets sharp close-ups after the result of its call; the same picture is sent to the AI service once; the answer shows which sheets were zoomed', async () => {
-  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Job','GC','Bunnell','Accepted','zoom1') RETURNING id`);
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Job','GC','Bunnell','Accepted','zoom1') RETURNING id`); await tick(lead);
   assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await sheetSet(['A-1.0', 'A-2.0', 'A-3.0'], { onlyCorner: ['A-3.0'] }), est, 'Zoom Set BID SET.pdf')).status, 200);
   const say2 = async (text, extra = {}) => { const x = await call('POST', `/api/opportunities/${lead}/estimate-chat`, { text, ...extra }, est); assert.equal(x.status, 200, JSON.stringify(x.body)); await settle(); return x.body; };
   const view = async () => (await call('GET', `/api/opportunities/${lead}/estimate-chat`, null, est)).body;
@@ -520,7 +529,7 @@ test('sheet zoom: the AI asks for a sheet and gets sharp close-ups after the res
   assert.match(u.content[0].content, /^Sheet A-1\.0, page 1 of Zoom Set BID SET\.pdf, 36 x 24 inches: the whole sheet as 6 close-ups at about 150 dots per inch, in reading order \(left to right, top to bottom\); neighbours overlap a little\. They follow these results\. For a part you still cannot read, call again with "area"\. Close-ups left: 30 in this answer\.$/);
   assert.match(u.content[1].text, /^Sheet A-1\.0, close-up 1 of 6: top left \(0% to 3\d(\.\d)?% across, 0% to 5\d(\.\d)?% down the sheet\)$/); assert.match(u.content[11].text, /^Sheet A-1\.0, close-up 6 of 6: bottom right \(6\d(\.\d)?% to 100% across, 4\d(\.\d)?% to 100% down the sheet\)$/);
   const ids = u.content.filter((b) => b.type === 'image').map((b) => b.source.file_id); assert.equal(new Set(ids).size, 6); assert.ok(u.content.filter((b) => b.type === 'image').every((b) => b.source.type === 'file'));
-  assert.deepEqual(u.content.at(-1).cache_control, { type: 'ephemeral' });   // what follows in the conversation reads the close-ups from the cache
+  assert.deepEqual(u.content.at(-1).cache_control, { type: 'ephemeral', ttl: '1h' });   // what follows in the conversation reads the close-ups from the cache
   let c = await view(); assert.deepEqual(c.messages.at(-1).files, [{ zoom: true, name: 'Sheet A-1.0', tiles: 6 }]); assert.equal(c.messages.at(-1).text, 'The partitions on A-1.0 are type P0 to P4.');
   assert.deepEqual(fs.readdirSync(path.join(process.env.UPLOAD_DIR, '.plans-tmp')).filter((x) => x.startsWith('zoom-')), []);   // nothing is left on the server
   // the next message still carries the close-ups (they stay in the conversation)
@@ -546,7 +555,7 @@ test('sheet zoom: the AI asks for a sheet and gets sharp close-ups after the res
 });
 
 test('sheet zoom has limits, so a conversation does not fill up: per answer and per conversation; a file too large for the server, or a sheet too heavy to draw, is said plainly', async () => {
-  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Limits Job','GC','Bunnell','Accepted','zoom2') RETURNING id`);
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Limits Job','GC','Bunnell','Accepted','zoom2') RETURNING id`); await tick(lead);
   assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await sheetSet(['A-1.0', 'A-2.0']), est, 'Limits BID SET.pdf')).status, 200);
   const docs = (await plans.preparePlans(lead)).docs; assert.equal(docs[0].src.startsWith('file:'), true);
   const msg = async (p) => { try { await p; return null; } catch (e) { return e.message; } };
@@ -588,14 +597,14 @@ test('sheet zoom has limits, so a conversation does not fill up: per answer and 
     } finally { pz.setDraw(null); pz.setZoomAvailable(true); }
     await z.close();
     // nothing on the lead to zoom
-    const [{ id: bare }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('No Plans Job','GC','Bunnell','Accepted','zoom3') RETURNING id`);
+    const [{ id: bare }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('No Plans Job','GC','Bunnell','Accepted','zoom3') RETURNING id`); await tick(bare);
     assert.equal(await msg(pz.zoomSession(bare, []).sheet({ file: 'x.pdf', page: 1 })), 'There are no plan PDFs on this lead, so there is nothing to zoom into.');
   } finally { Object.assign(pz.ZOOM, keep); }
 });
 
 test('sheet zoom finds the sheet in the file it came from: a large set sent in parts (the page of the part is the right page of the whole set), and a PDF inside a zip', async () => {
   const codes = Array.from({ length: 120 }, (_, i) => `A-${101 + i}`);
-  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Parts Job','GC','Bunnell','Accepted','zoom4') RETURNING id`);
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Parts Job','GC','Bunnell','Accepted','zoom4') RETURNING id`); await tick(lead);
   assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await sheetSet(codes, { size: [1224, 792] }), est, 'Parts BID SET.pdf')).status, 200);
   assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, zipOf([['drawings/Inside.pdf', await sheetSet(['ID-1.0'], { size: [1224, 792] }), true], ['readme.txt', Buffer.from('x')]]), est, 'Zipped BID SET.zip')).status, 200);
   const docs = (await plans.preparePlans(lead)).docs; assert.deepEqual(docs.map((d) => d.name), ['Parts BID SET (pages 1-40 of 120).pdf', 'Parts BID SET (pages 41-80 of 120).pdf', 'Parts BID SET (pages 81-120 of 120).pdf', 'Inside.pdf']);
@@ -614,7 +623,7 @@ test('sheet zoom finds the sheet in the file it came from: a large set sent in p
 });
 
 test('sheet zoom, a call that cannot be answered as asked is said plainly: a sheet number on two pages, a page with no sheet number, an "area" in fractions, a file named wrong, a conversation that is nearly full, a scanned sheet too large for the server', async () => {
-  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Words Job','GC','Bunnell','Accepted','zoom5') RETURNING id`);
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Words Job','GC','Bunnell','Accepted','zoom5') RETURNING id`); await tick(lead);
   assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await sheetSet(['A-1.0', 'A-2.1', 'A-2.1', 'NOTES'], { size: [1224, 792] }), est, 'Twice BID SET.pdf')).status, 200);
   const docs = (await plans.preparePlans(lead)).docs, msg = async (p) => { try { await p; return null; } catch (e) { return e.message; } };
   const z = pz.zoomSession(lead, docs);
@@ -652,7 +661,7 @@ test('sheet zoom, a call that cannot be answered as asked is said plainly: a she
   const { createCanvas } = await import('@napi-rs/canvas'), { PDFDocument } = await import('pdf-lib');
   const cv = createCanvas(2400, 1600), cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, 2400, 1600); cx.fillStyle = '#000'; for (let i = 0; i < 60; i++) cx.fillRect(40 + i * 39, 40 + (i * 53) % 1500, 30, 3);
   const sd = await PDFDocument.create(), sp = sd.addPage([1224, 792]); sp.drawImage(await sd.embedJpg(cv.toBuffer('image/jpeg', 80)), { x: 0, y: 0, width: 1224, height: 792 });
-  const [{ id: scanLead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Scan Job','GC','Bunnell','Accepted','zoom6') RETURNING id`);
+  const [{ id: scanLead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Scan Job','GC','Bunnell','Accepted','zoom6') RETURNING id`); await tick(scanLead);
   assert.equal((await call('POST', `/api/opportunities/${scanLead}/plans`, Buffer.from(await sd.save()), est, 'Scan BID SET.pdf')).status, 200);
   const sdocs = (await plans.preparePlans(scanLead)).docs, room = pz.roomToZoom, scan = pz.zoomSession(scanLead, sdocs);
   try { let r = await scan.sheet({ file: 'Scan BID SET.pdf', page: 1 }); assert.match(r.text, /^Page 1 of Scan BID SET\.pdf, 17 x 11 inches: the whole sheet as 2 close-ups/);   // with room, a scan is drawn like any sheet
@@ -668,7 +677,7 @@ test('sheet zoom, a call that cannot be answered as asked is said plainly: a she
 });
 
 test('an answer takes a limited number of steps and says so when it stops; a zoomed sheet does not lose the saved part of the conversation; a phone photo is made smaller before it is sent', async () => {
-  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Steps Job','GC','Bunnell','Accepted','zoom7') RETURNING id`);
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Steps Job','GC','Bunnell','Accepted','zoom7') RETURNING id`); await tick(lead);
   assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await sheetSet(['A-1.0', 'A-2.0', 'A-3.0', 'A-4.0']), est, 'Steps BID SET.pdf')).status, 200);
   const send = async (text, extra = {}) => { const x = await call('POST', `/api/opportunities/${lead}/estimate-chat`, { text, ...extra }, est); assert.equal(x.status, 200, JSON.stringify(x.body)); await settle(); return x.body; };
   const view = async () => (await call('GET', `/api/opportunities/${lead}/estimate-chat`, null, est)).body;
@@ -725,7 +734,7 @@ test('an answer takes a limited number of steps and says so when it stops; a zoo
 
 test('sheet zoom draws what a careful reader needs: text in a font the PDF does not carry, a sheet with one picture too large for the server, a sheet number on many pages; with several plan files each picture says which file; a plan file replaced since is read again', async () => {
   const msg = async (p) => { try { await p; return null; } catch (e) { return e.message; } };
-  const newLead = async (key) => (await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ($1,'GC','Bunnell','Accepted',$2) RETURNING id`, ['Zoom ' + key, key]))[0].id;
+  const newLead = async (key) => { const id = (await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ($1,'GC','Bunnell','Accepted',$2) RETURNING id`, ['Zoom ' + key, key]))[0].id; await tick(id); return id; };
   const plan = async (lead, bytes, name) => assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, bytes, est, name)).status, 200);
   // Many PDF printers leave fonts like Century Gothic out of the file. The page here is nothing but text in such a font, all over a 36 x 24 inch sheet.
   const W = 2592, H = 1728; let content = 'BT /F1 9 Tf 0 0 0 rg\n';
@@ -775,7 +784,7 @@ test('sheet zoom draws what a careful reader needs: text in a font the PDF does 
 });
 
 test('sheet zoom in a conversation: how full it is is measured from each answer; a close-up the AI service cannot read is named as a close-up; a failed answer lists no zoomed sheets, and close-ups the service lost are made again', async () => {
-  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Talk Job','GC','Bunnell','Accepted','zoom11') RETURNING id`);
+  const [{ id: lead }] = await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ('Zoom Talk Job','GC','Bunnell','Accepted','zoom11') RETURNING id`); await tick(lead);
   assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, await sheetSet(['T-1.0', 'T-2.0', 'T-3.0'], { size: [1224, 792], each: true }), est, 'Talk BID SET.pdf')).status, 200);
   const send = async (text, extra = {}) => { const x = await call('POST', `/api/opportunities/${lead}/estimate-chat`, { text, ...extra }, est); assert.equal(x.status, 200, JSON.stringify(x.body)); await settle(); return x.body; };
   const view = async () => (await call('GET', `/api/opportunities/${lead}/estimate-chat`, null, est)).body;
@@ -803,7 +812,7 @@ test('sheet zoom in a conversation: how full it is is measured from each answer;
 const meTitle = (c) => (/DEMO/.test(c) || c === 'E-200' ? 'ELECTRICAL DEMOLITION PLAN' : c.startsWith('M-') ? 'MECHANICAL PLAN' : c.startsWith('E-') ? 'ELECTRICAL POWER PLAN' : null);
 const msgOf = async (p) => { try { await p; return null; } catch (e) { return e.message; } };
 const shaOf = (b) => crypto.createHash('sha256').update(b).digest('hex');
-const newLead = async (name, key) => (await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ($1,'GC','Bunnell','Accepted',$2) RETURNING id`, [name, key]))[0].id;
+const newLead = async (name, key, trade = 'Demolition') => { const id = (await q(`INSERT INTO opportunities(name,gc_name,city,status,source_key) VALUES ($1,'GC','Bunnell','Accepted',$2) RETURNING id`, [name, key]))[0].id; if (trade) await tick(id, trade); return id; };   // trade null: the test ticks its own
 
 test('which sheets count as mechanical and electrical: the number, the place in the set and what the page says must all agree; in doubt the page is sent', () => {
   const M = 'M-100 MECHANICAL PLAN', E = 'E-100 ELECTRICAL POWER PLAN', codes = ['G-001', 'A-100', 'A-101', 'M-1', 'M-2', 'E-1', 'P-1'], texts = [, , , M, M, E];
@@ -988,7 +997,7 @@ test('the Plumbing sheets of a set of ordinary size are read only while Plumbing
   const ADDED = `${MAIN}: its Plumbing sheets (P-100, P-101 and PL-200) are attached in a file of their own (${PLF}), because Plumbing is one of the trades on this lead.`;
 
   // a lead priced without Plumbing: the Plumbing sheets are not sent
-  const lead = await newLead('Office Job', 'plo1'); await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead, paint]);
+  const lead = await newLead('Office Job', 'plo1', null); await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead, paint]);
   assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, bytes, est, MAIN)).status, 200);
   let n = uploads.length, r = await plans.preparePlans(lead); assert.equal(uploads.length, n + 2);   // the set without those sheets, and the Plumbing file: worked out once
   const d = r.docs[0];
@@ -1030,7 +1039,7 @@ test('the Plumbing sheets of a set of ordinary size are read only while Plumbing
 
   // Plan files read before the Plumbing rule are looked at once more. A conversation that has the earlier form (without the mechanical
   // and electrical sheets only, Plumbing sheets still in it) keeps that form and is not given the pages twice; a new conversation gets the smaller set.
-  const lead5 = await newLead('Old Plans Job', 'plo5'); await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead5, paint]);
+  const lead5 = await newLead('Old Plans Job', 'plo5', null); await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead5, paint]);
   const bytes5 = Buffer.concat([bytes, Buffer.from(' ')]), sha5 = shaOf(bytes5); assert.equal((await call('POST', `/api/opportunities/${lead5}/plans`, bytes5, est, 'Older BID SET.pdf')).status, 200);
   r = await plans.preparePlans(lead5); const now5 = (await q('SELECT source_key, docs FROM plan_sources WHERE opportunity_id=$1', [lead5]))[0], m5 = now5.docs[0];
   assert.deepEqual([now5.docs.map((x) => [!!x.pl, x.plr, typeof x.was]), m5.was !== m5.sha256], [[[false, 1, 'string'], [true, 1, 'string']], true]);
@@ -1049,7 +1058,7 @@ test('the Plumbing sheets of a set of ordinary size are read only while Plumbing
   r = await plans.preparePlans(lead5); assert.deepEqual(r.docs.map((y) => [y.sha256, y.pages]), [[m5.sha256, 5]]);
 
   // a file that is nothing but Plumbing sheets: not sent without Plumbing (its sheets can be zoomed), sent as the Plumbing file with it
-  const lead2 = await newLead('Plumb Only Job', 'plo2'); await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead2, paint]);
+  const lead2 = await newLead('Plumb Only Job', 'plo2', null); await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead2, paint]);
   assert.equal((await call('POST', `/api/opportunities/${lead2}/plans`, await sheetSet(['P-1', 'P-2', 'P-3'], { size: [1224, 792], each: true, title, note: 'TYPE L COPPER RUN ' }), est, 'Pipes BID SET.pdf')).status, 200);
   r = await plans.preparePlans(lead2); assert.deepEqual([r.docs.length, r.ghosts.map((g) => [g.name, g.pages, g.total, g.what])], [0, [['Pipes BID SET.pdf', 0, 3, 'Plumbing sheets']]]);
   assert.deepEqual(r.notes, ['Pipes BID SET.pdf: all 3 of its pages are Plumbing sheets (P-1, P-2 and P-3), so the file itself was not sent, as byOther\'s rule says. Its Plumbing sheets are attached, in a file of their own, only while Plumbing is one of the trades on this lead. If the estimate needs a sheet that is not attached (fixtures or piping to take out, a slab to saw-cut or trench for piping under it), look at it with zoom_sheet: give this file, page 1 and the sheet number.']);
@@ -1065,7 +1074,7 @@ test('the Plumbing sheets of a set of ordinary size are read only while Plumbing
     assert.match((await z.sheet({ file: 'Pipes BID SET', page: 3 })).text, /^Sheet P-3, page 3 of Pipes BID SET \(Plumbing sheets\)\.pdf, /); } finally { await z.close(); }
 
   // a file that is nothing but mechanical, electrical and Plumbing sheets: not sent; with Plumbing its Plumbing file is attached, and each kind of sheet is found
-  const lead4 = await newLead('MEP Only Job', 'plo4'); await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead4, paint]);
+  const lead4 = await newLead('MEP Only Job', 'plo4', null); await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead4, paint]);
   assert.equal((await call('POST', `/api/opportunities/${lead4}/plans`, await sheetSet(['M-1', 'P-1', 'E-1'], { size: [1224, 792], each: true, title, note: 'TYPE L COPPER RUN ' }), est, 'MEP BID SET.pdf')).status, 200);
   r = await plans.preparePlans(lead4); assert.deepEqual([r.docs.length, r.ghosts.map((g) => [g.name, g.what])], [0, [['MEP BID SET.pdf', 'mechanical, electrical and Plumbing sheets']]]);
   assert.deepEqual(r.notes, ['MEP BID SET.pdf: all 3 of its pages are mechanical, electrical and Plumbing sheets (M-1, P-1 and E-1), so the file itself was not sent, as byOther\'s rule says. Its Plumbing sheets (P-1) are attached, in a file of their own, only while Plumbing is one of the trades on this lead. If the estimate needs a sheet that is not attached (ductwork, fixtures or piping to take out, a slab to saw-cut or trench for piping under it), look at it with zoom_sheet: give this file, page 1 and the sheet number.']);
@@ -1098,7 +1107,7 @@ test('the Plumbing sheets of a large set are sent only while Plumbing is one of 
   const cached = async (id) => (await q('SELECT docs FROM plan_sources WHERE opportunity_id=$1', [id]))[0].docs, names = (r) => r.docs.map((d) => d.name);
 
   // a lead priced without Plumbing: the Plumbing sheets are left out with the rest, as before
-  const lead = await newLead('Plumb Later Job', 'pl1'); await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead, paint]);
+  const lead = await newLead('Plumb Later Job', 'pl1', null); await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead, paint]);
   assert.equal((await call('POST', `/api/opportunities/${lead}/plans`, bytes, est, 'Tower BID SET.pdf')).status, 200);
   let r = await plans.preparePlans(lead); assert.deepEqual([names(r), r.notes, r.docs.some((d) => d.pl || d.plSeen)], [[P1, P2], [LEFT], false]);
   const first = r.docs.map((d) => d.sha256), outNos = r.docs[0].out.map((o) => o.sheet); assert.deepEqual([outNos.length, outNos.includes('P-402')], [34, true]);
@@ -1143,7 +1152,7 @@ test('the Plumbing sheets of a large set are sent only while Plumbing is one of 
   n = uploads.length; r = await plans.preparePlans(lead); assert.deepEqual([names(r), uploads.length - n], [[P1, P2, PA, PB], 0]);
 
   // Plumbing chosen before the plans are first read: everything in one go
-  const early = await newLead('Plumb First Job', 'pl2'); await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [early, plumb]);
+  const early = await newLead('Plumb First Job', 'pl2', null); await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [early, plumb]);
   assert.equal((await call('POST', `/api/opportunities/${early}/plans`, copy(1), est, 'Tower BID SET.pdf')).status, 200);
   r = await plans.preparePlans(early); assert.deepEqual([names(r), r.notes, r.docs.map((d) => [d.pl, d.plSeen])], [[P1, P2, PA, PB], [LEFT, ADDED], [[undefined, 1], [undefined, 1], [1, undefined], [1, undefined]]]);
 

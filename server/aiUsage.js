@@ -3,19 +3,28 @@
 import { q } from './db.js';
 import { bad } from './http.js';
 import { aiFetch } from './ai.js';
-import { PRICES } from './aiPrices.js';
+import { PRICES, priceFor } from './aiPrices.js';
 
 export const TASKS = { receipt: 'Receipts and invoices', bids: 'Gmail bid emails', duedate: 'Finding missing bid due dates', proposal: 'Proposal PDFs', takeoff: 'Plan takeoff', contract: 'Contracts and work orders', estimate: 'Estimating chat (plans and proposals)' };
 const r2 = (n) => (n == null ? null : Math.round(Number(n) * 100) / 100);
 const WHO = `COALESCE(NULLIF(u.name,''), u.email, 'Automatic (scheduled)')`;
 const DAY = `(a.created_at AT TIME ZONE 'America/New_York')::date`;
+// A Cold Start: a call for a message after the first in an estimating conversation that saved more to memory than it read
+// from memory. The plans were no longer in the AI service's memory (more than an hour had passed, or the service dropped them) and were
+// read and paid for again. Not "nothing read": the instructions can still be in memory from another conversation. A message is "after the first" once the
+// conversation has a finished answer, so a first message sent again after a failed try is not counted.
+// Calls from before follow_up was recorded (migration 083) are never counted.
+export const COLD = `a.kind = 'estimate' AND a.follow_up AND COALESCE(a.cache_write_tokens,0) > 0 AND COALESCE(a.cache_read_tokens,0) < a.cache_write_tokens`;
+// What reading from memory saved: the tokens read from memory at the input price, less what they cost at the read-from-memory price.
+// It does not take off what saving to memory cost (shown in the price list); a model with no price on file counts as nothing.
+const savedUsd = (model, read) => { const p = priceFor(model); return p ? (Number(read) * (p.input - p.cacheRead)) / 1e6 : 0; };
 
 export async function report(daysIn) {
   const days = [7, 30, 90, 365].includes(Number(daysIn)) ? Number(daysIn) : 30, since = `a.created_at >= now() - interval '${days} days'`;
-  const agg = (rows) => rows.map((r) => ({ ...r, calls: Number(r.calls), input: Number(r.input), output: Number(r.output), tokens: Number(r.input) + Number(r.output), cost: r2(r.cost), unpriced: Number(r.unpriced || 0) }));
-  const T = `COUNT(*) AS calls, COALESCE(SUM(a.input_tokens),0) AS input, COALESCE(SUM(a.output_tokens),0) AS output, COALESCE(SUM(a.cost_usd),0) AS cost, COUNT(*) FILTER (WHERE a.cost_usd IS NULL) AS unpriced`;
+  const agg = (rows) => rows.map((r) => ({ ...r, calls: Number(r.calls), input: Number(r.input), output: Number(r.output), tokens: Number(r.input) + Number(r.output), cost: r2(r.cost), unpriced: Number(r.unpriced || 0), memoryRead: Number(r.mem_read), memoryWritten: Number(r.mem_saved), coldStarts: Number(r.cold) }));
+  const T = `COUNT(*) AS calls, COALESCE(SUM(a.input_tokens),0) AS input, COALESCE(SUM(a.output_tokens),0) AS output, COALESCE(SUM(a.cost_usd),0) AS cost, COUNT(*) FILTER (WHERE a.cost_usd IS NULL) AS unpriced, COALESCE(SUM(a.cache_read_tokens),0) AS mem_read, COALESCE(SUM(a.cache_write_tokens),0) AS mem_saved, COUNT(*) FILTER (WHERE ${COLD}) AS cold`;
   const BY = 'ORDER BY SUM(COALESCE(a.cost_usd,0)) DESC, SUM(COALESCE(a.input_tokens,0)+COALESCE(a.output_tokens,0)) DESC';
-  const [byUser, byTask, byDay, byMonth, matrix, recent, [tot], [mon]] = await Promise.all([
+  const [byUser, byTask, byDay, byMonth, matrix, recent, [tot], [mon], reads] = await Promise.all([
     q(`SELECT ${WHO} AS who, ${T} FROM ai_usage a LEFT JOIN app_users u ON u.id=a.user_id WHERE ${since} GROUP BY 1 ${BY}`),
     q(`SELECT a.kind, ${T} FROM ai_usage a WHERE ${since} GROUP BY 1 ${BY}`),
     q(`SELECT ${DAY}::text AS day, ${T} FROM ai_usage a WHERE ${since} GROUP BY 1 ORDER BY 1`),
@@ -23,11 +32,14 @@ export async function report(daysIn) {
     q(`SELECT ${WHO} AS who, a.kind, ${T} FROM ai_usage a LEFT JOIN app_users u ON u.id=a.user_id WHERE ${since} GROUP BY 1,2 ${BY}`),
     q(`SELECT a.created_at, ${WHO} AS who, a.kind, a.label, a.model, COALESCE(a.input_tokens,0) AS input, COALESCE(a.output_tokens,0) AS output, a.cost_usd FROM ai_usage a LEFT JOIN app_users u ON u.id=a.user_id ORDER BY a.created_at DESC LIMIT 40`),
     q(`SELECT ${T} FROM ai_usage a WHERE ${since}`),
-    q(`SELECT COALESCE(SUM(COALESCE(a.input_tokens,0)+COALESCE(a.output_tokens,0)),0)::bigint AS tokens, COALESCE(SUM(a.cost_usd),0) AS cost, COUNT(*) AS calls FROM ai_usage a WHERE a.created_at >= date_trunc('month', now() AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York'`)]);
+    q(`SELECT COALESCE(SUM(COALESCE(a.input_tokens,0)+COALESCE(a.output_tokens,0)),0)::bigint AS tokens, COALESCE(SUM(a.cost_usd),0) AS cost, COUNT(*) AS calls FROM ai_usage a WHERE a.created_at >= date_trunc('month', now() AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York'`),
+    q(`SELECT ${DAY}::text AS day, ${WHO} AS who, a.model, SUM(a.cache_read_tokens) AS read FROM ai_usage a LEFT JOIN app_users u ON u.id=a.user_id WHERE ${since} AND a.cache_read_tokens > 0 GROUP BY 1,2,3`)]);
+  // dollars the memory saved, by person, by day and in all (each model has its own prices, so it is worked out per model and added up)
+  const sv = { who: new Map(), day: new Map(), all: 0 }; for (const x of reads) { const v = savedUsd(x.model, x.read); sv.all += v; sv.who.set(x.who, (sv.who.get(x.who) || 0) + v); sv.day.set(x.day, (sv.day.get(x.day) || 0) + v); }
   const total = agg([tot])[0], tasks = agg(byTask).map((t) => ({ ...t, task: TASKS[t.kind] || t.kind }));
-  return { days, prices: PRICES.map((p) => ({ model: p.id, input: p.input, output: p.output, cacheRead: p.cacheRead, cacheWrite: p.cacheWrite })), billingConnected: !!process.env.ANTHROPIC_ADMIN_KEY,
-    total: { ...total, avgTokensPerCall: total.calls ? Math.round(total.tokens / total.calls) : 0 }, month: { tokens: Number(mon.tokens), cost: r2(mon.cost), calls: Number(mon.calls) },
-    byUser: agg(byUser), byTask: tasks, byDay: agg(byDay), byMonth: agg(byMonth), byUserTask: agg(matrix).map((r) => ({ ...r, task: TASKS[r.kind] || r.kind })),
+  return { days, prices: PRICES.map((p) => ({ model: p.id, input: p.input, output: p.output, cacheRead: p.cacheRead, cacheWrite: p.cacheWrite, cacheWrite1h: p.cacheWrite1h })), billingConnected: !!process.env.ANTHROPIC_ADMIN_KEY,
+    total: { ...total, memorySavings: r2(sv.all), avgTokensPerCall: total.calls ? Math.round(total.tokens / total.calls) : 0 }, month: { tokens: Number(mon.tokens), cost: r2(mon.cost), calls: Number(mon.calls) },
+    byUser: agg(byUser).map((u) => ({ ...u, memorySavings: r2(sv.who.get(u.who) || 0) })), byTask: tasks, byDay: agg(byDay).map((d) => ({ ...d, memorySavings: r2(sv.day.get(d.day) || 0) })), byMonth: agg(byMonth), byUserTask: agg(matrix).map((r) => ({ ...r, task: TASKS[r.kind] || r.kind })),
     recent: recent.map((r) => ({ at: r.created_at, who: r.who, task: TASKS[r.kind] || r.kind, label: r.label, model: r.model, input: Number(r.input), output: Number(r.output), cost: r.cost_usd == null ? null : Number(r.cost_usd) })) };
 }
 // For the Reports page (export, filter, group).

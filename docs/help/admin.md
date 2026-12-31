@@ -348,8 +348,21 @@ One month at a time: what the platform worked out next to what Anthropic actuall
 
 Calls, tokens and dollars by person, by task, by person and task, by day, by month, and the latest calls with the model used. Pick 7 days, 30 days, 90 days or 1 year at the top. **This Month So Far** is the running total for the month, updated with every call.
 
-- Each call is priced from Anthropic's list prices when it finishes. Plan pages the AI already has in its short-term memory (the cache) are counted at the lower cache price. **Prices Used** at the bottom lists them.
+- Each call is priced from Anthropic's list prices when it finishes. Plan pages and conversation the AI reads from its memory are counted at the lower **Read From Memory** price. What Estimate With AI saves to memory is kept one hour and counted at the **Saved To Memory (1 Hour)** price, which is twice the input price; **Saved To Memory (5 Minutes)** is one and a quarter times the input price and applies to calls made before Dec 31, 2026. **Prices Used** at the bottom lists them.
 - A call to a model with no price on file is counted in calls and tokens but not in dollars, and the page says how many.
+
+#### Memory Figures
+
+Estimate With AI keeps the plans, the instructions and the conversation in the AI service's memory for one hour after each message. The **By Person** and **By Day** tables show four figures for it, and **Memory Saved** is also at the top with the number of cold starts.
+
+- **Read From Memory**: tokens the AI read from its memory instead of reading them again. These cost a small part of the input price.
+- **Saved To Memory**: tokens the AI put in its memory. These cost more than plain input, once.
+- **Cold Starts**: how many times the plans had to be read and paid for again in a conversation that was already going. A call is counted when it is for a message after the first in its estimating conversation and it saved more to memory than it read from memory. A message counts as after the first once the conversation has a finished answer. A few cold starts are normal (a break longer than an hour, newly added plans, or a change of model in Admin). A re-read is missed only when the instructions still in memory are larger than the plan set. Many in one day mean estimators are coming back to conversations after the hour is over.
+- **Memory Saved**: what the tokens read from memory would have cost at the input price, less what they did cost at the **Read From Memory** price. It does not take off the extra cost of saving to memory.
+
+- Cold starts are counted from Dec 31, 2026. Earlier calls did not record whether a message was the first of its conversation, so earlier days show none.
+- The first message of a conversation is never a cold start: the plans have to be read once.
+- Only the estimating chat uses memory. People who do not use it show zero.
 
 ## Rules And Why
 

@@ -84,24 +84,31 @@ export async function uploadAiFile(filePath, name, mime = 'application/pdf') {
   if (!res.ok) { const why = await said(res); throw new HttpError(502, `The AI service would not take ${name} (${res.status}${why ? ': ' + why : ''}).`); }
   const j = await res.json(); if (!j?.id) throw new HttpError(502, `The AI service did not confirm ${name}.`); return j.id;
 }
+// How long the AI service keeps what Estimate With AI saved to memory (the instructions, the plans, the conversation so far). One hour, so an
+// estimator who stops to measure or take a call does not pay to have the plans read again; saving for an hour costs 2 times the input
+// price instead of 1.25 (aiPrices.js). Every mark in a request carries this same life: a longer-lived mark may not follow a shorter one.
+export const CHAT_MEMORY_LIFE = '1h';
+export const chatMemoryMark = () => ({ type: 'ephemeral', ttl: CHAT_MEMORY_LIFE });
 // One answer in a conversation, streamed. `onText` gets each piece of text as it arrives; `onThinking` is called while the model is
 // working something through before it writes. Returns the full content blocks exactly as the service sent them (thinking included: they go
 // back unchanged on the next request), why it stopped, and what it used. The model thinks as much as the task needs (adaptive) at the
 // effort given (both from the Admin setting unless passed); thinking cannot be turned off on these models. Earlier thinking is checked against the conversation it came from: when the instructions
 // or the estimating sheet changed since (they are read fresh for every answer), or the chat began on another model, that earlier thinking is left out
 // instead of the request being refused ("drop_block"). The answer still sees every message and file.
-export async function streamClaude({ userId, kind, label = null, system, messages, tools = [], maxTokens = 64000, model = null, effort = null, onText = () => {}, onThinking = () => {} }) {
+export async function streamClaude({ userId, kind, label = null, followUp = null, system, messages, tools = [], maxTokens = 64000, model = null, effort = null, onText = () => {}, onThinking = () => {} }) {
   if (!aiConnected()) throw new HttpError(503, 'AI is not connected yet. Connect the Anthropic API key on the server.');
   const setup = await estimateSetup(); model ||= setup.model; effort ||= setup.effort;
-  const body = { model, max_tokens: maxTokens, stream: true, thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } }, output_config: { effort }, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages, ...(tools.length ? { tools } : {}) };
+  const body = { model, max_tokens: maxTokens, stream: true, thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } }, output_config: { effort }, system: [{ type: 'text', text: system, cache_control: chatMemoryMark() }], messages, ...(tools.length ? { tools } : {}) };
   const ctl = new AbortController(); let idle; const alive = () => { clearTimeout(idle); idle = setTimeout(() => ctl.abort(), 5 * 60000); }; alive();
   const send = () => fetchImpl('https://api.anthropic.com/v1/messages', { method: 'POST', signal: ctl.signal, headers: { ...baseHeaders(), 'content-type': 'application/json', 'anthropic-beta': 'thinking-binding-controls-2026-08-01' }, body: JSON.stringify(body) });
-  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: null }; const blocks = []; let stop = null, served = model;
+  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cost: null }; const blocks = []; let stop = null, served = model;
   try {
     const res = await send();
     if (!res.ok) { const why = await said(res), e = new HttpError(res.status === 429 || res.status === 529 ? 503 : 502, res.status === 429 || res.status === 529 ? `The AI service is busy right now (${res.status}). Wait a minute and send it again.` : `The AI service refused the request (${res.status}${why ? ': ' + why : ''}).`); e.api = { status: res.status, message: why }; throw e; }
     const take = (ev) => {
-      if (ev.type === 'message_start') { const g = ev.message?.usage || {}; usage.input = g.input_tokens ?? 0; usage.cacheRead = g.cache_read_input_tokens ?? 0; usage.cacheWrite = g.cache_creation_input_tokens ?? 0; usage.output = g.output_tokens ?? 0; served = ev.message?.model || served; }
+      if (ev.type === 'message_start') { const g = ev.message?.usage || {}; usage.input = g.input_tokens ?? 0; usage.cacheRead = g.cache_read_input_tokens ?? 0; usage.cacheWrite = g.cache_creation_input_tokens ?? 0; usage.output = g.output_tokens ?? 0; served = ev.message?.model || served;
+        // the part kept one hour; if the service does not split the figure, it is all at the life asked for (every mark here is one hour)
+        usage.cacheWrite1h = g.cache_creation ? (g.cache_creation.ephemeral_1h_input_tokens ?? 0) : CHAT_MEMORY_LIFE === '1h' ? usage.cacheWrite : 0; }
       else if (ev.type === 'content_block_start') { blocks[ev.index] = { ...ev.content_block }; if (ev.content_block?.type === 'tool_use') blocks[ev.index]._json = ''; if (ev.content_block?.type === 'thinking') onThinking(); }
       else if (ev.type === 'content_block_delta') { const b = blocks[ev.index], d = ev.delta || {}; if (!b) return;
         if (d.type === 'text_delta') { b.text = (b.text || '') + d.text; onText(d.text); } else if (d.type === 'input_json_delta') b._json += d.partial_json || '';
@@ -117,8 +124,9 @@ export async function streamClaude({ userId, kind, label = null, system, message
     else lines((await res.text()) + '\n');
   } catch (e) { if (e?.name === 'AbortError') throw new HttpError(504, 'The AI service went quiet for too long. Send it again.'); throw e; }
   finally { clearTimeout(idle);
-    usage.cost = costUsd({ model: served, input: usage.input + usage.cacheWrite, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite });
-    await q('INSERT INTO ai_usage(user_id,kind,label,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost_usd) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [userId, kind, label ? String(label).slice(0, 200) : null, served, (usage.input + usage.cacheWrite) || null, usage.output || null, usage.cacheRead || null, usage.cacheWrite || null, usage.cost]).catch(() => {}); }
+    usage.cost = costUsd({ model: served, input: usage.input + usage.cacheWrite, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, cacheWrite1h: usage.cacheWrite1h });
+    // follow_up: true for a message after the first in its conversation (AI Usage counts Cold Starts among those)
+    await q('INSERT INTO ai_usage(user_id,kind,label,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cache_write_1h_tokens,follow_up,cost_usd) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', [userId, kind, label ? String(label).slice(0, 200) : null, served, (usage.input + usage.cacheWrite) || null, usage.output || null, usage.cacheRead || null, usage.cacheWrite || null, usage.cacheWrite1h || null, followUp, usage.cost]).catch(() => {}); }
   const content = blocks.filter(Boolean).map((b) => { const { _invalid, ...rest } = b; return rest; });
   return { content, invalidTools: blocks.filter((b) => b?._invalid).map((b) => b.id), stopReason: stop, usage, model: served };
 }

@@ -16,7 +16,7 @@ import PDFDocument from 'pdfkit';
 import JSZip from 'jszip';
 import { q, tx } from './db.js';
 import { bad, text, HttpError } from './http.js';
-import { streamClaude, aiConnected, uploadAiFile, countTokens, estimateSetup, ESTIMATE_MODELS, ESTIMATE_EFFORTS } from './ai.js';
+import { streamClaude, chatMemoryMark, aiConnected, uploadAiFile, countTokens, estimateSetup, ESTIMATE_MODELS, ESTIMATE_EFFORTS } from './ai.js';
 import { planFiles, preparePlans, forgetPlans, fixFor, tmpFile } from './plans.js';
 import { ZOOM_TOOL, zoomSession, zoomUsed, zoomAvailable, shrinkPicture } from './planZoom.js';
 import { pictureSize } from './sheetRender.js';
@@ -236,9 +236,13 @@ export async function getChat(user, opportunityId, chatId = null) {
 // ------------------------------------------------------------------ sending a message
 let runner = (fn) => { fn().catch((e) => console.error('estimate chat', e?.message || e)); };   // the answer is produced after the request has returned
 export const setRunner = (r) => { runner = r; };   // tests wait for it instead
+export const NO_TRADE = 'Tick at least one trade first.';
 export async function postMessage(user, opportunityId, b = {}) {
   const att = Array.isArray(b.attachments) ? [...new Set(b.attachments)].slice(0, 20) : [];
   const o = await oppFor(opportunityId), body = !String(b.text ?? '').trim() && att.length ? `Attached: ${att.length} file${att.length === 1 ? '' : 's'}.` : text(b.text, 'Message', { max: 20000 });
+  // No trade ticked, no message: the AI would read the whole plan set only to ask which trades to price. Refused here, before the plans
+  // are sent anywhere or the AI is called. Conversations already on the lead can still be opened and read.
+  if (!(await chosenTrades(opportunityId)).length) throw bad(NO_TRADE);
   if (!aiConnected()) throw new HttpError(503, 'AI is not connected yet. Connect the Anthropic API key on the server.');
   const ids = await tx(async (t) => {
     let chatId = b.chatId || null;
@@ -264,7 +268,7 @@ async function pastFor(opportunityId) {
   return { lead, jobs: lead.sf ? await H.pastJobs() : [], tradeList: await H.tradeListNow() };
 }
 const pastView = (c) => ({ needsSf: c.needsSf, sf: c.sf, flags: c.trades.filter((t) => t.flag).map((t) => t.message), compared: c.trades.filter((t) => t.enough).map((t) => t.trade), summary: H.summaryLine(c), notCompared: H.notComparedLine(c) });
-const chosenTrades = async (id) => q('SELECT t.id, t.name FROM opportunity_considered_trades c JOIN trades t ON t.id=c.trade_id WHERE c.opportunity_id=$1 ORDER BY t.sort, t.name', [id]);
+const chosenTrades = async (id) => q('SELECT t.id, t.name FROM opportunity_considered_trades c JOIN trades t ON t.id=c.trade_id WHERE c.opportunity_id=$1 AND NOT t.archived ORDER BY t.sort, t.name', [id]);
 // The trades to estimate, said with every message (the estimator can change them at any time on the chat page)
 const tradesLine = (list) => (list.length ? `[Trades to estimate: ${list.map((t) => t.name).join(', ')}. Only these: no scope, price or preview for any other trade.]` : '[No trades are chosen to estimate. Ask the estimator which trades to include before going through the plans in detail.]');
 // The estimator taps trades on or off on the chat page; the same list is the lead's "Trades being considered".
@@ -322,6 +326,7 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
     const [chat] = await q('SELECT docs, frozen_system, told FROM estimate_chats WHERE id=$1', [chatId]), [um] = await q('SELECT body FROM estimate_messages WHERE id=$1', [userMessageId]);
     // plans: everything on the lead, sent to the AI service once. New ones since the last message are attached to this message.
     note('Getting the plans ready…');
+    const trades = await chosenTrades(o.id); if (!trades.length) throw bad(NO_TRADE);   // the last trade was unticked after Send: nothing is uploaded or asked
     const sheet = await estimatingSheet({ fresh: true });   // the estimating sheet as it is in SharePoint right now
     const already = new Set((chat.docs || []).map((d) => d.sha256)), prep = await preparePlans(o.id, (s) => note(s), new Map((chat.docs || []).map((d) => [d.sha256, d.name]))), fresh = prep.docs.filter((d) => !already.has(d.sha256));
     // plan files of which nothing was sent (plans.js): the AI is told once. What is said about a file (sheets left out) is said when the file is new to the conversation.
@@ -335,7 +340,7 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
     const told = await q(`UPDATE estimate_drafts SET final_told=true WHERE chat_id=$1 AND final_version > 0 AND NOT final_told RETURNING seq, final_version, final_files`, [chatId]);
     const added = fresh.filter((d) => !d.pl || newSrc.has(d.src));   // the Plumbing sheets added to a set the conversation has are not new plan files: their own note says what they are
     const revised = added.filter((d) => d.revision), purposes = new Set(atts.map((a) => a.purpose));
-    const pre = [first ? await leadFacts(o) : null, tradesLine(await chosenTrades(o.id)),
+    const pre = [first ? await leadFacts(o) : null, tradesLine(trades),
       first && prep.docs.length ? `[Plan files attached: ${prep.docs.map(label).join('; ')}]` : null,
       added.length && !first ? `[New plan files were added to the lead and are attached: ${added.map(label).join('; ')}]` : null,
       first && prep.docs.some((d) => d.revision) ? '[Files marked revised plans are a newer set. When the estimator asks, compare them with the earlier set sheet by sheet and list what changed.]' : null,
@@ -369,16 +374,17 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
       if (!fitted && pictureCount([...msgs, ...turn]) > MANY_PICTURES) { fitted = true; const fit = await fitPictures(msgs); msgs = fit.msgs;
         if (fit.left.length) texts.unshift(`_${fit.left.length === 1 ? 'One photo was' : `${fit.left.length} photos were`} left out of this answer: too large to send together with this many pictures, and the server could not make ${fit.left.length === 1 ? 'it' : 'them'} smaller._ (${fit.left.join(', ')})`); }   // the names outside the slanted text: a name with an underscore would break it
       // three cache marks: after the first set of plans (the big, unchanging part), at the very end of what is sent, and where the end
-      // was in the request before this one (a zoomed sheet adds more blocks than the AI service looks back over to find its last copy)
+      // was in the request before this one (a zoomed sheet adds more blocks than the AI service looks back over to find its last copy).
+      // All three, and the one on the instructions, are kept one hour (chatMemoryMark in ai.js)
       const out = [...msgs, ...turn].map((m) => ({ role: m.role, content: Array.isArray(m.content) ? m.content.map((c) => ({ ...c })) : m.content }));
       const firstDocs = out.find((m) => m.role === 'user' && Array.isArray(m.content) && m.content.some((c) => c.type === 'document'));
-      if (firstDocs) { const i = firstDocs.content.map((c) => c.type).lastIndexOf('document'); firstDocs.content[i].cache_control = { type: 'ephemeral' }; }
-      const mark = (m) => { if (m && Array.isArray(m.content) && m.content.length) { const lastBlock = m.content[m.content.length - 1]; if (!lastBlock.cache_control && ['text', 'tool_result', 'document', 'image'].includes(lastBlock.type)) lastBlock.cache_control = { type: 'ephemeral' }; } };
+      if (firstDocs) { const i = firstDocs.content.map((c) => c.type).lastIndexOf('document'); firstDocs.content[i].cache_control = chatMemoryMark(); }
+      const mark = (m) => { if (m && Array.isArray(m.content) && m.content.length) { const lastBlock = m.content[m.content.length - 1]; if (!lastBlock.cache_control && ['text', 'tool_result', 'document', 'image'].includes(lastBlock.type)) lastBlock.cache_control = chatMemoryMark(); } };
       const tailAt = out.findLastIndex((m) => m.role !== 'system'); mark(out[tailAt]); mark(out.slice(0, tailAt).findLast((m) => m.role === 'user'));
       sentPictures = [...fileBlocks(out)].filter(([, b]) => b.type === 'image').map(([id]) => id);
       const before = texts.join('\n\n'); let live = '';
       let r;
-      try { r = await streamClaude({ userId: user.id, kind: 'estimate', label: o.name, system, messages: out, tools: zoomAvailable() ? [PREVIEW_TOOL, ZOOM_TOOL] : [PREVIEW_TOOL], onThinking: () => { if (!live) note([before, 'Working it through…'].filter(Boolean).join('\n\n')); }, onText: (t) => { live += t; shown = [before, live].filter(Boolean).join('\n\n'); show(); } }); }
+      try { r = await streamClaude({ userId: user.id, kind: 'estimate', label: o.name, followUp: history.some((m) => m.role !== 'user'), system, messages: out, tools: zoomAvailable() ? [PREVIEW_TOOL, ZOOM_TOOL] : [PREVIEW_TOOL], onThinking: () => { if (!live) note([before, 'Working it through…'].filter(Boolean).join('\n\n')); }, onText: (t) => { live += t; shown = [before, live].filter(Boolean).join('\n\n'); show(); } }); }
       catch (e) {
         // one file the service cannot open: find it, leave it out, say so, and try again once
         if (checked || e?.api?.status !== 400 || !/pdf|document|image|file/i.test(e.api.message || '')) throw e;

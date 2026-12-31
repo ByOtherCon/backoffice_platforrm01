@@ -42,7 +42,7 @@ export async function getProject(id) {
   return {
     project: { id: p.id, name: p.name, gc: p.gc, gcId: p.gc_id, client: p.client, ...addrOf(p), retainagePct: p.retainage_pct, paymentTermsDays: p.payment_terms_days ?? null, active: p.active, state: projectState({ active: p.active, ...s.project }), proposalId: p.proposal_id, refCode: p.ref_code ?? null, folderUrl: p.folder_url ?? null, spPath: p.sp_path ?? null, contractUrl: p.contract_url ?? null, lat: p.lat === null ? null : Number(p.lat), lng: p.lng === null ? null : Number(p.lng), geofenceRequired: p.geofence_required, geofenceMiles: Number(p.geofence_miles) },
     trades: s.trades, totals: s.project, wholeJobLabor: Math.round(Number(wj.v) * 100) / 100,
-    changeOrders: cos.map((c) => ({ id: c.id, number: c.number, description: c.description, projectTradeId: c.project_trade_id, trade: c.trade, status: c.status, approvedDate: c.approved_date, amount: c.amount, documentId: c.doc_name ? c.document_id : null, documentName: c.doc_name ?? null,
+    changeOrders: cos.map((c) => ({ id: c.id, number: c.number, description: c.description, projectTradeId: c.project_trade_id, trade: c.trade, status: c.status, approvedDate: c.approved_date, amount: c.amount, addedHours: c.added_hours ?? null, documentId: c.doc_name ? c.document_id : null, documentName: c.doc_name ?? null,
       signedDate: c.status !== 'Approved' ? c.signed ?? null : null, ...(c.status === 'Pending' ? { ageDays: c.age_days ?? null, ageFrom: c.first_sent ? 'sent' : 'added' } : {}) })),
     coTotals: { approved, pending },
   };
@@ -177,6 +177,12 @@ function parseCO(b, creating) {
   if (creating || b.status !== undefined) { if (!['Pending', 'Approved', 'Rejected'].includes(b.status)) throw bad('Choose a valid status.'); out.status = b.status; }
   if (creating || b.amount !== undefined) out.amount = money(b.amount, 'Revenue change', { negative: true });
   if (creating || b.approvedDate !== undefined) out.approved_date = dateStr(b.approvedDate, 'Approved date');
+  // Added Hours (optional): crew hours this change order adds to its trade's labor budget once it is Approved. Empty = none.
+  if (b.addedHours !== undefined) {
+    const blank = b.addedHours === '' || b.addedHours === null, n = blank ? null : typeof b.addedHours === 'number' ? b.addedHours : typeof b.addedHours === 'string' && b.addedHours.trim() !== '' ? Number(b.addedHours) : NaN;
+    if (!blank && !(Number.isFinite(n) && n >= 0 && n <= 999999 && Math.abs(n * 100 - Math.round(n * 100)) < 1e-6)) throw bad('Added Hours must be a number of hours, 0 or more, with at most two decimals.');
+    out.added_hours = blank ? null : Math.round(n * 100) / 100;
+  }
   return out;
 }
 const needApprovedDate = (c) => { if (c.status === 'Approved' && !c.approved_date) throw bad('Enter the approved date for an approved change order.'); };
@@ -186,8 +192,8 @@ export const coFields = (b) => { const v = parseCO(b, true); needApprovedDate(v)
 export async function insertChangeOrder(t, projectId, v, documentId = null) {
   const own = await t('SELECT 1 FROM project_trades WHERE id=$1 AND project_id=$2', [v.project_trade_id, projectId]);
   if (!own.length) throw bad('That trade is not on this project.');
-  const [c] = await t(`INSERT INTO change_orders(project_id,project_trade_id,number,description,status,approved_date,amount,document_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-    [projectId, v.project_trade_id, v.number, v.description, v.status, v.approved_date, v.amount, documentId]);
+  const [c] = await t(`INSERT INTO change_orders(project_id,project_trade_id,number,description,status,approved_date,amount,document_id,added_hours) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+    [projectId, v.project_trade_id, v.number, v.description, v.status, v.approved_date, v.amount, documentId, v.added_hours ?? null]);
   const tr = (await loadInputsWith(t, projectId)).find((x) => x.ptId === v.project_trade_id);
   const errs = validateTrade(tr.input); if (errs.length) throw bad(errs[0]);
   return { id: c.id };

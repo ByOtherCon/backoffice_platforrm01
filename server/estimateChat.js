@@ -24,6 +24,7 @@ import { proposalSpec, proposalDocx, proposalPdf, priceText, defaultTemplate, de
 import { saveFile, checkFile, sha256 as shaOf, UPLOAD_DIR } from './documents.js';
 import { matchTrades } from './estimating.js';
 import { learnedNotes } from './aiVsSubmitted.js';
+import { aiText as productionRatesText } from './productionRates.js';
 import * as H from './priceHistory.js';
 import { arithmetic, sheetRates, checkNote } from './mathCheck.js';
 import { xlsxText, xlsxGrid, gridText, tOf, zipText } from './xlsx.js';
@@ -171,20 +172,28 @@ export async function promptParts(sheet = null) {
   const fromSp = sh.files.length ? `# The current estimating sheet (from the "${SHEET_FOLDER}" folder in SharePoint)\n\nThese are byOther's current prices and rates. Where they differ from the instructions above, use these. When you price, say which file the rate came from.\n\n${sh.text}` : '';
   // what the estimators changed in past AI proposals before submitting them (computed from the comparisons, not by the AI)
   const learned = (await learnedNotes().catch(() => null))?.text || '';
-  return { rules: APP_RULES, instructions: (await getInstructions()).text, sheet: fromSp, learned, style: STYLE() };
+  // the real hours per unit from finished jobs, as a check on the AI's labor (worked out by the platform, hours and quantities only).
+  // It is its own part, and empty until a rate has enough finished jobs: the platform rules above are not touched, so nothing changes
+  // for any conversation while there is no rate to give. The check's instruction travels with the rates, in the same part.
+  // null = the rates could not be read just now. That is not the same as no rates: the conversation keeps what it was told and no
+  // change note is sent, so one failed read never makes the AI think the rates were taken away (and then given back).
+  const production = await productionRatesText().catch(() => null);
+  return { rules: APP_RULES, instructions: (await getInstructions()).text, sheet: fromSp, learned, production, style: STYLE() };
 }
-const composeSystem = (p) => `${p.rules}\n\n# byOther estimating instructions (the estimating sheet)\n\n${p.instructions}${p.sheet ? `\n\n---\n\n${p.sheet}` : ''}${p.learned ? `\n\n---\n\n${p.learned}` : ''}\n\n---\n\n${p.style}`;
+const composeSystem = (p) => `${p.rules}\n\n# byOther estimating instructions (the estimating sheet)\n\n${p.instructions}${p.sheet ? `\n\n---\n\n${p.sheet}` : ''}${p.learned ? `\n\n---\n\n${p.learned}` : ''}${p.production ? `\n\n---\n\n${p.production}` : ''}\n\n---\n\n${p.style}`;
 export async function systemPrompt(sheet = null) { return composeSystem(await promptParts(sheet)); }
-const PART_LABEL = { instructions: 'Estimating Instructions', sheet: 'The estimating sheet (SharePoint)', learned: 'What the estimators changed before submitting', rules: 'The platform rules', style: 'How byOther proposals are written' };
+const PART_LABEL = { instructions: 'Estimating Instructions', sheet: 'The estimating sheet (SharePoint)', learned: 'What the estimators changed before submitting', production: 'Real production rates from finished jobs', rules: 'The platform rules', style: 'How byOther proposals are written' };
 // The note for the parts that changed since the AI was last given them; null when nothing changed. Sent to the AI as an operator (system)
 // message right after the estimator's message, so it cannot be mistaken for something the estimator typed.
-function changeNote(told, now) {
-  const changed = Object.keys(PART_LABEL).filter((k) => (told?.[k] ?? '') !== (now[k] ?? ''));
+export function changeNote(told, now) {
+  const changed = Object.keys(PART_LABEL).filter((k) => now[k] !== null && (told?.[k] ?? '') !== (now[k] ?? ''));
   if (!changed.length) return null;
   return [`This is the byOther platform, not the estimator. Since earlier in this conversation, ${changed.map((k) => PART_LABEL[k]).join(', ')} ${changed.length === 1 ? 'was' : 'were'} updated. The current version is below and replaces the earlier one in your instructions from now on.`,
     'Before you answer, tell the estimator in a sentence or two what changed that matters for this job, and whether any price you already gave in this conversation would change. Do not reprice what you already gave unless the estimator asks.',
     ...changed.map((k) => `# ${PART_LABEL[k]} (current version)\n\n${now[k] || '(none in use now)'}`)].join('\n\n');
 }
+// What to remember the AI was told: the parts as they are now, except a part that could not be read (null), which stays as it was told.
+export const toldNow = (told, now) => ({ ...now, production: now.production ?? told?.production ?? '' });
 
 const LINE = { type: 'object', required: ['text'], properties: { text: { type: 'string', description: 'The words of the line, no bullet character.' },
   level: { type: 'integer', enum: [0, 1, 2, 3], description: '1 the task, 2 its parts, 3 a short qualifier of a level-2 line, 0 a plain line with no bullet.' }, heading: { type: 'boolean', description: 'True for a sub-heading inside the trade (printed bold and underlined).' } } };
@@ -358,7 +367,7 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
 
     // the instructions this conversation started with, sent word for word every time; a later change goes in a note (changeNote)
     const now = await promptParts(sheet), system = chat.frozen_system || composeSystem(now);
-    if (!chat.frozen_system) await q('UPDATE estimate_chats SET frozen_system=$2, told=$3 WHERE id=$1', [chatId, system, JSON.stringify(now)]);
+    if (!chat.frozen_system) await q('UPDATE estimate_chats SET frozen_system=$2, told=$3 WHERE id=$1', [chatId, system, JSON.stringify(toldNow(chat.told, now))]);
     const sysNote = chat.frozen_system ? changeNote(chat.told, now) : null;
     if (sysNote) await q('UPDATE estimate_messages SET system_note=$2 WHERE id=$1', [userMessageId, sysNote]);
     let msgs = []; history.forEach((m, i) => { if (m.role !== 'user') return msgs.push(...m.blocks); msgs.push({ role: 'user', content: m.blocks }); if (m.system_note && history[i + 1]?.role === 'assistant') msgs.push({ role: 'system', content: m.system_note }); });   // a note goes in only where it was answered
@@ -420,7 +429,7 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
     if (!finished) texts.push('_The answer stopped here: it reached the number of steps one answer can take. Ask it to go on._');
     await saving;
     await q(`UPDATE estimate_messages SET body=$2, blocks=$3, files=$4, status='done', error=NULL, cost_usd=$5, updated_at=now() WHERE id=$1`, [assistantMessageId, texts.join('\n\n') || (files.some((f) => f.preview) ? 'The preview is ready.' : '(no answer)'), JSON.stringify(turn), JSON.stringify(files), spent || null]);
-    if (sysNote) await q('UPDATE estimate_chats SET told=$2 WHERE id=$1', [chatId, JSON.stringify(now)]);   // the AI has the current version now
+    if (sysNote) await q('UPDATE estimate_chats SET told=$2 WHERE id=$1', [chatId, JSON.stringify(toldNow(chat.told, now))]);   // the AI has the current version now
   } catch (e) {
     await saving;
     const msg = e instanceof HttpError ? e.message : 'Something went wrong while answering. Send your message again.'; if (!(e instanceof HttpError)) console.error('estimate chat', e);

@@ -39,6 +39,8 @@ The **Projects** list shows active projects. Type in the search box to find a pr
 - **Inactive** — off the list, but money is still owed to us or by us. It is still counted in every total.
 - **Closed Out** — inactive with nothing owed either way.
 
+When you untick **Active** on a project (this closes it), a window named **Quantities Installed** opens when a trade our own crew worked on has no quantity yet. It asks for the real quantity installed for each trade. Fill it in and click **Save Quantities**, or click **Skip For Now** and fill it in later on the project's **Labor** tab. How to fill it out is under **Quantities installed** below.
+
 ### Inside a project
 
 Under the project name you see its contract code (C plus a number), and its GC, client and address. Under the address is one row of links: **Open The Project Folder**, **Contract** (when a contract is saved) and **Bid Set Plans** (when the plans the bid was priced from are found; it appears a moment after the page opens). A summary shows **Contract Value**, **Billed To Date**, **Billed, Not Paid**, **Still To Bill**, **Total Cost** and **Projected Profit** with a margin ring: Strong is 20% or more, Fair 10% to 20%, Thin under 10%, Loss below zero. **Where Each $1.00 Of The Contract Goes** splits the contract into subcontractors, vendors, labor and profit. **What Stands Out** points out unpaid invoices, cost running ahead of billing, cost not tied to a trade, and trades losing money.
@@ -47,7 +49,7 @@ The project has these tabs:
 
 - **Trade Overview** — each trade, with its description in small print under the name, its original contract, approved change orders, billing, cost and profit. Trades, change orders and proposals can be added from here.
 - **Change Orders** — change orders and the proposals we write on the change order template.
-- **Labor** — hours from the time clock and the jobsite location.
+- **Labor** — the labor budget in hours for each trade, the quantities installed on a closed project, hours from the time clock and the jobsite location.
 - **Costs & Payables** — subcontractors, vendor invoices, deliveries and labor cost.
 - **Progress Billing** — invoices to the GC, payments, retainage and billing notes.
 - **Documents** — the signed contract or work order (read by AI) with the tentative invoice schedule, the Notice to Owner, files from the lead, and all project documents.
@@ -146,6 +148,7 @@ Applying sets the trades, amounts and retainage from the contract. Trades not on
 - **Status** — Pending, Approved or Rejected.
 - **Approved Date** — required when the status is Approved.
 - **Revenue Change** — the amount. Use a minus sign for a deduct.
+- **Added Hours (Labor Budget)** — optional, office only. The crew hours this change order adds to its trade's labor budget. They count only while the **Status** is Approved. A Project Manager does not see this box and cannot change the hours. A Project Manager on the project can still approve, reject, move to another trade or delete the change order, and its Added Hours follow it.
 
 To read a change order with AI, click **From A Document** (on **Change Orders** or **Trade Overview**), then **Upload Change Order PDF** or **Choose From SharePoint**. Check **CO #**, **Status**, **Approved Date** and **What Changed**. Then, for every line:
 
@@ -478,9 +481,48 @@ On the **Documents** tab, the contract comes first (see Contract and invoice sch
 - Files go into the project's numbered SharePoint folder (contracts in 04. Documents, approved change orders in 03. Change Orders), named with the contract code.
 - **Send For Signature** emails a PDF through DocuSign to up to three signers in order. The signed PDF comes back into the list. When the PDF is a change order that is not approved yet, the office gets the **Change order signed** alert.
 
+### Labor budget
+
+The **Labor** tab starts with **Labor Budget**: one line for each trade, in hours. It shows no pay rates and no labor cost, so everyone who can open the project can read it. The owner, Sub Admins and the Exec Assistant type the numbers; a Project Manager reads them.
+
+- **Budget Hours** — the hours of our own crew the trade should take on this job. Click **Edit** on the trade and type it. Leave it empty for no budget. Added Hours of the trade's approved change orders are added on top, and the line shows both parts.
+- **Hours Worked** — the Time Clock days costed to this project and trade, the same hours the list below adds up. A day counts once the person has clocked out. A supervisor's day (**Whole Job (Supervisors)**) and hours with no trade (**Project-Level (No Trade)**) are shown on their own lines and count against no trade's budget.
+- **Percent Of Budget Used** — Hours Worked divided by the budget. The bar is green, turns amber at 80% and red at 100%. A trade with hours and no Budget Hours says **No Budget**.
+- **Hours Left** — the budget minus Hours Worked. The last line, **Trades With A Budget**, adds the trades up. It says how many hours are left or over across them, and how many trades are over their own budget, so one trade's spare hours never hide another trade's overrun.
+- **Percent Complete** — how far along the trade is, 0 to 100. Click **Edit** and type it; it is dated the day you save it. When a pay application is submitted after you typed it, the trade's percent on the latest submitted application is used instead and the line says **From Pay Application** with its number. That percent is the trade's completed and stored to date divided by its scheduled value, over all the trade's lines, change order lines included. To use your own number again, type it again; it holds until the next pay application is submitted. A pay application that bills nothing on a trade yet does not replace the number you typed for that trade. After a change order is approved, type a new **Percent Complete** for its trade: the last pay application does not include the change order, so its percent is too high until the next application is submitted.
+- **Projected Hours At Finish** — Hours Worked divided by Percent Complete. It is shown once the trade is at least 10% complete.
+- **Over Or Under Budget** — the projected hours compared with the budget, in hours and as a percent. It is red when the projected hours are more than 10% over the budget, and amber when they are over by less.
+
+A project made from a lead starts with every **Budget Hours** empty. The estimate holds prices, and for some trades crew days, but no labor hours, so there is nothing to fill in from. Type the budget for each trade when the job starts.
+
+The owner and the Project Managers on the project get three alerts for a trade, in the bell and by email, each one once:
+
+1. **Labor at 80% of budget** — Hours Worked reached 80% of the budget.
+2. **Labor budget used up** — Hours Worked reached the whole budget.
+3. **Labor projected over budget** — the projected hours are more than 10% over the budget.
+
+The platform checks every hour. A trade with no budget, and an inactive project, raise nothing. A trade that jumps past 100% in one step raises only the second alert. An alert can come again only after the budget was raised (typed higher, or a change order with Added Hours was approved) and the trade is back under the line. This is looked at right when the budget is saved, so hours posted soon after still raise the alert for the new budget. Hours moved to another trade, or a **Percent Complete** corrected, do not bring an alert back: after a correction like that, watch the bar on this tab.
+
+### Quantities installed
+
+When a project is closed, the office types how much of each trade was really installed. With the Time Clock hours this gives the real hours per unit, which the company uses to check future estimates. The card **Quantities Installed** is on the **Labor** tab of a closed project, under the labor budget. It shows hours and quantities only, no pay and no cost, so everyone who can open the project can read it. The owner, Sub Admins and the Exec Assistant type the numbers.
+
+1. Untick **Active** on the project in the **Projects** list. The window **Quantities Installed** opens by itself when a trade with Time Clock hours has no quantity yet. It does not open for a job with no Time Clock hours, or when every quantity is already typed. Later, open the project's **Labor** tab and click **Type Quantities** or **Edit Quantities**.
+2. For each trade, type **Quantity Installed** and choose its **Unit**, for example 1,200 LF of wall or 3,500 SF of ceiling. The first units offered are the ones the Price Calculator uses for that trade. After them come **LF**, **SF**, **SY**, **EA** and **HR**. You may choose any unit on the list.
+3. Leave a quantity empty when it is not known. Click **Save Quantities**.
+
+- **Quantities Missing** — shown on the card of a closed project while a trade our own crew worked on has no quantity.
+- **Time Clock Hours** — the same hours the labor budget counts: the days costed to the trade. A supervisor's whole-job days are not in them.
+- **Hours Per Unit** and **Units Per Hour** — the Time Clock hours divided by the quantity, and the other way round. Hours per unit are shown to four significant digits, so very fast work (a small part of an hour per square foot) is not rounded away.
+- **No Time Clock Hours: No Rate** — a trade done only by subcontractors. A quantity is optional for it and it is never counted as missing.
+- **Company Average** — **Counted** when the trade is in the company average shown in Admin, AI Estimating. **Left Out** shows the owner's reason.
+- **Leave Out** and **Put Back** — owner only. **Leave Out** asks for a **Reason** (an unusual job) and takes this job's trade out of the company average. The quantity and the hours stay, and **Put Back** returns it.
+
+Quantities can be corrected at any time with **Edit Quantities**. A project that is made active again is not counted in the company average until it is closed again; its quantities are kept.
+
 ### Labor and jobsite location
 
-The **Labor** tab lists time clock entries. A supervisor's hours show as **Whole Job**. They count in the project's labor cost and profit, are shown as **Whole Job (Supervisors)** in the cost summary by trade, and are not counted in the warning about cost not tied to a trade. The office can **Edit** or delete one; labor cost updates everywhere. Under **Jobsite Location For The Time Clock**, click **Set From Project Address** (it finds the address on the map; if the map service cannot be reached it says so, try again shortly), or fill **Latitude**, **Longitude** and **Radius (Miles)**, tick **Require Location To Clock In**, and click **Save Location**.
+Below the labor budget, the **Labor** tab lists time clock entries. A supervisor's hours show as **Whole Job**. They count in the project's labor cost and profit, are shown as **Whole Job (Supervisors)** in the cost summary by trade, and are not counted in the warning about cost not tied to a trade. The office can **Edit** or delete one; labor cost updates everywhere. Under **Jobsite Location For The Time Clock**, click **Set From Project Address** (it finds the address on the map; if the map service cannot be reached it says so, try again shortly), or fill **Latitude**, **Longitude** and **Radius (Miles)**, tick **Require Location To Clock In**, and click **Save Location**.
 
 ## Rules And Why
 
@@ -536,3 +578,15 @@ The **Labor** tab lists time clock entries. A supervisor's hours show as **Whole
 - One ticket makes at most one change order, always **Pending**. Why: the same extra work must not be billed twice, and only approved change orders change the contract, which a person decides.
 - **Revenue Change** is never filled in from a ticket. Why: the platform holds no price for extra work; the only rates it holds are employees' pay, which is a cost and not a price.
 - A ticket that has been **Signed** or **Not Signed** for more than 7 days with no change order raises one alert to the owner, once for that ticket. Why: extra work that is not priced and sent is not paid.
+- A trade's labor budget is its **Budget Hours** plus the **Added Hours** of its approved change orders. Pending and rejected change orders add nothing. Why: only approved change orders change the contract, and the budget follows the contract.
+- A trade with no **Budget Hours** has no budget, even when a change order carries Added Hours. Why: hours for the original work would be measured against the change order's hours alone and look far over.
+- A supervisor's whole-job hours and hours with no trade count against no trade's budget. Why: they were never costed to a trade, and guessing a trade would make a budget look used when it is not.
+- A pay application's percent replaces the typed **Percent Complete** only when it was submitted after the percent was typed, and only when it bills something on that trade. Why: the newer of the two is the better picture of the job, and an application that bills only other trades says nothing about this one.
+- **Projected Hours At Finish** is shown only from 10% complete. Why: early on, a few hours divided by a small percent gives a number that means nothing.
+- Each labor budget alert is sent once and comes again only after the budget was raised and the trade is back under the line. This is checked right when the budget is saved. Why: a trade sitting at the line must not send the same alert every hour, and hours corrected up and down must not either.
+- Only the owner, Sub Admins and the Exec Assistant type **Budget Hours**, **Percent Complete** and **Added Hours**. Why: they are the roles that edit a project's trades, and the budget is part of the trade.
+- A Project Manager on the project still approves, rejects, moves or deletes a change order, and its **Added Hours** follow it. Why: those were the Project Manager's change order tasks before, and approving a change order is what makes its hours count.
+- The quantity installed is asked for when a project is closed and a trade our own crew worked on has no quantity, and it can be skipped. Why: the real quantity is only known at the end, and closing a project must never wait for a number.
+- A real rate is the Time Clock hours costed to the trade divided by the quantity installed. A trade with no Time Clock hours has no rate. Why: subcontractors' hours are not on our clock, so there is nothing true to divide.
+- Only a closed project is counted in the company average. Why: on an open job the hours are still growing and the quantity is not final.
+- Only the owner leaves a job out of the company average, with a reason, and nothing is deleted. Why: one unusual job should not move the rate every estimate is checked against, and the reason must stay readable.

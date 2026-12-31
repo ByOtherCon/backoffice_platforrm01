@@ -8,6 +8,8 @@ import { pickFromSharePoint } from '/spPicker.js';
 import { makeClockUi } from '/clockui.js';
 import { makeExtraWork } from '/extrawork.js';
 import { payAppsCard } from '/payapps.js';
+import { laborBudgetCard } from '/laborbudget.js';
+import { askQuantities, quantitiesCard, productionRatesCard } from '/production.js';
 import { ourWaivers, subWaivers, waiverWarning } from '/lienwaivers.js';
 import * as dashboardUi from '/dashboard.js';
 import { phoneTabs, installMobile } from '/mobile.js';
@@ -158,7 +160,7 @@ async function projectsView() {
         h('td', { style: 'white-space:normal;min-width:14rem' }, h('a', { href: '#/projects/' + r.id }, r.name), r.active ? '' : h('div', { style: 'margin:.15rem 0' }, r.state === 'Closed Out' ? h('span', { class: 'pill Approved', title: 'Inactive, nothing owed either way' }, 'Closed Out') : h('span', { class: 'pill Pending', title: 'Inactive: not shown in the active list, but still counted in what is owed' }, ['Inactive', r.owedToUs > 0.004 ? ` · GC owes ${money0(r.owedToUs)}` : '', r.weOwe > 0.004 ? ` · we owe ${money0(r.weOwe)}` : ''].join(''))), codeOf(r) ? h('div', { class: 'muted', style: 'font-size:12px' }, codeOf(r)) : '', r.gc ? h('div', { class: 'muted', style: 'font-size:13px' }, r.gc) : '', r.address ? h('div', { class: 'muted', style: 'font-size:13px' }, r.address) : ''),
         h('td', { class: 'lo2' }, canAdd ? h('input', { type: 'date', value: r.startDate || '', style: 'width:9.5rem', onchange: (e) => guard(err, async () => { await api('PUT', `/projects/${r.id}`, { startDate: e.target.value || null }); render(); })() }) : (r.startDate || '—')),
         ntoCell(r), h('td', { class: 'n' }, usd(r.contract)), h('td', { class: 'n lo2' }, usd(r.billed)), h('td', { class: 'n' }, usd(r.currentlyDue)),
-        h('td', {}, h('input', { type: 'checkbox', checked: r.active, disabled: canAdd ? null : true, title: r.active ? 'Active: untick to close the project' : 'Inactive: tick to reopen', onchange: (e) => { const on = e.target.checked; if (!on && !confirm(`Mark ${r.name} inactive? It leaves the active list; nothing is deleted.`)) { e.target.checked = true; return; } guard(err, async () => { await api('PUT', `/projects/${r.id}`, { active: on }); render(); })(); } }))))))
+        h('td', {}, h('input', { type: 'checkbox', checked: r.active, disabled: canAdd ? null : true, title: r.active ? 'Active: untick to close the project' : 'Inactive: tick to reopen', onchange: (e) => { const on = e.target.checked; if (!on && !confirm(`Mark ${r.name} inactive? It leaves the active list; nothing is deleted.`)) { e.target.checked = true; return; } guard(err, async () => { await api('PUT', `/projects/${r.id}`, { active: on }); await render(); if (!on) await askQuantities({ api, projectId: r.id, projectName: r.name }); })(); } }))))))
       : h('p', { class: 'muted' }, projectsInactive ? 'No projects match.' : 'No active projects match.'));
   }
   draw();
@@ -419,7 +421,8 @@ function tradeOverview(p, canEdit, reload) {
 // (the platform holds no price for extra work), the change order is added as Pending, and the signed ticket goes on it as a PDF.
 function coEditForm(p, reload, co, tradeId = '', ticket = null) {
   const d = ticket?.changeOrderDraft;
-  const f = { number: h('input', { value: co?.number ?? d?.number ?? '' }), desc: d ? h('textarea', { rows: 5, maxlength: 1000, value: d.description }) : h('input', { value: co?.description ?? '' }), trade: h('select', {}, p.trades.map((t) => h('option', { value: t.id }, t.name + (t.description ? ` (${t.description.split('\n')[0].slice(0, 40)})` : '')))), status: h('select', {}, ['Pending', 'Approved', 'Rejected'].map((s) => h('option', { value: s }, s))), date: h('input', { type: 'date', value: co?.approvedDate ?? '' }), amount: h('input', { type: 'number', step: '0.01', value: co?.amount ?? d?.amount ?? '' }) };
+  const f = { number: h('input', { value: co?.number ?? d?.number ?? '' }), desc: d ? h('textarea', { rows: 5, maxlength: 1000, value: d.description }) : h('input', { value: co?.description ?? '' }), trade: h('select', {}, p.trades.map((t) => h('option', { value: t.id }, t.name + (t.description ? ` (${t.description.split('\n')[0].slice(0, 40)})` : '')))), status: h('select', {}, ['Pending', 'Approved', 'Rejected'].map((s) => h('option', { value: s }, s))), date: h('input', { type: 'date', value: co?.approvedDate ?? '' }), amount: h('input', { type: 'number', step: '0.01', value: co?.amount ?? d?.amount ?? '' }),
+    hours: h('input', { type: 'number', step: '0.01', min: '0', value: co?.addedHours ?? '', placeholder: 'Optional' }) };   // Added Hours: crew hours this change order adds to its trade's labor budget once approved (office only)
   if (co) { f.trade.value = co.projectTradeId; f.status.value = co.status; } else if (d?.projectTradeId) f.trade.value = d.projectTradeId; else if (tradeId) f.trade.value = tradeId;
   // none of the ticket's trades is on this project: the list starts on no trade, so the first one is never taken without anyone choosing it
   const noTrade = d && !d.projectTradeId; if (noTrade) { f.trade.prepend(h('option', { value: '' }, 'Choose the trade…')); f.trade.value = ''; }
@@ -429,8 +432,9 @@ function coEditForm(p, reload, co, tradeId = '', ticket = null) {
     if (!f.trade.value) throw new Error('Choose the trade.');
     await api('POST', `/projects/${p.project.id}/extra-work/${ticket.id}/change-order`, { number: f.number.value, description: f.desc.value, projectTradeId: f.trade.value, amount: f.amount.value }); reload();
   }, 'Create Change Order');
-  formModal(co ? `Edit ${co.number}` : 'Add Change Order', [field('CO #', f.number), field('Trade', f.trade), field('Description', f.desc, 'wide'), field('Status', f.status), field('Approved date', f.date), field('Revenue change', f.amount)], async () => {
+  formModal(co ? `Edit ${co.number}` : 'Add Change Order', [field('CO #', f.number), field('Trade', f.trade), field('Description', f.desc, 'wide'), field('Status', f.status), field('Approved date', f.date), field('Revenue change', f.amount), isManager() ? field('Added Hours (Labor Budget)', f.hours) : ''], async () => {
     const body = { number: f.number.value, description: f.desc.value, projectTradeId: f.trade.value, status: f.status.value, approvedDate: f.date.value || null, amount: f.amount.value };
+    if (isManager() && String(f.hours.value) !== String(co?.addedHours ?? '')) body.addedHours = f.hours.value;   // sent only when changed; counts toward the budget only while the change order is Approved
     await api(co ? 'PUT' : 'POST', `/projects/${p.project.id}/change-orders${co ? '/' + co.id : ''}`, body); reload();
   });
 }
@@ -495,7 +499,7 @@ function changeOrders(p, reload) {
   const signedApprove = (c) => proposals.signedApprove(c, err, async (d) => { await api('PUT', `/projects/${p.project.id}/change-orders/${c.id}`, { status: 'Approved', approvedDate: d }); reload(); });
   return h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Change orders'), h('div', { class: 'row', style: 'gap:.5rem' }, h('button', { onclick: fromDoc }, 'From A Document'), h('button', { class: 'primary', onclick: () => edit(null) }, '+ Add change order'))), err,
     p.changeOrders.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['CO #', 'Description', 'Trade', 'Approved date', 'Status'].map((t) => h('th', {}, t)), h('th', { class: 'n' }, 'Revenue change'), h('th', {}, 'File'), h('th'))),
-      h('tbody', {}, p.changeOrders.map((c) => h('tr', { id: 'co-' + c.id }, h('td', {}, c.number), h('td', { style: 'white-space:normal' }, c.description), h('td', {}, c.trade), h('td', {}, c.approvedDate || '—'), h('td', {}, h('span', { class: 'pill ' + c.status }, c.status), proposals.ageText(c) ? h('div', { class: 'muted', style: 'font-size:12px' }, proposals.ageText(c)) : '', proposals.signedNote(c)), h('td', { class: 'n ' + cls(c.amount) }, usd(c.amount)), fileCell(c),
+      h('tbody', {}, p.changeOrders.map((c) => h('tr', { id: 'co-' + c.id }, h('td', {}, c.number), h('td', { style: 'white-space:normal' }, c.description, c.addedHours ? h('div', { class: 'muted', style: 'font-size:12px' }, `Added Hours: ${c.addedHours}${c.status === 'Approved' ? '' : ' (count once approved)'}`) : ''), h('td', {}, c.trade), h('td', {}, c.approvedDate || '—'), h('td', {}, h('span', { class: 'pill ' + c.status }, c.status), proposals.ageText(c) ? h('div', { class: 'muted', style: 'font-size:12px' }, proposals.ageText(c)) : '', proposals.signedNote(c)), h('td', { class: 'n ' + cls(c.amount) }, usd(c.amount)), fileCell(c),
         h('td', {}, c.signedDate ? [signedApprove(c), ' '] : '', h('button', { class: 'small', onclick: () => edit(c) }, 'Edit'), ' ', h('button', { class: 'small danger', onclick: guard(err, async () => { if (confirm(`Delete ${c.number}?`)) { await api('DELETE', `/projects/${p.project.id}/change-orders/${c.id}`); reload(); } }) }, 'Delete'))))),
       h('tfoot', {}, h('tr', { class: 'total' }, h('td', { colspan: 5 }, 'Approved total (updates Trade Overview)'), h('td', { class: 'n' }, usd(p.coTotals.approved)), h('td'), h('td')), h('tr', {}, h('td', { colspan: 5, class: 'muted' }, 'Pending (not yet in contract)'), h('td', { class: 'n muted' }, usd(p.coTotals.pending)), h('td'), h('td'))))) : h('p', { class: 'muted' }, 'No change orders yet.'));
 }
@@ -878,7 +882,7 @@ async function laborTab(p, canEdit, reload) {
       h('div', { class: 'row', style: 'margin-top:.8rem' }, h('button', { onclick: guard(e2, async () => { const g = await api('POST', base + '/locate', { enable: true }); f.lat.value = g.lat; f.lng.value = g.lng; f.req.checked = true; notice(e2, 'Set from the project address, and clock-ins are now limited to the radius.', 'ok'); }) }, 'Set From Project Address'), h('button', { onclick: () => navigator.geolocation?.getCurrentPosition((g) => { f.lat.value = g.coords.latitude.toFixed(6); f.lng.value = g.coords.longitude.toFixed(6); }, () => notice(e2, 'Could not read your location.')) }, 'Use my current location'),
         h('button', { class: 'primary', onclick: guard(e2, async () => { await api('PUT', base, { lat: f.lat.value, lng: f.lng.value, geofenceMiles: f.miles.value, geofenceRequired: f.req.checked }); notice(e2, 'Saved.', 'ok'); }) }, 'Save location')));
   }
-  return h('div', {}, labCard, loc);
+  return h('div', {}, await laborBudgetCard({ api, p, canEdit, reload }), await quantitiesCard({ api, p, canEdit, owner: isSuper(), reload }), labCard, loc);
 }
 
 async function bidFeedCard() {
@@ -2158,7 +2162,7 @@ async function adminCards(group) {
   else if (group === 'company') parts.push(...(await all([isSuper() && usersSection, isSuper() && passwordResetsCard, isSuper() && deletedProjectsCard, (state.user.areas || []).includes('projects') && clockSettingsCard, top && (() => estimating.rulesCard()), top && overheadCard, top && loginTimeCard])));
   else if (group === 'connections') parts.push(...(await all([isSuper() && googleSigninCard, top && bidFeedCard, isSuper() && sharepointCard, isSuper() && quickbooksCard, isSuper() && docusignCard, isSuper() && smsCard])));
   else if (group === 'help') parts.push(...(await helpCards()));
-  else if (group === 'estimating') parts.push(...(await estadmin.adminCards()));
+  else if (group === 'estimating') parts.push(...(await estadmin.adminCards()), await productionRatesCard({ api, owner: isSuper(), render }));
   else if (group === 'ai') { parts.push(await aiCard()); if (isSuper()) parts.push(await aiBilledCard(), await aiReportCard()); }
   return parts;
 }

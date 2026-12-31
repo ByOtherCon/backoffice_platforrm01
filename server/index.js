@@ -58,6 +58,8 @@ import * as lt from './loginTime.js';
 import * as xw from './extraWork.js';
 import * as pa from './payApps.js';
 import * as lw from './lienWaivers.js';
+import * as lb from './laborBudget.js';
+import * as pr from './productionRates.js';
 import { bootstrapOwner, recoverOwner } from './bootstrap.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -154,8 +156,11 @@ route('POST', '/api/projects/:id/extra-work/:tid/void', async ({ user, params, b
 route('GET', '/api/projects/:id/extra-work/:tid/signature', async ({ res, user, params }) => { const s = await onProject(user, params), f = await xw.signatureFile(s.projectId, uuid(params.tid)); res.writeHead(200, fileHead(f)); res.end(f.bytes); return 'sent'; });
 route('GET', '/api/projects/:id/extra-work/:tid/pdf', async ({ res, user, params }) => { const s = await onProject(user, params), f = await xw.pdf(s.projectId, uuid(params.tid)); res.writeHead(200, fileHead(f)); res.end(f.bytes); return 'sent'; });
 route('POST', '/api/projects/:id/extra-work/:tid/change-order', async ({ user, params, body }) => { const s = await onProject(user, params); return xw.createChangeOrder(user, s.projectId, uuid(params.tid), body); });
-route('POST', '/api/projects/:id/change-orders', async ({ user, params, body }) => { await auth.requireProject(user, uuid(params.id)); return pj.addChangeOrder(params.id, body); });
-route('PUT', '/api/projects/:id/change-orders/:cid', async ({ user, params, body }) => { await auth.requireProject(user, uuid(params.id)); await pj.updateChangeOrder(params.id, uuid(params.cid), body); return { ok: true }; });
+// Added Hours on a change order changes a trade's labor budget, so only the roles that edit a project's trades may send it.
+const coHours = (user, body) => { if (body?.addedHours !== undefined && !auth.MANAGE.includes(user.role)) throw new HttpError(403, 'Only the office sets Added Hours on a change order. Save the change order without it.'); };
+// after a change order is saved the trade's budget may be higher: alerts already raised are armed again right away (lb.rearm)
+route('POST', '/api/projects/:id/change-orders', async ({ user, params, body }) => { await auth.requireProject(user, uuid(params.id)); coHours(user, body); const r = await pj.addChangeOrder(params.id, body); await lb.rearm(params.id); return r; });
+route('PUT', '/api/projects/:id/change-orders/:cid', async ({ user, params, body }) => { await auth.requireProject(user, uuid(params.id)); coHours(user, body); await pj.updateChangeOrder(params.id, uuid(params.cid), body); await lb.rearm(params.id); return { ok: true }; });
 route('DELETE', '/api/projects/:id/change-orders/:cid', async ({ user, params }) => { await auth.requireProject(user, uuid(params.id)); await pj.deleteChangeOrder(params.id, uuid(params.cid)); return { ok: true }; });
 // Proposals and change order proposals written on a live project (the official proposal document; Mark Approved adds the change orders).
 route('GET', '/api/projects/:id/proposals', async ({ user, params }) => { await auth.requireProject(user, uuid(params.id)); return ppr.listProposals(params.id); });
@@ -205,6 +210,15 @@ route('GET', '/api/projects/:id/commitments/:cid/waiver-form', async ({ req, res
 route('POST', '/api/projects/:id/invoices/:iid/payments', async ({ user, params, body }) => { await bl.addClientPayment(write(user, params), uuid(params.iid), body); return { ok: true }; });
 route('PUT', '/api/projects/:id/invoices/:iid/payments/:pid', async ({ user, params, body }) => bl.updateClientPayment(write(user, params), uuid(params.iid), uuid(params.pid), body));
 route('DELETE', '/api/projects/:id/invoices/:iid/payments/:pid', async ({ user, params }) => { await bl.deleteClientPayment(write(user, params), uuid(params.iid), uuid(params.pid)); return { ok: true }; });
+// Labor budget: hours against Budget Hours per trade. Hours only (no pay, no cost), so it reads like the Labor tab; typing a budget or a percent is for the roles that edit a project's trades.
+route('GET', '/api/projects/:id/labor-budget', async ({ user, params }) => lb.overview(await view(user, params)));
+// the writes also check the project is there (not deleted), so a save and its answer never disagree
+route('PUT', '/api/projects/:id/labor-budget/:tid', async ({ user, params, body }) => { const id = write(user, params); await auth.requireProject(user, id); return lb.save(id, uuid(params.tid), user, body); });
+// Quantities installed per trade (asked for when a project is closed) and the real hours per unit they make. Hours and quantities only,
+// so they read like the Labor tab; typing a quantity is for the roles that edit a project; leaving a job out of the company average is the owner's.
+route('GET', '/api/projects/:id/quantities', async ({ user, params }) => pr.projectQuantities(await view(user, params)));
+route('PUT', '/api/projects/:id/quantities', async ({ user, params, body }) => { const id = write(user, params); await auth.requireProject(user, id); return pr.saveQuantities(id, user, body); });
+route('PUT', '/api/projects/:id/quantities/:tid/leave-out', async ({ user, params, body }) => { ownerOr(user, 'Only the owner leaves a job out of the company average, or puts it back.'); const id = uuid(params.id); await auth.requireProject(user, id); return pr.leaveOut(id, uuid(params.tid), user, body); });
 route('GET', '/api/projects/:id/costs', async ({ user, params }) => lw.withWaivers(await bl.getCosts(await view(user, params), { rates: auth.SUPER.includes(user.role) })));   // each payment with its lien waiver, each subcontractor with the reminder about their last payment
 route('POST', '/api/projects/:id/commitments', async ({ user, params, body }) => bl.addCommitment(write(user, params), body));
 route('PUT', '/api/projects/:id/commitments/:cid', async ({ user, params, body }) => { await bl.updateCommitment(write(user, params), uuid(params.cid), body); return { ok: true }; });
@@ -552,6 +566,8 @@ route('POST', '/api/estimating/proposal-template', async ({ req, user }) => { au
 route('DELETE', '/api/estimating/proposal-template', async ({ user }) => { auth.requireRole(user, auth.SUPER); return ec.resetTemplate(); });
 // Admin, AI Estimating: the sheet version, the model and effort, the instructions and both templates in one place. The owner changes them.
 route('GET', '/api/estimating/setup', async ({ user }) => { auth.requireRole(user, auth.APPROVERS); return ec.setupInfo(user); });
+// Admin, AI Estimating: Production Rates From Finished Jobs. The same people who see that tab. Hours and quantities only.
+route('GET', '/api/estimating/production-rates', async ({ user }) => { auth.requireRole(user, auth.APPROVERS); return pr.ratesCard(); });
 route('PUT', '/api/estimating/setup/sheet', async ({ user, body }) => { auth.requireRole(user, auth.SUPER); return ec.saveSheetChoice(user, body); });
 route('PUT', '/api/estimating/setup/model', async ({ user, body }) => { auth.requireRole(user, auth.SUPER); await ai.saveEstimateSetup(user, body); return ec.setupInfo(user); });
 // the change order template: used for the proposals and change orders written on a project (the built-in byOther change order template until the owner loads another)
@@ -717,8 +733,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!process.env.DATABASE_URL) { console.error('DATABASE_URL is not set.'); process.exit(1); }
   bootstrapOwner().then((r) => console.log(r.created ? `Created the owner login for ${r.email}. Remove ADMIN_PASSWORD from the host settings now.` : r.reason.startsWith('Set ') ? r.reason : 'Owner login already set up.')).then(() => recoverOwner()).then((r) => r.log && console.log(r.log)).catch((e) => console.error('bootstrap failed', e.message));
   server.listen(port, () => { console.log(`by Other Desk Platform on port ${port}`); bd.startScheduler(); sms.startScheduler(); setTimeout(() => import('./subVerify.js').then((m) => m.fileComplianceDocs()).then((r) => r.filed && console.log(`Filed ${r.filed} compliance document(s) in the Subcontractors folders.`)).catch((e) => console.error('compliance filing', e.message)), 30000); track.startScheduler(); esign.startScheduler(); bd.retierOnce().catch((e) => console.error('retier', e.message)); dc.backfillHashes().then((n) => n && console.log(`Fingerprinted ${n} saved file${n === 1 ? '' : 's'}.`)).catch((e) => console.error('fingerprint', e.message)); tc.ensureDefaultPins().then((n) => n && console.log(`Gave ${n} employee${n === 1 ? '' : 's'} a starter time clock PIN (last 4 of the phone).`)).catch((e) => console.error('default PINs', e.message)); setTimeout(() => folders.syncGcs(), 20000); setInterval(() => folders.syncGcs(), 3600000); setInterval(() => { qbo.status().then((st) => st.connected && st.connectedEnvironment === st.environment ? qbi.sync().then(() => qbc.sync()) : null).catch((e) => console.error('QuickBooks sync', e.message)); }, 3600000); setInterval(() => fu.closeDueCases().catch((e) => console.error('follow-up sweep', e.message)), 3600000); });
-  const watch = () => cp.scan().then(() => cp.scanNtos()).then(() => va.statementReminders()).then(() => rcv.overdueAlerts()).then(() => xw.staleAlerts()).then(() => cp.retryAlerts()).then(() => cp.sendQueued()).then(() => cp.purgeOld()).catch((e) => console.error('compliance scan failed', e.message));
+  const watch = () => cp.scan().then(() => cp.scanNtos()).then(() => va.statementReminders()).then(() => rcv.overdueAlerts()).then(() => xw.staleAlerts()).then(() => lb.budgetAlerts()).then(() => cp.retryAlerts()).then(() => cp.sendQueued()).then(() => cp.purgeOld()).catch((e) => console.error('compliance scan failed', e.message));
   setTimeout(watch, 15_000); setInterval(watch, 6 * 3600_000);
+  setInterval(() => lb.budgetAlerts().catch((e) => console.error('labor budget alerts', e.message)), 3600_000);   // hours are clocked every day: checked every hour, not only with the six-hour scan
   setTimeout(() => avs.compareMissing().then((r) => r.compared && console.log(`Compared ${r.compared} earlier submissions with the AI's proposals.`)).catch((e) => console.error('AI vs submitted backfill failed', e.message)), 20_000);
 }
 

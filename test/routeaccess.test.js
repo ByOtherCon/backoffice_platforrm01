@@ -121,3 +121,38 @@ test('lien waivers: every route is listed here; only the office writes, and a pr
   for (const r of mine.map(at)) { const s = await hit(r, pmCookie); if (r.method === 'GET' && r.pattern.endsWith('/lien-waivers')) assert.equal(s, 200); else assert.equal(s, 403, `project manager ${label(r)}`); }
   await q('DELETE FROM project_members WHERE project_id=$1', [p.id]);
 });
+
+// The labor budget reads like the Labor tab (whoever can open the project) and is written like a project's trades (the office only).
+test('labor budget: both routes are listed here; a stranger, the crew, an estimator and a project manager off the project are refused', async () => {
+  const mine = _routes.filter((r) => /^\/api\/projects\/:id\/labor-budget/.test(r.pattern));
+  assert.deepEqual(mine.map(label).sort(), ['GET /api/projects/:id/labor-budget', 'PUT /api/projects/:id/labor-budget/:tid']);
+  const [gc] = await q(`INSERT INTO gcs(name) VALUES ('Labor Budget Access GC') RETURNING id`), [p] = await q(`INSERT INTO projects_all(name,gc_id,client,address) VALUES ('Labor Budget Access Job',$1,'C','1 Test Way') RETURNING id`, [gc.id]);
+  const at = (r) => ({ ...r, pattern: r.pattern.replace(':id/labor-budget', `${p.id}/labor-budget`) });   // a real project, so the answer is about the person
+  for (const r of mine.map(at)) {
+    assert.equal(await hit(r), 401, `stranger ${label(r)}`);
+    for (const [who, c] of [['crew', empCookie], ['estimator', estCookie], ['project manager not on the project', pmCookie]]) assert.equal(await hit(r, c), 403, `${who} ${label(r)}`);
+  }
+  // on the project, a project manager reads and nothing more; nor may they send Added Hours on a change order
+  const [pm] = await q(`SELECT id FROM app_users WHERE email='pm@x.net'`); await q('INSERT INTO project_members(project_id,user_id) VALUES ($1,$2)', [p.id, pm.id]);
+  for (const r of mine.map(at)) assert.equal(await hit(r, pmCookie), r.method === 'GET' ? 200 : 403, `project manager ${label(r)}`);
+  const co = await fetch(`${base}/api/projects/${p.id}/change-orders`, { method: 'POST', headers: { cookie: pmCookie, 'content-type': 'application/json' }, body: JSON.stringify({ number: 'CO 1', description: 'd', status: 'Pending', amount: 1, addedHours: 40 }) });
+  assert.equal(co.status, 403);
+  await q('DELETE FROM project_members WHERE project_id=$1', [p.id]);
+});
+
+// Quantities installed read like the Labor tab and are typed by the office; leaving a job out of the company average is the owner's
+// alone; the production rates card is for the people who see Admin, AI Estimating (the owner and a Sub Admin).
+test('production rates: every route is listed here; quantities are closed to a stranger, the crew, an estimator and a project manager off the project, and the card to everyone below a Sub Admin', async () => {
+  const mine = _routes.filter((r) => /^\/api\/projects\/:id\/quantities|^\/api\/estimating\/production-rates/.test(r.pattern));
+  assert.deepEqual(mine.map(label).sort(), ['GET /api/estimating/production-rates', 'GET /api/projects/:id/quantities', 'PUT /api/projects/:id/quantities', 'PUT /api/projects/:id/quantities/:tid/leave-out']);
+  const [gc] = await q(`INSERT INTO gcs(name) VALUES ('Production Rates Access GC') RETURNING id`), [p] = await q(`INSERT INTO projects_all(name,gc_id,client,address) VALUES ('Production Rates Access Job',$1,'C','1 Test Way') RETURNING id`, [gc.id]);
+  const at = (r) => ({ ...r, pattern: r.pattern.replace(':id/quantities', `${p.id}/quantities`) });   // a real project, so the answer is about the person
+  for (const r of mine.map(at)) {
+    assert.equal(await hit(r), 401, `stranger ${label(r)}`);
+    for (const [who, c] of [['crew', empCookie], ['estimator', estCookie], ['project manager not on the project', pmCookie]]) assert.equal(await hit(r, c), 403, `${who} ${label(r)}`);
+  }
+  // on the project, a project manager reads the quantities and nothing more
+  const [pm] = await q(`SELECT id FROM app_users WHERE email='pm@x.net'`); await q('INSERT INTO project_members(project_id,user_id) VALUES ($1,$2)', [p.id, pm.id]);
+  for (const r of mine.map(at)) assert.equal(await hit(r, pmCookie), r.method === 'GET' && r.pattern.endsWith('/quantities') ? 200 : 403, `project manager ${label(r)}`);
+  await q('DELETE FROM project_members WHERE project_id=$1', [p.id]);
+});

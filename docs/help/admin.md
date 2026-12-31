@@ -20,7 +20,7 @@ Each section folds away under its own title. Click the title to open or close it
 - **Lists**: everyone who can open Admin. Only the owner sees an employee's pay type and rate.
 - **Company**: the owner sees every card. Sub Admins see **Time Clock Rules**, **Lead Clean-Up Rules**, **Company Overhead** and **Login Time**. Everyone else sees **Time Clock Rules**, read only.
 - **Connections**: the owner sees every card. Sub Admins see **Bid Invitations From Gmail** only.
-- **AI Estimating**: the owner and Sub Admins see every card. Only the owner changes them; Sub Admins see what is in use.
+- **AI Estimating**: the owner and Sub Admins see every card. Only the owner changes them; Sub Admins see what is in use. **Production Rates From Finished Jobs** is worked out by the platform; only the owner leaves a job out of it.
 - **AI**: everyone sees **AI Reading (Receipts, Invoices, Plans)**. Only the owner sees **AI Usage And Spending**.
 - **Help**: everyone who can open Admin.
 
@@ -328,6 +328,20 @@ The Word file for the proposals and change orders written on a project (the Chan
 - The contract sums are filled in from the project: **Original contract amount** (the original amounts of its trades), **Previously approved change orders** (the approved change orders, not counting the ones made from this proposal), **This change order** (the total of the trades) and **Revised contract amount** (the three added up). A sum that is not known shows $_____. A deduct shows with a minus sign.
 - **Load A New Template** loads one. **Back To The Original** goes back to the byOther change order template.
 
+### Production Rates From Finished Jobs (AI Estimating)
+
+The real hours of our own crew per unit installed, from closed projects. Nothing is typed here. The numbers come from the Time Clock hours costed to a trade and the **Quantity Installed** typed when the project was closed (project, **Labor** tab, **Quantities Installed**). The card shows hours and quantities only, no pay and no dollars. The owner and Sub Admins see it.
+
+- **Trade** and **Unit** — one line for each trade and unit. The same trade measured in two units is two lines.
+- **Real Average** — all the hours divided by all the quantity of the jobs counted, so a big job counts for more than a small one. Units per hour is shown under it. Hours per unit are shown to four significant digits, so a very small rate is not rounded away.
+- **Jobs** — how many closed projects are in the average, and how many were left out.
+- **Range (Best To Worst Job)** — the fewest and the most hours per unit on one job, with the project names.
+- **Estimating Rate** — the estimating rate the platform holds in the same unit. Today it reads **No Estimating Rate In This Unit** on every line: the estimating sheet and the Price Calculator give labor as a price per unit or as crew-days, not as hours per unit.
+- **Told To The AI** — **Yes** once the line has at least 3 finished jobs. Below that it reads **Not Yet**.
+- **Show Jobs** — every closed project behind the line, with its quantity, hours and hours per unit. The owner can click **Leave Out** (it asks for a **Reason**) or **Put Back** here. The job's data stays on the project.
+
+Estimate With AI is given the rates marked **Yes** as a check. For each of those trades it works out the labor hours per unit in its own estimate. When they are more than 15% away from the real rate, it adds a flagged item to the preview with both numbers. It never changes the estimating sheet in SharePoint and never changes a price because of a real rate. The estimator decides. A conversation that is already open is told once when the rates change, the same way as for the instructions. Trade names are given to the AI as plain labels on one line.
+
 ### AI Reading (AI)
 
 Shows whether AI reading is connected, the tokens used this month and the documents read. There is no monthly limit on AI use.
@@ -403,6 +417,9 @@ Estimate With AI keeps the plans, the instructions and the conversation in the A
 - Anthropic's billed amount is the real number. The platform figure is shown next to it so a gap is easy to see. Why: Anthropic can apply discounts or change a figure later.
 - Connections is shown only to the Super Admin and Sub Admins. Why: these are company-wide settings.
 - Only the owner chooses the estimating sheet version, the Claude model and effort, the estimating instructions and the two templates, all in Admin, AI Estimating. Sub Admins see them read only; the **Estimate With AI** page only shows what is in use. Why: one person sets what every estimate is priced and written from, in one place.
+- The company's real rate for a trade and unit is all the hours divided by all the quantity of the closed jobs counted, not the plain average of the jobs' rates. Why: a small job with an odd rate should not weigh as much as a large one.
+- Estimate With AI is told a real rate only when at least 3 finished jobs are behind it, and uses it only as a check: it flags a trade whose estimated labor hours per unit are more than 15% away, with both numbers. Why: one or two jobs are not a rate, and a price comes from the estimating sheet, which only the owner changes.
+- The real rates hold hours and quantities only, never pay rates or dollars. Why: they are read by estimators and sent to the AI, and pay is for the owner.
 - When a version of the estimating sheet is chosen, only that file is read; the other files in the folder are ignored until one of them is chosen. If the chosen file is removed, every file is read again and everyone is told. Why: a new version can be put in the folder ahead of time, and an old copy left there can never change a price.
 - Change orders are made on the change order template. Until the owner loads one, the byOther change order template is used, not the proposal template. Why: a change order has its own document (the contract sums and the signatures), and the byOther template is built in.
 - A change order shows the original contract, the change orders approved before it, its own amount and the revised contract. Why: the GC signs for the new contract amount, so it must be on the page.

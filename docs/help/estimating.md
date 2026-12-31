@@ -159,6 +159,7 @@ The **Send Bid Date** bookmark does the same in one click: drag it to your bookm
 4. Each proposal shows as a preview first. Check **How It Was Priced**, the flagged items and **Needs Update**. Click **Open Preview** to see the PDF.
    - **Math Check** under the prices is the platform's own check, with no AI: every line's quantity times its rate, the lines against each trade's price, and every rate the AI says came from the estimating sheet against the numbers on the sheet. What does not match is listed in yellow, and the AI is told so it can send a corrected preview.
    - **Past Jobs Check** under that compares each trade's price per square foot with byOther's past submitted proposals. A price lower than 9 in 10 of those jobs, or higher than 9 in 10 of them, is listed in yellow with what most of them were. Otherwise it names the trades that are in line. A trade it could not compare is listed under **Not compared** with the reason: not enough past jobs, not priced yet, or a title that is not one trade (for example DRYWALL & ACT priced together). It needs the lead's **Square Feet**.
+   - A flagged item may compare labor with **Real Production Rates**: for a trade with at least 3 finished jobs, the AI is told byOther's real crew hours per unit and flags the trade when the labor hours per unit in its estimate are more than 15% away, with both numbers. It is a check only. The price still comes from the estimating sheet, and you decide what to do. The rates are listed in Admin, AI Estimating, **Production Rates From Finished Jobs**.
 5. Click **Create Final Proposal** to save the Word and PDF on the lead as the next version.
 
 The proposal is made on the byOther proposal template (or the one the owner loaded in Admin, **AI Estimating**): a cover page with the project name, the trades, the GC and the site from the lead, then the **Scope of work** pages with one row per trade, its scope lines and its price. A revision shows **Revision N** after the trades on the cover.
@@ -331,6 +332,7 @@ A saved lead opens with its old boxes moved into the new ones where that can be 
 ## Rules And Why
 
 - Every lead needs a verified Florida project address. Why: this system is for Florida projects only, and the address carries over to the project.
+- A real production rate from finished jobs is only a check on the AI's labor. It never changes a price or the estimating sheet. Why: prices come from the one sheet the owner chose, and a rate from a few finished jobs is a reason to look, not a new price.
 - An invitation link is required when the source is Building Connected or GC Bid Portal. Why: the estimator must be able to open the invitation.
 - A lead must have a bid due date before it is accepted. Why: the trackers, clean-up and calendar all run on that date.
 - Only accepting a lead makes someone its estimator. Why: reviewing or fixing a date should not hand the job to the person who did it.

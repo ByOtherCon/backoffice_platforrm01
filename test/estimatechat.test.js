@@ -472,10 +472,10 @@ test('Admin, AI Estimating: the model and effort are chosen in one place; only t
 
 // ---------------------------------------------------------------- sheet zoom
 // made-up sheets, 36 x 24 inches: a border, a few dimension notes in small text, and the sheet number in the title block
-const sheetSet = async (codes, { size = [2592, 1728], onlyCorner = [], each = false, title = null } = {}) => {   // each: every page differs on its left side too; title(code): the sheet title printed on the page
+const sheetSet = async (codes, { size = [2592, 1728], onlyCorner = [], each = false, title = null, note = 'GWB PARTITION TYPE P' } = {}) => {   // each: every page differs on its left side too; title(code): the sheet title printed on the page
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib'); const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica);
   for (const c of codes) { const [w, h] = size, p = d.addPage(size), corner = onlyCorner.includes(c);
-    if (!corner) { p.drawRectangle({ x: 36, y: 36, width: w - 72, height: h - 72, borderColor: rgb(0, 0, 0), borderWidth: 2 }); for (let i = 0; i < 24; i++) p.drawText(`${10 + i}'-${i % 12}" GWB PARTITION TYPE P${i % 5}`, { x: 80 + (i % 6) * (w / 6.5), y: h - 120 - Math.floor(i / 6) * (h / 4.6), size: 6.75, font: f }); }
+    if (!corner) { p.drawRectangle({ x: 36, y: 36, width: w - 72, height: h - 72, borderColor: rgb(0, 0, 0), borderWidth: 2 }); for (let i = 0; i < 24; i++) p.drawText(`${10 + i}'-${i % 12}" ${note}${i % 5}`, { x: 80 + (i % 6) * (w / 6.5), y: h - 120 - Math.floor(i / 6) * (h / 4.6), size: 6.75, font: f }); }
     else p.drawText('GENERAL NOTES: SEE SPECIFICATIONS', { x: 60, y: h - 90, size: 9, font: f });
     if (each) p.drawText(`KEY PLAN ${c}`, { x: 80, y: 70, size: 11, font: f });
     if (title?.(c)) p.drawText(title(c), { x: w - 640, y: 112, size: 12, font: f });
@@ -976,12 +976,15 @@ test('the Plumbing sheets of a set of ordinary size are read only while Plumbing
   assert.deepEqual(plans.plSheets(codes0, [, PL, , 'MECHANICAL PLAN', PL, PL, 'FIRE PROTECTION PLUMBING', 'GWB PARTITION', { text: 'PLUMBING DEMOLITION PLAN', title: 'PLUMBING DEMOLITION PLAN' }]), [4, 5]);   // P-0 is before the last A sheet; P-3 does not say plumbing; P-4 is a demolition plan
   assert.deepEqual(plans.plSheets(codes0), []); assert.deepEqual(plans.plSheets([null, null, null, 'P-1', null, null], [, , , PL]), []);   // too few sheet numbers read: not trusted
   assert.deepEqual(plans.meSheets(codes0, [, PL, , 'MECHANICAL PLAN', PL, PL]), [3]);   // the mechanical and electrical rule is as it was
+  // the page's own title must say plumbing: a note about plumbing on a sheet numbered P for something else does not count, and such a title keeps the page
+  const says = (text, title) => plans.plSheets(['A-1', 'P-1'], [, { text, title }]);
+  assert.deepEqual([says('PLUMBING FLOOR PLAN NOTES', 'PLUMBING FLOOR PLAN'), says('PARTITION TYPES TYPE 4 PLUMBING CHASE WALL', 'PARTITION TYPES'), says('ENLARGED TOILET PLAN SANITARY NAPKIN DISPOSAL ALL PLUMBING FIXTURES BY OTHERS', 'ENLARGED TOILET PLAN'), says('PLUMBING AND PAVING PLAN', 'PLUMBING AND PAVING PLAN')], [[1], [], [], []]);
   await q(`INSERT INTO trades(name,sort) VALUES ('Plumbing',7),('Painting',6) ON CONFLICT (name) DO NOTHING`);
   const tradeId = async (name) => (await q('SELECT id FROM trades WHERE name=$1', [name]))[0].id, plumb = await tradeId('Plumbing'), paint = await tradeId('Painting');
   const title = (c) => (c === 'P-900' ? 'PLUMBING DEMOLITION PLAN' : /^P/.test(c) ? 'PLUMBING FLOOR PLAN' : meTitle(c));
   const codes = ['G-001', 'A-100', 'A-101', 'M-100', 'P-100', 'P-101', 'E-100', 'PL-200', 'FP-100', 'P-900'];
-  const bytes = await sheetSet(codes, { size: [1224, 792], each: true, title }), fileSha = shaOf(bytes), MAIN = 'Office BID SET.pdf', PLF = 'Office BID SET (Plumbing sheets).pdf';
-  const TOLD = `${MAIN}: the mechanical and electrical sheets were left out (M-100 and E-100; 2 of 10 pages), as byOther's rule says. If the estimate needs one of them (ductwork to take out, a slab to cut for a trench or a floor box), look at it with zoom_sheet: give this file, page 1 and the sheet number. Its Plumbing sheets (P-100, P-101 and PL-200; 3 of 10 pages) are kept in a file of their own, which is attached only while Plumbing is one of the trades on this lead, as byOther's rule says. If the estimate needs one of them while it is not, look at it with zoom_sheet: give this file, page 1 and the sheet number.`;
+  const bytes = await sheetSet(codes, { size: [1224, 792], each: true, title, note: 'TYPE L COPPER RUN ' }), fileSha = shaOf(bytes), MAIN = 'Office BID SET.pdf', PLF = 'Office BID SET (Plumbing sheets).pdf';
+  const TOLD = `${MAIN}: the mechanical and electrical sheets were left out (M-100 and E-100; 2 of 10 pages), as byOther's rule says. If the estimate needs one of them (ductwork to take out, a slab to cut for a trench or a floor box), look at it with zoom_sheet: give this file, page 1 and the sheet number. Its Plumbing sheets (P-100, P-101 and PL-200; 3 of 10 pages) are kept in a file of their own, which is attached only while Plumbing is one of the trades on this lead, as byOther's rule says. If the estimate needs one of them while it is not (fixtures or piping to take out, a slab to saw-cut or trench for piping under it), look at it with zoom_sheet: give this file, page 1 and the sheet number.`;
   const ADDED = `${MAIN}: its Plumbing sheets (P-100, P-101 and PL-200) are attached in a file of their own (${PLF}), because Plumbing is one of the trades on this lead.`;
 
   // a lead priced without Plumbing: the Plumbing sheets are not sent
@@ -1012,6 +1015,9 @@ test('the Plumbing sheets of a set of ordinary size are read only while Plumbing
     let t = await z.sheet({ file: MAIN, page: 1, sheet: 'P-101' }); assert.match(t.text, /^Sheet P-101, page 2 of Office BID SET \(Plumbing sheets\)\.pdf, /); assert.ok(!/left out/.test(t.text.split('\n')[0]));
     t = await z.sheet({ file: PLF, page: 3 }); assert.match(t.text, /^Sheet PL-200, page 3 of Office BID SET \(Plumbing sheets\)\.pdf, /);
     t = await z.sheet({ file: PLF, page: 1, sheet: 'M-100' }); assert.match(t.text, /^Sheet M-100, page 4 of the file Office BID SET\.pdf, a sheet that was left out of what you were given, /);
+    // the set and its Plumbing file are one plan file: a name written loosely, or wrongly, still means the set
+    t = await z.sheet({ file: 'Office BID SET', page: 2 }); assert.match(t.text, /^Sheet A-100, page 2 of Office BID SET\.pdf, /); assert.ok(!/close-up 1 of \d+ of|of Office BID SET\.pdf, close-up/.test(t.blocks[0].text));
+    assert.match((await z.sheet({ file: 'Plans', page: 1, sheet: 'PL-200' })).text, /^Sheet PL-200, page 3 of Office BID SET \(Plumbing sheets\)\.pdf, /);
   } finally { await z.close(); }
   // Plumbing unselected again: a conversation that has the Plumbing file keeps it; a new conversation does not get it
   await q('DELETE FROM opportunity_considered_trades WHERE opportunity_id=$1 AND trade_id=$2', [lead, plumb]);
@@ -1022,20 +1028,57 @@ test('the Plumbing sheets of a set of ordinary size are read only while Plumbing
   await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead, plumb]);
   r = await plans.preparePlans(lead, () => {}, new Map([[fileSha, MAIN]])); assert.deepEqual(r.docs.map((y) => [y.name, y.sha256 === fileSha, y.pages]), [[MAIN, true, 10]]);
 
+  // Plan files read before the Plumbing rule are looked at once more. A conversation that has the earlier form (without the mechanical
+  // and electrical sheets only, Plumbing sheets still in it) keeps that form and is not given the pages twice; a new conversation gets the smaller set.
+  const lead5 = await newLead('Old Plans Job', 'plo5'); await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead5, paint]);
+  const bytes5 = Buffer.concat([bytes, Buffer.from(' ')]), sha5 = shaOf(bytes5); assert.equal((await call('POST', `/api/opportunities/${lead5}/plans`, bytes5, est, 'Older BID SET.pdf')).status, 200);
+  r = await plans.preparePlans(lead5); const now5 = (await q('SELECT source_key, docs FROM plan_sources WHERE opportunity_id=$1', [lead5]))[0], m5 = now5.docs[0];
+  assert.deepEqual([now5.docs.map((x) => [!!x.pl, x.plr, typeof x.was]), m5.was !== m5.sha256], [[[false, 1, 'string'], [true, 1, 'string']], true]);
+  const oldForm = [{ sha256: m5.was, name: m5.name, size: 1000, pages: 8, map: [1, 2, 3, 5, 6, 8, 9, 10], total: 10, srcSha: sha5, srcSize: bytes5.length, out: [{ page: 4, sheet: 'M-100' }, { page: 7, sheet: 'E-100' }] }];
+  await q(`INSERT INTO ai_files(sha256,file_id,name,size) VALUES ($1,'file_older_form','Older BID SET.pdf',1000) ON CONFLICT (sha256) DO NOTHING`, [m5.was]);
+  const asRead = (docs5) => q('UPDATE plan_sources SET docs=$3 WHERE opportunity_id=$1 AND source_key=$2', [lead5, now5.source_key, JSON.stringify(docs5)]);
+  await asRead(oldForm); await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead5, plumb]);
+  r = await plans.preparePlans(lead5, () => {}, new Map([[m5.was, m5.name]]));   // the conversation that has the earlier form, Plumbing now selected
+  assert.deepEqual(r.docs.map((y) => [y.sha256 === m5.was, y.pages, y.fileId, y.map, y.out]), [[true, 8, 'file_older_form', [1, 2, 3, 5, 6, 8, 9, 10], [{ page: 4, sheet: 'M-100' }, { page: 7, sheet: 'E-100' }]]]); assert.deepEqual(r.notes, []);
+  assert.deepEqual((await q('SELECT docs FROM plan_sources WHERE opportunity_id=$1', [lead5]))[0].docs.map((x) => [x.sha256, !!x.pl, x.plr]), now5.docs.map((x) => [x.sha256, !!x.pl, 1]));   // worked out again, once
+  const steps5 = []; r = await plans.preparePlans(lead5, (m) => steps5.push(m)); assert.deepEqual([steps5, r.docs.map((y) => [y.sha256, y.pages])], [[], [[m5.sha256, 5], [now5.docs[1].sha256, 3]]]);   // a new conversation
+  // the same for a file that was sent whole: looked at once more; the conversation that has it whole keeps it whole
+  await asRead([{ sha256: sha5, name: m5.name, size: bytes5.length, pages: 10, me: 1 }]); await q(`INSERT INTO ai_files(sha256,file_id,name,size) VALUES ($1,'file_older_whole','Older BID SET.pdf',$2) ON CONFLICT (sha256) DO NOTHING`, [sha5, bytes5.length]);
+  r = await plans.preparePlans(lead5, () => {}, new Map([[sha5, m5.name]])); assert.deepEqual(r.docs.map((y) => [y.sha256 === sha5, y.pages]), [[true, 10]]);
+  await q('DELETE FROM opportunity_considered_trades WHERE opportunity_id=$1 AND trade_id=$2', [lead5, plumb]);
+  r = await plans.preparePlans(lead5); assert.deepEqual(r.docs.map((y) => [y.sha256, y.pages]), [[m5.sha256, 5]]);
+
   // a file that is nothing but Plumbing sheets: not sent without Plumbing (its sheets can be zoomed), sent as the Plumbing file with it
   const lead2 = await newLead('Plumb Only Job', 'plo2'); await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead2, paint]);
-  assert.equal((await call('POST', `/api/opportunities/${lead2}/plans`, await sheetSet(['P-1', 'P-2', 'P-3'], { size: [1224, 792], each: true, title }), est, 'Pipes BID SET.pdf')).status, 200);
+  assert.equal((await call('POST', `/api/opportunities/${lead2}/plans`, await sheetSet(['P-1', 'P-2', 'P-3'], { size: [1224, 792], each: true, title, note: 'TYPE L COPPER RUN ' }), est, 'Pipes BID SET.pdf')).status, 200);
   r = await plans.preparePlans(lead2); assert.deepEqual([r.docs.length, r.ghosts.map((g) => [g.name, g.pages, g.total, g.what])], [0, [['Pipes BID SET.pdf', 0, 3, 'Plumbing sheets']]]);
-  assert.deepEqual(r.notes, ['Pipes BID SET.pdf: all 3 of its pages are Plumbing sheets (P-1, P-2 and P-3), so the file itself was not sent, as byOther\'s rule says: its sheets are attached, in a file of their own, only while Plumbing is one of the trades on this lead. If the estimate needs one of them while it is not, look at it with zoom_sheet: give this file, page 1 and the sheet number.']);
+  assert.deepEqual(r.notes, ['Pipes BID SET.pdf: all 3 of its pages are Plumbing sheets (P-1, P-2 and P-3), so the file itself was not sent, as byOther\'s rule says. Its Plumbing sheets are attached, in a file of their own, only while Plumbing is one of the trades on this lead. If the estimate needs a sheet that is not attached (fixtures or piping to take out, a slab to saw-cut or trench for piping under it), look at it with zoom_sheet: give this file, page 1 and the sheet number.']);
   z = pz.zoomSession(lead2, [...r.docs, ...r.ghosts]);
   try { assert.equal(await msgOf(z.sheet({ file: 'Pipes BID SET.pdf', page: 1 })), 'Pipes BID SET.pdf was not sent to you: all its pages are Plumbing sheets. To look at one, give "sheet" as its number: P-1, P-2 and P-3.');
     assert.match((await z.sheet({ file: 'Pipes BID SET.pdf', page: 1, sheet: 'P-2' })).text, /^Sheet P-2, page 2 of the file Pipes BID SET\.pdf, a sheet that was left out of what you were given, /); } finally { await z.close(); }
   await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead2, plumb]);
   n = uploads.length; r = await plans.preparePlans(lead2); assert.equal(uploads.length, n); assert.deepEqual(r.docs.map((y) => [y.name, y.pages]), [['Pipes BID SET (Plumbing sheets).pdf', 3]]); assert.equal(r.ghosts.length, 1);
+  // with its Plumbing file attached, a sheet asked for under the name of the file that was not sent is shown from the Plumbing file
+  z = pz.zoomSession(lead2, [...r.docs, ...r.ghosts]);
+  try { assert.match((await z.sheet({ file: 'Pipes BID SET.pdf', page: 1, sheet: 'P-2' })).text, /^Sheet P-2, page 2 of Pipes BID SET \(Plumbing sheets\)\.pdf, /);
+    assert.equal(await msgOf(z.sheet({ file: 'Pipes BID SET.pdf', page: 1, sheet: 'A-9' })), 'Pipes BID SET.pdf was not sent to you: all its pages are Plumbing sheets. Its Plumbing sheets are attached as Pipes BID SET (Plumbing sheets).pdf: zoom that file for those.');
+    assert.match((await z.sheet({ file: 'Pipes BID SET', page: 3 })).text, /^Sheet P-3, page 3 of Pipes BID SET \(Plumbing sheets\)\.pdf, /); } finally { await z.close(); }
+
+  // a file that is nothing but mechanical, electrical and Plumbing sheets: not sent; with Plumbing its Plumbing file is attached, and each kind of sheet is found
+  const lead4 = await newLead('MEP Only Job', 'plo4'); await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead4, paint]);
+  assert.equal((await call('POST', `/api/opportunities/${lead4}/plans`, await sheetSet(['M-1', 'P-1', 'E-1'], { size: [1224, 792], each: true, title, note: 'TYPE L COPPER RUN ' }), est, 'MEP BID SET.pdf')).status, 200);
+  r = await plans.preparePlans(lead4); assert.deepEqual([r.docs.length, r.ghosts.map((g) => [g.name, g.what])], [0, [['MEP BID SET.pdf', 'mechanical, electrical and Plumbing sheets']]]);
+  assert.deepEqual(r.notes, ['MEP BID SET.pdf: all 3 of its pages are mechanical, electrical and Plumbing sheets (M-1, P-1 and E-1), so the file itself was not sent, as byOther\'s rule says. Its Plumbing sheets (P-1) are attached, in a file of their own, only while Plumbing is one of the trades on this lead. If the estimate needs a sheet that is not attached (ductwork, fixtures or piping to take out, a slab to saw-cut or trench for piping under it), look at it with zoom_sheet: give this file, page 1 and the sheet number.']);
+  await q('INSERT INTO opportunity_considered_trades(opportunity_id,trade_id) VALUES ($1,$2)', [lead4, plumb]);
+  r = await plans.preparePlans(lead4); assert.deepEqual(r.docs.map((y) => [y.name, y.pages, y.out]), [['MEP BID SET (Plumbing sheets).pdf', 1, [{ page: 1, sheet: 'M-1' }, { page: 3, sheet: 'E-1' }]]]);
+  z = pz.zoomSession(lead4, [...r.docs, ...r.ghosts]);
+  try { assert.match((await z.sheet({ file: 'MEP BID SET.pdf', page: 1, sheet: 'P-1' })).text, /^Sheet P-1, page 1 of MEP BID SET \(Plumbing sheets\)\.pdf, /);
+    assert.match((await z.sheet({ file: 'MEP BID SET.pdf', page: 1, sheet: 'M-1' })).text, /^Sheet M-1, page 1 of the file MEP BID SET\.pdf, a sheet that was left out of what you were given, /);
+    assert.equal(await msgOf(z.sheet({ file: 'MEP BID SET.pdf', page: 1 })), 'MEP BID SET.pdf was not sent to you: all its pages are mechanical, electrical and Plumbing sheets. Its Plumbing sheets are attached as MEP BID SET (Plumbing sheets).pdf: zoom that file for those. To look at one of the others, give "sheet" as its number: M-1 and E-1.'); } finally { await z.close(); }
 
   // a set with no Plumbing sheet the rule is sure of is sent as before
   const lead3 = await newLead('No Pipes Job', 'plo3');
-  assert.equal((await call('POST', `/api/opportunities/${lead3}/plans`, await sheetSet(['G-001', 'A-100', 'P-100', 'A-200'], { size: [1224, 792], each: true, title }), est, 'Plain BID SET.pdf')).status, 200);
+  assert.equal((await call('POST', `/api/opportunities/${lead3}/plans`, await sheetSet(['G-001', 'A-100', 'P-100', 'A-200'], { size: [1224, 792], each: true, title, note: 'TYPE L COPPER RUN ' }), est, 'Plain BID SET.pdf')).status, 200);
   r = await plans.preparePlans(lead3); assert.deepEqual(r.docs.map((y) => [y.name, y.pages, y.me, y.srcSha]), [['Plain BID SET.pdf', 4, 1, undefined]]); assert.deepEqual(r.notes, []);   // P-100 is before the last architectural sheet
 });
 

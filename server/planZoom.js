@@ -97,7 +97,11 @@ export function pickDoc(docs, file, sheet = null) {
     let pool = has(hit).length && !marked ? has(hit) : hit; if (pool.length > 1) { const by = pool.filter((d) => !!d.revision === marked); if (by.length) pool = by; }
     hit = [has(pool).at(-1) ?? pool.filter((d) => !d.ghost).at(-1) ?? pool.at(-1)]; }
   if (!hit.length && want) hit = docs.filter((d) => clean(d.name).includes(want) || want.includes(clean(d.name)));
-  const sent = docs.filter((d) => !d.ghost);
+  // a set and its own Plumbing file (plans.js) are one plan file: a name that fits both, or no name that fits, means the set
+  // (when the set itself was not sent, its Plumbing file)
+  const sets = (l) => { const m = l.filter((d) => !d.ghost && !(d.pl && !d.part)), s = l.filter((d) => !d.ghost); return m.length === 1 ? m : !m.length && s.length === 1 ? s : l; };
+  if (hit.length > 1) hit = sets(hit);
+  const sent = sets(docs.filter((d) => !d.ghost));
   return hit.length === 1 ? hit[0] : sent.length === 1 ? sent[0] : docs.length === 1 ? docs[0] : null;
 }
 const PART_RE = /^(.*) \(pages (\d+)-(\d+) of (\d+)\)\.pdf$/i;   // a large set is sent in parts named like this (plans.js)
@@ -205,9 +209,12 @@ export function zoomSession(opportunityId, docs, { used = 0, onStep = () => {} }
       const outs = listed.filter((o) => !sentAt(o.page)), sentHits = want ? listed.filter((o) => sameSheet(want, o.sheet) && sentAt(o.page)) : [];
       const outHits = want ? outs.filter((o) => sameSheet(want, o.sheet)) : [], leftOut = outHits.length === 1 ? outHits[0] : outHits.find((o) => o.page === pageNo) ?? null;
       if (outHits.length > 1 && !leftOut) throw no(`Sheet ${want} is on ${outHits.length} of the pages left out of what you were given: pages ${list(outHits.map((o) => o.page))} of the plan file. Call again with "sheet" ${want} and "page" as one of those numbers.`);
-      if (d.ghost && !leftOut) { const nums = `${list([...new Set(outs.map((o) => o.sheet))].slice(0, 40))}${outs.length > 40 ? ' and more' : ''}`;
-        throw no(d.same ? `${d.name} was not sent to you: apart from its mechanical and electrical sheets it is the same as ${d.same}. For its other sheets, zoom ${d.same}. To look at one of its mechanical or electrical sheets, give "sheet" as its number: ${nums}.`
-          : `${d.name} was not sent to you: all its pages are ${d.what ?? 'mechanical and electrical sheets'}. To look at one, give "sheet" as its number: ${nums}.`); }
+      // a sheet of a file that was not sent, asked for by its number, that is in the file's attached Plumbing file: shown from there (below)
+      if (d.ghost && !leftOut && !sentHits.length) { const nums = `${list([...new Set(outs.map((o) => o.sheet))].slice(0, 40))}${outs.length > 40 ? ' and more' : ''}`, kinds = d.what ?? 'mechanical and electrical sheets';
+        const twins = [...new Set(listed.map((o) => twinOf(o.page)?.name).filter(Boolean))], inTwin = twins.length ? ` Its Plumbing sheets are attached as ${list(twins)}: zoom that file for those.` : '';
+        const ask = outs.length ? ` To look at one of ${d.same ? (d.what ? 'those sheets' : 'its mechanical or electrical sheets') : 'the others'}, give "sheet" as its number: ${nums}.` : '';
+        throw no(d.same ? `${d.name} was not sent to you: apart from its ${kinds} it is the same as ${d.same}. For its other sheets, zoom ${d.same}.${inTwin}${ask}`
+          : `${d.name} was not sent to you: all its pages are ${kinds}.${inTwin}${outs.length ? (twins.length ? ask : ` To look at one, give "sheet" as its number: ${nums}.`) : ''}`); }
       if (!leftOut && d.pages && pageNo > d.pages) throw no(`${d.name} has ${d.pages} page${d.pages === 1 ? '' : 's'}. Give a page from 1 to ${d.pages}.`);
       await sweep();
       const src = await pdfFor(d);
@@ -217,7 +224,7 @@ export function zoomSession(opportunityId, docs, { used = 0, onStep = () => {} }
       const given = d.map ? d.map[pageNo - 1] : src.first + pageNo - 1, sentHit = leftOut || outHits.length ? null : sentHits.find((o) => o.page === given) ?? sentHits[0] ?? null;
       const pageAt = leftOut ? leftOut.page : sentHit ? sentHit.page : given;
       // With more than one plan file (an original and a revised set, an addendum), every result and every close-up says which file it is from.
-      const setOf = (x) => [x.src, x.entry ?? '', x.part ? PART_RE.exec(x.name)?.[1] ?? x.name : x.name, !!x.revision].join('|'), many = new Set(docs.map(setOf)).size > 1, rev = d.revision ? ' (revised plans)' : '';
+      const setOf = (x) => [x.src, x.entry ?? '', x.part ? PART_RE.exec(x.name)?.[1] ?? x.name : x.srcSha ?? x.sha256 ?? x.name, !!x.revision].join('|'), many = new Set(docs.map(setOf)).size > 1, rev = d.revision ? ' (revised plans)' : '';
       // where a page of the file is, in the words the AI knows: the page of the document it has; for a part of a large set, the page of the whole set too
       const where = (p) => {
         if (src.whole) { const i = d.map ? d.map.indexOf(p) : p - 1, y = i >= 0 ? null : twinOf(p); return i >= 0 ? `page ${i + 1} of ${d.name}${rev}` : y ? `page ${y.map.indexOf(p) + 1} of ${y.name}${rev}` : `page ${p} of the file ${src.name}${rev}, a sheet that was left out of what you were given`; }

@@ -105,8 +105,8 @@ const ME_SAYS = { M: /\b(MECHANICAL|HVAC|DUCTWORK|VENTILATION|AIR (HANDLING|DIST
 const ME_KEEP = /\b((EXTERIOR|INTERIOR|BUILDING) ELEVATIONS?|MILLWORK|CASEWORK|EXISTING CONDITIONS|DEMOLITION (FLOOR |CEILING )?(PLANS?|NOTES)|PLUMBING (FLOOR )?(PLANS?|RISERS?|FIXTURES?|SCHEDULES?|DETAILS|NOTES)|SANITARY|DOMESTIC WATER|(FOOD ?SERVICE|KITCHEN) EQUIPMENT (FLOOR )?(PLANS?|LAYOUTS?))\b/;
 const KEEP_TITLE = /\b(DEMO(LITION)?|REMOVALS?|EXISTING|ELEVATIONS?|PLUMBING|MILLWORK|CASEWORK|SANITARY|WASTE|DOMESTIC|EQUIPMENT (FLOOR )?(PLANS?|LAYOUTS?))\b/;
 // texts[i]: what page i says, { text, title } (sheetMap) or one string for both.
-function ruleSheets(codes, texts, SAYS, KEEP, TITLE) {
-  const sure = (x, t) => { const text = typeof t === 'string' ? t : t?.text || '', title = typeof t === 'string' ? t : t?.title || ''; return SAYS[x].test(text) && !KEEP.test(text) && !TITLE.test(title); };
+function ruleSheets(codes, texts, SAYS, KEEP, TITLE, inTitle = false) {   // inTitle: the page's title lettering must say it, not a note somewhere on the page
+  const sure = (x, t) => { const text = typeof t === 'string' ? t : t?.text || '', title = typeof t === 'string' ? t : t?.title || ''; return SAYS[x].test(inTitle ? title : text) && !KEEP.test(text) && !TITLE.test(title); };
   const disc = (codes || []).map(discipline), read = disc.filter(Boolean).length;
   if (!disc.length || read * 10 < disc.length * 6) return [];
   let lastCore = -1; disc.forEach((x, i) => { if (x === 'A' || x === 'S') lastCore = i; });
@@ -116,13 +116,14 @@ export const meSheets = (codes, texts = []) => ruleSheets(codes, texts, ME_SAYS,
 // The owner's rule for Plumbing in a set that is not split: the Plumbing sheets (sheet numbers P-... or PL-...) are read by the AI only
 // while Plumbing is one of the trades on the lead, so that it does not read, and the company does not pay for, sheets of a trade that is
 // not being priced. They are taken out of the file the same careful way as the mechanical and electrical sheets (own sheet number,
-// after the last architectural or structural sheet, the page itself says plumbing, and nothing on it says demolition, existing
-// conditions, elevations, millwork or a kitchen equipment plan; in doubt the page stays), and kept as a file of their own, which is
+// after the last architectural or structural sheet, the page's own title says plumbing (a note about plumbing on a partition or
+// paving sheet numbered P does not count), and nothing on it says demolition, existing conditions, elevations, millwork or a kitchen
+// equipment plan; in doubt the page stays), and kept as a file of their own, which is
 // attached only while Plumbing is one of the lead's trades (preparePlans). Returns the page indexes.
-const PL_WORDS = /\b(PLUMBING|SANITARY|DOMESTIC (WATER|COLD|HOT)|WASTE (AND|&) VENT|STORM (DRAIN(AGE)?|WATER|PIPING)|GAS PIPING)\b/, PL_SAYS = { P: PL_WORDS, PL: PL_WORDS };
+const PL_WORDS = /\b(PLUMBING|SANITARY (PIPING|RISERS?|PLANS?|WASTE|SEWER|DRAIN(AGE)?)|DOMESTIC (WATER|COLD|HOT)|WASTE (AND|&) VENT|STORM (DRAIN(AGE)?|WATER|PIPING)|GAS PIPING)\b/, PL_SAYS = { P: PL_WORDS, PL: PL_WORDS };
 const PL_KEEP = /\b((EXTERIOR|INTERIOR|BUILDING) ELEVATIONS?|MILLWORK|CASEWORK|EXISTING CONDITIONS|DEMOLITION (FLOOR |CEILING )?(PLANS?|NOTES)|(FOOD ?SERVICE|KITCHEN) EQUIPMENT (FLOOR )?(PLANS?|LAYOUTS?))\b/;
-const PL_KEEP_TITLE = /\b(DEMO(LITION)?|REMOVALS?|EXISTING|ELEVATIONS?|MILLWORK|CASEWORK|EQUIPMENT (FLOOR )?(PLANS?|LAYOUTS?))\b/;
-export const plSheets = (codes, texts = []) => ruleSheets(codes, texts, PL_SAYS, PL_KEEP, PL_KEEP_TITLE);
+const PL_KEEP_TITLE = /\b(DEMO(LITION)?|REMOVALS?|EXISTING|ELEVATIONS?|MILLWORK|CASEWORK|EQUIPMENT (FLOOR )?(PLANS?|LAYOUTS?)|PARTITIONS?|WALL TYPES?|FINISH(ES)?|PAVING|PAVEMENT|GRADING|SITE PLAN|PHOTOMETRICS?)\b/;
+export const plSheets = (codes, texts = []) => ruleSheets(codes, texts, PL_SAYS, PL_KEEP, PL_KEEP_TITLE, true);
 // Layers switched off in the file (a CAD or Bluebeam export with a hidden alternate or demolition layer) come back on when pages are
 // copied into a new PDF, so such a file is not rebuilt. The same for layers shown or hidden by a rule in the file (/AS).
 function hiddenLayers(src) {
@@ -255,13 +256,23 @@ export async function preparePlans(opportunityId, onStep = () => {}, held = null
   // A file that was sent whole before the mechanical and electrical rule looked at it (or when the server had no room to rebuild it) is
   // looked at once more. If that cannot be done now, what is known is used.
   // Only a plain PDF: a zip is worked out as a whole, and its large sets would be cut into new parts and attached a second time.
-  const again = (list, s) => !s.zip && list.length === 1 && list.some((d) => !d.ghost && !d.part && !d.srcSha && !d.me && (d.pages == null || d.pages <= SPLIT_PAGES) && Number(d.size) <= BIG_PDF && roomToSplit(Number(d.size)));
+  // The same for a file read before the Plumbing rule (no plr mark): sent whole, or without its mechanical and electrical sheets only.
+  const again = (list, s) => !s.zip && list.length === 1 && list.some((d) => { const size = Number(d.srcSize ?? d.size), n = d.total ?? d.pages;
+    return !d.ghost && !d.part && (d.srcSha ? !d.plr : !d.me || !d.plr) && (n == null || n <= SPLIT_PAGES) && size <= BIG_PDF && roomToSplit(size); });
   // Adds the documents of one plan file; false (and nothing added) when one of them is no longer at the AI service.
   const add = async (list, s) => { if (stale(list)) return false;
     const D = [], G = [], N = [], P = [], h = new Map(have), mark = { revision: !!s?.revision, at: s?.at ?? null, src: s?.key ?? null };
     for (let d of list) {
       if (d.pl && !wantPlumb && !held?.has(d.sha256)) continue;   // Plumbing sheets: only while Plumbing is one of the lead's trades
-      if (d.pl && !d.part && !held?.has(d.sha256) && held?.has(d.srcSha)) continue;   // the conversation has this file whole: its Plumbing sheets are in it
+      // The conversation has this file whole, or in its form from before the Plumbing rule (was: without the mechanical and electrical
+      // sheets only): its Plumbing sheets are in that, and it keeps that form. Not when the AI service could not read that file.
+      const kept = async (sha) => (sha && held?.has(sha) ? (await q('SELECT file_id, size, unreadable FROM ai_files WHERE sha256=$1', [sha]))[0] ?? {} : null), usable = (w) => !!w && !w.unreadable;
+      if (d.pl && !d.part && !held?.has(d.sha256) && (usable(await kept(d.srcSha)) || usable(await kept(d.was)))) continue;
+      if (d.was && !d.pl && !d.part && !d.ghost && !held?.has(d.sha256) && !held?.has(d.srcSha)) { const w = await kept(d.was);
+        if (w?.file_id && !w.unreadable) { const out = (d.out || []).filter((o) => !o.pl), gone = new Set(out.map((o) => o.page));
+          d = { sha256: d.was, name: d.name, size: Number(w.size) || d.size, pages: d.total - out.length, map: Array.from({ length: d.total }, (_, i) => i + 1).filter((p) => !gone.has(p)), total: d.total, srcSha: d.srcSha, srcSize: d.srcSize, out, plr: 1, ...(d.entry ? { entry: d.entry } : {}) }; } }
+      // a Plumbing file whose pages are already there in another document of the same file (the same file twice among the plans, one of them read before the Plumbing rule)
+      if (d.pl && !d.part && !held?.has(d.sha256)) { const w = h.get('w:' + d.srcSha); if (w && (!Array.isArray(w.map) || (d.map || []).some((p) => w.map.includes(p)))) continue; }
       // the conversation has this file whole (and was not given its smaller form: the same bytes under another name are another file's): it stays whole there
       if (d.srcSha && !d.part && held?.has(d.srcSha) && !(d.sha256 && held.get(d.sha256) === d.name)) {
         const [w] = await q('SELECT file_id, unreadable FROM ai_files WHERE sha256=$1', [d.srcSha]);
@@ -272,8 +283,9 @@ export async function preparePlans(opportunityId, onStep = () => {}, held = null
       const twin = h.get(d.sha256);
       if (twin) {   // the same bytes are already there: the same file twice, or two files that differ only in the sheets left out
         if (d.part || d.pl || !d.srcSha || d.srcSha === twin.srcSha || h.has('g:' + d.srcSha)) continue;
-        const note = `${d.name}: apart from its mechanical and electrical sheets (${namesOf((d.out || []).map((o) => o.sheet))}) it is the same as ${twin.name}, so it was not sent a second time. To look at one of its mechanical or electrical sheets, use zoom_sheet: give this file, page 1 and the sheet number.`;
-        h.set('g:' + d.srcSha, d); N.push(note); G.push({ ...d, ghost: true, same: twin.name, pages: 0, map: [], note, ...mark }); continue;
+        const o = d.out || [], hasMe = o.some((x) => !x.pl), hasPl = o.some((x) => x.pl), what = hasMe && hasPl ? 'mechanical, electrical and Plumbing sheets' : hasPl ? 'Plumbing sheets' : null;
+        const note = `${d.name}: apart from its ${what ?? 'mechanical and electrical sheets'} (${namesOf(o.map((x) => x.sheet))}) it is the same as ${twin.name}, so it was not sent a second time. To look at one of ${what ? 'those sheets' : 'its mechanical or electrical sheets'}, use zoom_sheet: give this file, page 1 and the sheet number.`;
+        h.set('g:' + d.srcSha, d); N.push(note); G.push({ ...d, ghost: true, same: twin.name, pages: 0, map: [], note, ...(what ? { what } : {}), ...mark }); continue;
       }
       const [f] = await q('SELECT file_id, unreadable FROM ai_files WHERE sha256=$1', [d.sha256]); if (!f) return false;
       h.set(d.sha256, { srcSha: d.srcSha ?? d.sha256, name: d.name }); if (!d.pl || d.part) h.set('w:' + (d.srcSha ?? d.sha256), d);   // the Plumbing file of a set is not the set
@@ -281,11 +293,11 @@ export async function preparePlans(opportunityId, onStep = () => {}, held = null
       if (d.note) N.push(d.note); D.push({ ...d, fileId: f.file_id, ...mark });
     }
     have = h; docs.push(...D); ghosts.push(...G); notes.push(...N); problems.push(...P); return true; };
-  const sendPdf = async (file, name) => {
+  const sendPdf = async (file, name, step = null) => {
     if (!(await startsWithPdf(file))) { problems.push(`${name} is not a readable PDF.`); return null; }
     const { size } = await fs.promises.stat(file); if (size > MAX_PDF) { problems.push(`${name} is too large for the AI to read (${Math.round(size / 1048576)} MB).`); return null; }
     const sha256 = await sha256File(file), [f] = await q('SELECT file_id FROM ai_files WHERE sha256=$1', [sha256]);
-    if (!f) { onStep(`Sending ${name} to the AI…`); const fileId = await uploadAiFile(file, name); await q('INSERT INTO ai_files(sha256,file_id,name,size) VALUES ($1,$2,$3,$4) ON CONFLICT (sha256) DO UPDATE SET file_id=$2', [sha256, fileId, name.slice(0, 200), size]); }
+    if (!f) { onStep(step ?? `Sending ${name} to the AI…`); const fileId = await uploadAiFile(file, name); await q('INSERT INTO ai_files(sha256,file_id,name,size) VALUES ($1,$2,$3,$4) ON CONFLICT (sha256) DO UPDATE SET file_id=$2', [sha256, fileId, name.slice(0, 200), size]); }
     return { sha256, name: name.slice(0, 200), size };
   };
   // fixed: the same pages always make the same file, so a set worked out again is not sent (and attached) a second time
@@ -318,8 +330,8 @@ export async function preparePlans(opportunityId, onStep = () => {}, held = null
     if (size > BIG_PDF && !roomToSplit(size)) { problems.push(`${name} (${Math.round(size / 1048576)} MB) is too large for this server to split for the AI. Split it into smaller PDFs, for example the architectural sheets and the MEP sheets separately or about 50 sheets each, and upload those.`); return []; }
     try { src = await PDFDocument.load(await fs.promises.readFile(file), { updateMetadata: false, throwOnInvalidObject: false }); pages = src.getPageCount(); }
     catch { src = null; pages = null; }   // a locked or unusual PDF is sent as it is; if the AI service cannot read it the estimator is told
-    // me: 1 = the mechanical and electrical rule has looked at this file (and found nothing to leave out)
-    const whole = async (me) => { const d = await sendPdf(file, name); return d ? [{ ...d, pages, ...(me ? { me: 1 } : {}) }] : []; };
+    // me: 1 = the mechanical and electrical rule has looked at this file (and found nothing to leave out); plr: 1 = the Plumbing rule has too
+    const whole = async (me) => { const d = await sendPdf(file, name); return d ? [{ ...d, pages, ...(me ? { me: 1, plr: 1 } : {}) }] : []; };
     if (!src) return whole(true);
     const large = size > BIG_PDF || pages > SPLIT_PAGES;
     if (!large && !roomToSplit(size)) return whole(false);   // no room now to take sheets out: sent as it is, and looked at again later
@@ -331,17 +343,20 @@ export async function preparePlans(opportunityId, onStep = () => {}, held = null
       const drop = new Set([...me, ...pl]), kept = codes.map((c, i) => i).filter((i) => !drop.has(i)), listOf = (list, more) => list.map((i) => ({ page: i + 1, sheet: codes[i], ...more }));
       // out: the sheets not in the file the AI gets, for sheet zoom (pl: a Plumbing sheet, which is in the Plumbing file when that is attached)
       const meOut = listOf(me), out = [...meOut, ...listOf(pl, { pl: 1 })].sort((a, b) => a.page - b.page), meNames = namesOf(meOut.map((o) => o.sheet)), plNames = namesOf(pl.map((i) => codes[i]));
-      const extra = { total: pages, srcSha: await sha256File(file), srcSize: size }, made = [], plName = `${name.replace(/\.pdf$/i, '').slice(0, 170)} (Plumbing sheets).pdf`;
+      const extra = { total: pages, srcSha: await sha256File(file), srcSize: size, plr: 1 }, made = [], plName = `${name.replace(/\.pdf$/i, '').slice(0, 170)} (Plumbing sheets).pdf`;
+      const PL_CUE = 'fixtures or piping to take out, a slab to saw-cut or trench for piping under it';
       const what = me.length && pl.length ? 'mechanical, electrical and Plumbing sheets' : pl.length ? 'Plumbing sheets' : 'mechanical and electrical sheets';
       const meSaid = me.length ? `the mechanical and electrical sheets were left out (${meNames}; ${me.length} of ${pages} pages), as byOther's rule says. If the estimate needs one of them (ductwork to take out, a slab to cut for a trench or a floor box), ${zoomHint('this file')}.` : null;
-      const plSaid = pl.length ? `${me.length ? 'Its' : 'its'} Plumbing sheets (${plNames}; ${pl.length} of ${pages} pages) are kept in a file of their own, which is attached only while Plumbing is one of the trades on this lead, as byOther's rule says. If the estimate needs one of them while it is not, ${zoomHint('this file')}.` : null;
+      const plSaid = pl.length ? `${me.length ? 'Its' : 'its'} Plumbing sheets (${plNames}; ${pl.length} of ${pages} pages) are kept in a file of their own, which is attached only while Plumbing is one of the trades on this lead, as byOther's rule says. If the estimate needs one of them while it is not (${PL_CUE}), ${zoomHint('this file')}.` : null;
       // nothing left to send: the file is kept as a name only, so a sheet of it can still be zoomed
       if (!kept.length) made.push({ ghost: true, name: name.slice(0, 200), size, pages: 0, map: [], ...extra, out, ...(pl.length ? { what } : {}),
-        note: pl.length ? `${name}: all ${pages} of its pages are ${what} (${namesOf(out.map((o) => o.sheet))}), so the file itself was not sent, as byOther's rule says${me.length ? '' : ': its sheets are attached, in a file of their own, only while Plumbing is one of the trades on this lead'}. If the estimate needs one of them${me.length ? '' : ' while it is not'}, ${zoomHint('this file')}.`
+        note: pl.length ? `${name}: all ${pages} of its pages are ${what} (${namesOf(out.map((o) => o.sheet))}), so the file itself was not sent, as byOther's rule says. Its Plumbing sheets${me.length ? ` (${plNames})` : ''} are attached, in a file of their own, only while Plumbing is one of the trades on this lead. If the estimate needs a sheet that is not attached (${me.length ? 'ductwork, ' : ''}${PL_CUE}), ${zoomHint('this file')}.`
           : `${name}: all ${pages} of its pages are mechanical and electrical sheets (${meNames}), so the file was not sent, as byOther's rule says. If the estimate needs one of them, ${zoomHint('this file')}.` });
       else {
         onStep(`Taking the ${what} out of ${name}…`);
         const tmp = await tmpFile('.pdf');
+        // was: the file as it was sent before the Plumbing rule (without its mechanical and electrical sheets only), for a conversation that has that form
+        if (me.length && pl.length) { const skip = new Set(me); extra.was = crypto.createHash('sha256').update(await built(src, codes.map((c, i) => i).filter((i) => !skip.has(i)), true)).digest('hex'); }
         try { await fs.promises.writeFile(tmp, await built(src, kept, true), { mode: 0o600 }); const d = await sendPdf(tmp, name); if (!d) return [];
           made.push({ ...d, pages: kept.length, map: kept.map((i) => i + 1), ...extra, out, note: `${name}: ${[meSaid, plSaid].filter(Boolean).join(' ')}` }); }
         finally { await rm(tmp); }
@@ -349,7 +364,7 @@ export async function preparePlans(opportunityId, onStep = () => {}, held = null
       // The Plumbing sheets, as a file of their own (pl). It is made whether or not Plumbing is one of the lead's trades now, so the plan
       // file is worked out once: selecting Plumbing later only attaches what is already known.
       if (pl.length) { const tmp = await tmpFile('.pdf');
-        try { await fs.promises.writeFile(tmp, await built(src, pl, true), { mode: 0o600 }); const d = await sendPdf(tmp, plName);
+        try { await fs.promises.writeFile(tmp, await built(src, pl, true), { mode: 0o600 }); const d = await sendPdf(tmp, plName, wantPlumb ? null : `Keeping the Plumbing sheets of ${name} in a file of their own…`);
           if (d) made.push({ ...d, pages: pl.length, map: pl.map((i) => i + 1), ...extra, pl: 1, ...(meOut.length ? { out: meOut } : {}), note: `${name}: its Plumbing sheets (${plNames}) are attached in a file of their own (${plName}), because Plumbing is one of the trades on this lead.` }); }
         finally { await rm(tmp); } }
       return made;
@@ -430,7 +445,7 @@ export async function preparePlans(opportunityId, onStep = () => {}, held = null
           found.push(...(await sendPlan(out, path.basename(e.name))).map((d) => ({ ...d, entry: e.name }))); } finally { await rm(out); } }
       } else found.push(...(await sendPlan(file, s.name)));
       // the second look found a set that has to be cut into parts (its page count was not kept) or nothing: what is known stays, marked as looked at
-      const keepOld = look && (!found.length || found.some((d) => d.part)) ? old.map((d) => ({ ...d, me: 1 })) : redo && !found.length ? old : null;   // cut afresh for the Plumbing sheets, and nothing came of it: what is known stays
+      const keepOld = look && (!found.length || found.some((d) => d.part)) ? old.map((d) => ({ ...d, me: 1, plr: 1 })) : redo && !found.length ? old : null;   // cut afresh for the Plumbing sheets, and nothing came of it: what is known stays
       await q(`INSERT INTO plan_sources(opportunity_id,source_key,docs) VALUES ($1,$2,$3) ON CONFLICT (opportunity_id,source_key) DO UPDATE SET docs=$3`, [opportunityId, s.key, JSON.stringify(keepOld ?? found)]);
       if (!keepOld || !(await add(keepOld, s))) await add(found, s);
     } catch (e) { if (!(await fallBack())) problems.push(`${s.name}: ${e instanceof HttpError ? e.message : 'could not be read.'}`); }
@@ -440,7 +455,9 @@ export async function preparePlans(opportunityId, onStep = () => {}, held = null
   // Room goes first to what the conversation already has (that is never left out: it is in the conversation), then to the plans, and
   // last to the Plumbing sheets added to a large set.
   let total = 0; const fits = new Set(), over = [], turn = (d) => (held?.has(d.sha256) ? 0 : d.pl ? 2 : 1);
-  for (const k of [0, 1, 2]) for (const d of docs) if (turn(d) === k) { const n = Number(d.pages) || 0; if (k && total + n > MAX_TURN_PAGES) over.push(d); else { fits.add(d); total += n; } }
+  // the Plumbing file of a set that is itself left out is left out with it
+  const mainOver = (d) => d.pl && !d.part && over.some((y) => !y.pl && !y.part && y.src === d.src && (y.entry ?? '') === (d.entry ?? '') && (y.srcSha ?? y.sha256) === d.srcSha);
+  for (const k of [0, 1, 2]) for (const d of docs) if (turn(d) === k) { const n = Number(d.pages) || 0; if (k && (total + n > MAX_TURN_PAGES || mainOver(d))) over.push(d); else { fits.add(d); total += n; } }
   const keep = docs.filter((d) => fits.has(d));
   if (over.length) problems.push(`The plans add up to more pages than the AI can read at once (about ${MAX_TURN_PAGES}). Left out: ${over.map((d) => d.name).join(', ')}. Take sheets the estimate does not need (specs, civil, structural) out of the plans on this lead, or upload only the sheets for the trades being estimated.`);
   return { docs: keep, ghosts, problems, notes, sources: sources.length };

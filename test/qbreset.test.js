@@ -82,3 +82,19 @@ test('after connecting the real company, rows read before that moment (the sandb
   assert.equal((await call('POST', '/api/quickbooks/clear-leftover', { confirm: 'CLEAR' }, owner)).status, 200); assert.deepEqual((await q('SELECT doc_number FROM qb_invoices')).map((x) => x.doc_number), ['REAL']);
   await q(`DELETE FROM app_settings WHERE key='qbo_live_since'`);
 });
+
+test('leftover test rows: a cost typed in on the platform that a test QuickBooks bill was tied to with Same Cost stays, with its own payment', async () => {
+  await q('DELETE FROM qb_costs'); await q(`DELETE FROM app_settings WHERE key='qbo_live_since'`);
+  await q(`INSERT INTO integrations(name,data) VALUES ('quickbooks',$1) ON CONFLICT (name) DO UPDATE SET data=$1`, [{ realmId: '9', environment: 'production', company: 'Real Co', connectedAt: new Date(Date.now() - 3600e3).toISOString() }]);
+  const [sup] = await q(`INSERT INTO suppliers(name) VALUES ('Example Paint Supply') RETURNING id`);
+  const [typed] = await q(`INSERT INTO supplier_invoices(supplier_id,reference,invoice_date,total) VALUES ($1,'HP-900','2026-01-08',300) RETURNING id`, [sup.id]);
+  await q(`INSERT INTO supplier_payments(supplier_invoice_id,paid_date,amount) VALUES ($1,'2026-01-20',200)`, [typed.id]);   // typed in by hand
+  const [made] = await q(`INSERT INTO supplier_invoices(supplier_id,reference,invoice_date,total,source,qb_bill_id) VALUES ($1,'HP-901','2026-01-09',120,'QuickBooks','Bill:t2') RETURNING id`, [sup.id]);
+  await q(`INSERT INTO qb_costs(qb_type,qb_id,kind,doc_number,total,vendor_key,status,supplier_invoice_id,dup_decision,synced_at) VALUES
+    ('Bill','t1','Bill','HP-900',300,'examplepaintsupply','Imported',$1,'Same', now() - interval '2 days'), ('Bill','t2','Bill','HP-901',120,'examplepaintsupply','Imported',$2,NULL, now() - interval '2 days')`, [typed.id, made.id]);
+  await q(`INSERT INTO qb_cost_payments(qb_id,bill_qb_id,paid_date,amount) VALUES ('tp1','t1','2026-01-20',200)`);
+  assert.equal((await call('POST', '/api/quickbooks/clear-leftover', { confirm: 'CLEAR' }, owner)).status, 200);
+  assert.deepEqual((await q('SELECT reference FROM supplier_invoices WHERE supplier_id=$1', [sup.id])).map((x) => x.reference), ['HP-900']);   // the imported one goes, the typed-in one stays
+  assert.deepEqual((await q('SELECT amount::float8 a, qb_payment_id FROM supplier_payments WHERE supplier_invoice_id=$1', [typed.id])).map((p) => [p.a, p.qb_payment_id]), [[200, null]]);
+  assert.equal((await q('SELECT count(*)::int n FROM qb_costs'))[0].n, 0); assert.equal((await q('SELECT count(*)::int n FROM qb_cost_payments'))[0].n, 0);
+});

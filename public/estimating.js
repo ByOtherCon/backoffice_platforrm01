@@ -210,6 +210,17 @@ function askBundle(same, b) {
 }
 
 // ---------------------------------------------------------------- moving between statuses (same look for every move)
+// The GC's record, from this platform's own history, where the estimator takes or declines a lead: one line for each GC on the lead.
+// Read only. Sent = Submitted, Awarded, Not Awarded or No Communication From GC; won = Awarded by that GC; days to pay from the payments in Job Costing.
+function gcRecordPanel(o, cls) {
+  const box = h('div', { class: cls || null });
+  api('GET', `/opportunities/${o.id}/gc-record`).then((r) => { if (!r.gcs.length) return;
+    const fact = (l, v) => h('span', {}, h('span', { class: 'muted' }, l + ' '), h('strong', {}, String(v)));
+    box.replaceChildren(h('div', { class: 'card', style: 'margin:.2rem 0 .8rem;padding:.6rem 1rem' }, h('label', { title: 'Bids Sent: leads for this GC that are Submitted, Awarded, Not Awarded or No Communication From GC. Bids Won: the ones this GC awarded. Win Rate: Bids Won ÷ Bids Sent. Average Days To Pay: invoice date to payment date on this GC\'s projects in Job Costing, weighted by dollars, retainage releases left out.' }, 'GC Record'),
+      r.gcs.map((g) => h('div', { class: 'row', style: 'gap:.3rem 1.1rem;flex-wrap:wrap;margin-top:.25rem' }, h('strong', {}, g.gc), !g.hasHistory ? h('span', { class: 'muted' }, 'No History Yet')
+        : [fact('Bids Sent', g.sent), fact('Bids Won', g.won), fact('Win Rate', g.winRate == null ? '—' : g.winRate + '%'), fact('Average Days To Pay', g.avgDaysToPay == null ? 'No Payments On File' : `${g.avgDaysToPay} day${g.avgDaysToPay === 1 ? '' : 's'}`)])))); }).catch(() => {});
+  return box;
+}
 async function statusModal(o, to) {
   const op = await opts(); const reasons = { Declined: op.declineReasons, 'Decided Not To Submit': op.dntsReasons, 'Not Awarded': op.notAwardedReasons }[to];
   if (to === 'Submitted' && ['Accepted', 'Started'].includes(o.status)) return submitModal(o);
@@ -220,7 +231,8 @@ async function statusModal(o, to) {
     Declined: 'It leaves Bid Opportunities and stays searchable.', Submitted: 'The result is cleared and follow-up resumes.', 'Decided Not To Submit': 'It leaves the Proposal and Submittal trackers and stays searchable.', Awarded: 'This creates the project in Job Costing with the lead, proposal and submittal details attached.', 'Not Awarded': 'The bid is recorded as not awarded and follow-up stops.',
     'No Communication': 'The GC never answered. Follow-up closes; the proposal and history are kept.' };
   const reopen = o.status === 'Submitted' && to === 'Started';
-  const fields = [summary(o), h('p', { class: 'muted wide' }, reopen ? 'Reopen for revision: the next proposal PDF becomes a new bid version. Earlier versions are kept.' : WHAT[to] || ''),
+  const deciding = ['New', 'Reviewing'].includes(o.status) && ['Reviewing', 'Accepted', 'Declined'].includes(to);   // taking or declining the lead: the GC's record is shown with the choice
+  const fields = [summary(o), h('p', { class: 'muted wide' }, reopen ? 'Reopen for revision: the next proposal PDF becomes a new bid version. Earlier versions are kept.' : WHAT[to] || ''), deciding ? gcRecordPanel(o, 'wide') : '',
     to === 'Awarded' && (o.gcs || []).length > 1 ? field(lbl('Which GC awarded the job?', true), f.awarded, 'wide') : '',
     to === 'Accepted' ? field(lbl('Estimator', true), f.est) : '', to === 'Accepted' && !o.due ? field(lbl('Bid due date', true), f.due) : '', reasons ? field(lbl('Reason', true), f.reason, 'wide') : '', field('Note', f.note, 'wide')].filter(Boolean);
   formModal(`${reopen ? 'Reopen for revision' : sname(to)} · ${o.name}`, fields, async () => {
@@ -643,7 +655,7 @@ async function opportunityDetail(id, err, w, editing) {
   return h('div', { class: 'card', style: 'border-color:var(--navy)' }, h('div', { class: 'row spread' }, h('h2', {}, `${o.proposalId ? o.proposalId + ' · ' : ''}${o.name}`), h('div', { class: 'row', style: 'gap:.6rem;align-items:center' }, w && !o.mergedInto && !o.projectId ? h('button', { class: 'small', type: 'button', title: 'Two leads for the same job that were not joined on their own', onclick: () => mergeModal(o).catch((e) => alert(e.message)) }, 'Join Another Lead') : '', h('a', { href: state.estBack || '#/estimating/' + (['New', 'Declined'].includes(o.status) ? 'bids' : o.lastSubmission ? 'submittals' : 'proposals'), onclick: (e) => { e.preventDefault(); closeLead(); } }, 'Close'))),
     h('div', { class: 'row', style: 'margin:.3rem 0 .8rem;flex-wrap:wrap;gap:.5rem' }, statusSelect(o, w), o.expiry === 'expiring' ? h('span', { class: 'neg', style: 'font-size:13px;font-weight:600' }, 'Lead is expiring') : '',
       w && !editing ? h('button', { class: 'small', onclick: () => (location.hash = `#/estimating/${id}/edit`) }, 'Edit') : '', w && editing ? h('button', { class: 'small primary', onclick: save }, 'Save changes') : '', editing ? h('button', { class: 'small', onclick: () => (location.hash = '#/estimating/' + id) }, 'Cancel') : '',
-      o.lastSubmission ? h('a', { href: '#/estimating/followups/' + o.id }, 'Open follow-up') : '', o.projectId ? h('a', { href: '#/projects/' + o.projectId }, 'Open the project') : ''), msg,
+      o.lastSubmission ? h('a', { href: '#/estimating/followups/' + o.id }, 'Open follow-up') : '', o.projectId ? h('a', { href: '#/projects/' + o.projectId }, 'Open the project') : ''), msg, gcRecordPanel(o),
     built.wrap(),
     o.tradePrices.length ? h('p', { style: 'margin-top:.8rem' }, h('strong', {}, 'Proposed: '), o.tradePrices.map((p) => `${p.name} ${usd(p.amount)}`).join(' · '), ` = ${usd(o.total)}`) : '',
     o.submissions.length ? h('div', { style: 'margin-top:.8rem' }, h('label', {}, 'Bid versions'), h('table', {}, h('tbody', {}, o.submissions.map((s) => h('tr', {}, h('td', {}, 'v' + s.version), h('td', {}, fmtDay(s.date)), h('td', {}, s.method), h('td', { class: 'n' }, usd(s.price)), h('td', {}, (s.trades || []).map((t) => t.name).join(', ')), h('td', {}, w && o.status === 'Submitted' ? h('button', { class: 'small danger', onclick: guard(err, async () => { const why = prompt('Why remove this submission? (the PDF stays in the folder)'); if (why) { await api('POST', `/opportunities/${o.id}/submissions/${s.id}/void`, { reason: why }); render(); } }) }, 'Remove') : '')))))) : '',

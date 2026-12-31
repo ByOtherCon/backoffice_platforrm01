@@ -54,6 +54,13 @@ export async function assertCanPay(t, subcontractorId, asOf = today(), { allowUn
   if (!v.canPay) throw new HttpError(409, `${v.name} is an unverified subcontractor and cannot be paid: ${v.blockers.join('; ')}.`);
 }
 
+// The payment check, used as a warning at the moment a subcontractor is put on a job: what is missing or expired (with its date), or null
+// when they are verified. It warns and never stops the add; the owner chose that. Same rows and same rules as assertCanPay, so the two agree.
+export async function unverifiedWarning(t, subcontractorId, asOf = today()) {
+  const [r] = await t(`${SELECT} WHERE s.id=$1`, [subcontractorId]); if (!r) return null;
+  const v = shape(r, asOf); return v.canPay ? null : `${v.name} is an unverified subcontractor: ${v.blockers.join('; ')}.`;
+}
+
 // ------------------------------------------------------------------ notifications and email outbox
 export async function notifyRoles(roles, { kind, title, body, link, dedupe }) {
   const users = await q('SELECT id FROM app_users WHERE active AND role = ANY($1::text[])', [roles]);

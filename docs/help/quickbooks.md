@@ -28,6 +28,7 @@ A sync reads QuickBooks and puts what it finds in a review list. Nothing reaches
 Pick a status in the list next to the sync button. The number in brackets is how many have that status.
 
 - **New**: waiting for someone to review it. Nothing is in Job Costing yet. New items dated before the start date are kept out of the list.
+- **Possible Duplicate**: costs only. The vendor already has a cost with the same number on the platform, so this one is held. It is not in Job Costing until someone chooses **Same Cost** or **Different Cost**.
 - **Changed**: it was imported, and then changed in QuickBooks. The project was not changed. A note says what changed.
 - **Imported**: it is in Job Costing.
 - **Ignored**: set aside. It stays out of Job Costing until someone presses **Restore**.
@@ -102,6 +103,23 @@ You can also review a suggested invoice from a project's Progress Billing tab, i
 
 If the total is more than the lines, the difference is tax or fees and is added across the lines. A bill is recorded unpaid, and its QuickBooks payments are added. A check, expense or card charge is recorded as paid on its date. The cost becomes a vendor invoice in Receipts & Supplier Invoices. **Open In Receipts** takes you there.
 
+### Decide A Possible Duplicate
+
+A cost from QuickBooks is held as **Possible Duplicate** when the same vendor in Job Costing already has a receipt or bill with exactly the same number. That is the only test. Amounts and dates are not compared, and a different number is never held.
+
+The vendor in Job Costing is the one remembered for the QuickBooks vendor, or else the vendor with exactly the same name. If you pick a different vendor in **Review And Import** and that vendor has the number, the cost is held then, and nothing is imported.
+
+1. On **Vendor Bills & Costs**, choose **Possible Duplicate** in the status list, or click **Show Possible Duplicates** in the red line above the list.
+2. Compare the two lines under the cost: **From QuickBooks** and **Already Entered**. The second line reads **Already Imported From QuickBooks** when the cost it matched came from QuickBooks itself. Each shows **Vendor**, **Date**, **Amount**, **Number** and **Project**.
+3. Click one of the two buttons.
+
+- **Same Cost** — keeps the cost already entered and ties the QuickBooks entry to it. The QuickBooks entry reads Imported with the note "Same cost as one already entered", and it never comes back. Nothing is added to Job Costing. **Same Cost** never marks the kept cost paid and adds no payment to it, whether the QuickBooks entry is a bill, a check, an expense or a card charge. If the kept cost is still open, record the payment with **Record Payment** on Compliance, **Vendor Balances**.
+- **Different Cost** — puts the cost back to New and opens **Review And Import**. It is imported as its own cost. Its number gets "-QB" and the QuickBooks id at the end, because a vendor cannot have two costs with the same number.
+
+The cost it matched may itself have come from QuickBooks. Two real QuickBooks entries from the same vendor with the same number (for example two ACH payments) are two costs: choose **Different Cost**.
+
+If the cost already entered is deleted or its number is changed before anyone decides, the held cost goes back to New by itself.
+
 ### Hide, Ignore And Restore A Cost
 
 1. Click **Hide** on a New or Ignored cost.
@@ -138,6 +156,11 @@ A cost marked "Looks like a non-project cost" is only a hint. Nothing is hidden 
 - A cost with a credit line, a line with no amount, or lines that add up to more than the total cannot be imported. Enter it by hand in Receipts & Supplier Invoices. Why: the import only handles plain charges.
 - A refund or credit from a vendor comes in as Ignored. Enter it by hand if it should reduce a project cost. Why: a credit is not a new cost.
 - A bill that is already on the platform (for example a 2026 vendor bill from before the platform) and is paid later shows on **QuickBooks Costs** as a New cost when the payment reaches QuickBooks. Choose **Ignore** for it, then enter the payment with **Record Payment** on Compliance, **Vendor Balances**. Do not import it to a job. Why: the bill is already in Job Costing, so importing its payment would count the same cost twice.
+- A QuickBooks cost is held as **Possible Duplicate** when the same Job Costing vendor already has a cost with exactly the same number. It is not counted in Job Costing until someone who can use this tab chooses **Same Cost** or **Different Cost**. Why: before, such a bill was renamed and added as a second cost, so the same receipt was counted twice without anyone seeing it.
+- **Same Cost** keeps the cost already entered and never changes its amount, date or project. Why: it was on the platform first, most often entered by a person with the receipt attached, so it is the one to keep.
+- **Same Cost** adds no payment to the kept cost and never marks it paid. Why: the same payment may already be typed in on that cost, and it would be counted twice.
+- A held cost cannot be imported, hidden or ignored until someone decides. Why: it must not leave the list without an answer.
+- Costs imported before the end of December 2026 stay as they are, even if one was a renamed second copy. Why: they are already in Job Costing, and only a person can tell whether a copy is real.
 - An imported cost cannot be hidden. Why: it is already in Job Costing.
 - Payments are added automatically, even after the import. Why: a payment is a fact, not a judgement.
 - A balance that shows on a finished job the GC already paid is closed by recording the GC's payment in QuickBooks. It arrives here at the next sync. Type a payment by hand on the project only when QuickBooks will never have it. Why: a payment typed by hand blocks the real QuickBooks payment when it arrives later, and blocks **Update From QuickBooks**.

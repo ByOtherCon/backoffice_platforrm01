@@ -71,6 +71,17 @@ export function proposalForm(p, nextNumber, onSaved, existing = null) {
   return bg;
 }
 
+// How long a pending change order or proposal has been waiting, in plain words: "12 Days Since Sent", "Added Today". Empty when the date is not known.
+export const ageText = (x) => { if (x.ageDays == null) return ''; const from = x.ageFrom[0].toUpperCase() + x.ageFrom.slice(1); return x.ageDays <= 0 ? `${from} Today` : `${x.ageDays} Day${x.ageDays === 1 ? '' : 's'} Since ${from}`; };
+// Shown under the status once everyone has signed by e-signature and it is not approved yet.
+export const signedNote = (x) => (x.signedDate ? h('div', { class: 'pos', style: 'font-size:12px' }, `Signed ${day(x.signedDate)}`) : '');
+// Signed by everyone: Mark Approved right in the row with the signed date already filled in (one click; the date can be changed first).
+// A proposal asks once more before it saves, because approving it adds change orders to the contract; a change order row does not ask.
+// Nothing is approved until a person presses it. approve(date) does the saving.
+export function signedApprove(x, err, approve) {
+  const date = h('input', { type: 'date', value: x.signedDate, title: 'Approved date: filled in with the day it was signed. Change it if the approval is dated differently.', style: 'max-width:9.5rem' });
+  return h('span', { class: 'row', style: 'display:inline-flex;gap:.35rem;flex-wrap:nowrap;vertical-align:middle' }, date, h('button', { class: 'small primary', type: 'button', onclick: guard(err, async () => { if (!date.value) throw new Error('Enter the approved date.'); await approve(date.value); }) }, 'Mark Approved'));
+}
 // Mark Approved: asks for the approved date, then adds one change order per trade.
 function approveForm(p, x, reload) {
   const date = h('input', { type: 'date', value: todayStr() }), err = h('div');
@@ -91,7 +102,7 @@ export function proposalsCard(p, canEdit, reload) {
     const actions = (x) => (!canEdit ? '' : x.status === 'Approved' ? h('span', { class: 'muted' }, `${x.changeOrders} change order${x.changeOrders === 1 ? '' : 's'} added`) : h('div', { class: 'row', style: 'gap:.35rem;flex-wrap:nowrap' },
       h('button', { class: 'small', onclick: () => proposalForm(p, data.nextNumber, reload, x) }, 'Edit'),
       x.status === 'Draft' ? h('button', { class: 'small', onclick: status(x, 'Sent') }, 'Mark Sent') : '',
-      h('button', { class: 'small', onclick: () => approveForm(p, x, reload) }, 'Mark Approved'),
+      x.signedDate ? signedApprove(x, err, async (d) => { const n = x.latest?.input?.trades?.length ?? 0; if (!confirm(`This adds ${n} approved change order${n === 1 ? '' : 's'} for ${usd(x.latest?.total)}. Approve ${x.number}?`)) return; await api('POST', `/projects/${pid}/proposals/${x.id}/approve`, { approvedDate: d }); reload(); }) : h('button', { class: 'small', onclick: () => approveForm(p, x, reload) }, 'Mark Approved'),
       x.status !== 'Rejected' ? h('button', { class: 'small', onclick: status(x, 'Rejected') }, 'Mark Rejected') : ''));
     const files = (x) => h('td', { style: 'white-space:normal' }, x.latest ? h('span', { style: 'white-space:nowrap' }, fileLink(x.latest.pdf, 'PDF'), ' · ', fileLink(x.latest.docx, 'Word')) : '—',
       x.revisions.length > 1 ? h('details', {}, h('summary', { style: 'white-space:nowrap' }, `Earlier Revisions (${x.revisions.length - 1})`), x.revisions.slice(1).map((r) => h('div', { style: 'font-size:13px' }, `${r.rev ? 'Rev ' + r.rev : 'Original'} · ${usd(r.total)} · ${when(r.at)} `, fileLink(r.pdf, 'PDF'), ' · ', fileLink(r.docx, 'Word')))) : '');
@@ -99,7 +110,7 @@ export function proposalsCard(p, canEdit, reload) {
       h('div', { class: 'row spread' }, h('h2', {}, 'Proposals And Change Order Proposals'), canEdit ? h('button', { class: 'primary', onclick: () => proposalForm(p, data.nextNumber, reload) }, 'New Proposal / Change Order') : ''), err,
       data.proposals.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Number', 'Title', 'Trades', 'Status', 'Revision', 'Date'].map((t) => h('th', {}, t)), h('th', { class: 'n' }, 'Total'), h('th', {}, 'Files'), h('th'))),
         h('tbody', {}, data.proposals.map((x) => h('tr', {}, h('td', {}, x.number), h('td', { style: 'white-space:normal' }, x.title), h('td', { style: 'white-space:normal' }, (x.latest?.input?.trades || []).map((t) => t.name).join(', ')),
-          h('td', {}, pill(x.status), x.status === 'Approved' ? h('div', { class: 'muted', style: 'font-size:12px' }, day(x.approvedDate)) : ''), h('td', {}, x.latest ? (x.latest.rev ? `Rev ${x.latest.rev}` : 'Original') : '—'),
+          h('td', {}, pill(x.status), x.status === 'Approved' ? h('div', { class: 'muted', style: 'font-size:12px' }, day(x.approvedDate)) : '', ageText(x) ? h('div', { class: 'muted', style: 'font-size:12px' }, ageText(x)) : '', signedNote(x)), h('td', {}, x.latest ? (x.latest.rev ? `Rev ${x.latest.rev}` : 'Original') : '—'),
           h('td', {}, day(x.latest?.input?.date)), h('td', { class: 'n' }, usd(x.latest?.total)), files(x), h('td', {}, actions(x)))))))
         : h('p', { class: 'muted' }, 'No proposals written on this project yet. New Proposal / Change Order makes one on the byOther change order template (Admin, AI Estimating); Mark Approved turns it into change orders.'));
   })();

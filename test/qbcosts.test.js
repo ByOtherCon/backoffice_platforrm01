@@ -139,3 +139,59 @@ test('learning from an import: the vendor, and where its costs usually go, are r
   const ok = await call('POST', `/api/quickbooks/costs/${next.id}/import`, { mode: 'project', projectId: pid, supplierId: prep.supplierGuess }, asst); assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.equal((await q('SELECT count(*)::int n FROM suppliers WHERE lower(name)=lower($1)', ['Gold Coast Drywall Supply']))[0].n, 1);   // one vendor, not a copy each time
 });
+
+test('a QuickBooks bill for a cost already entered (same vendor, same number) is held as Possible Duplicate and not counted until someone decides', async () => {
+  const cost = async () => (await call('GET', `/api/projects/${pid}`, null, owner)).body.totals.supplierCost, n = async () => (await q('SELECT count(*)::int n FROM supplier_invoices'))[0].n;
+  const typed = async (reference, amount) => { const r = await call('POST', '/api/receipts', { supplierName: 'Example Paint Supply', reference, date: '2026-11-08', lines: [{ description: 'Paint', amount, projectId: pid, projectTradeId: ptDry }] }, asst); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.id; };
+  const bill = (Id, DocNumber, TotalAmt, name = 'Example Paint Supply', value = 'V20') => ({ Id, DocNumber, TxnDate: '2026-11-09', TotalAmt, Balance: TotalAmt, VendorRef: { value, name }, MetaData: { LastUpdatedTime: LU }, Line: [exp(TotalAmt, 'Paint and primer')] });
+  const r1 = await typed('HP-900', 300), before = await cost(), count = await n();
+  bills.push(bill('B10', 'HP-900', 300), bill('B11', 'HP-901', 120));
+  const s = (await sync()).body; assert.equal(s.held, 1);
+  const held = await find('Example Paint Supply', 'HP-900'); assert.equal(held.status, 'Possible Duplicate'); assert.match(held.message, /Same Cost or Different Cost/);
+  assert.deepEqual([held.duplicate.invoiceId, held.duplicate.vendor, held.duplicate.date, held.duplicate.total, held.duplicate.number, held.duplicate.project], [r1, 'Example Paint Supply', '2026-11-08', 300, 'HP-900', 'Mall at Millenia']);   // both sides to compare
+  assert.equal((await find('Example Paint Supply', 'HP-901')).status, 'New');   // another number from the same vendor is not held
+  assert.deepEqual([await n(), await cost()], [count, before]);   // nothing added to job cost
+  assert.equal((await call('GET', '/api/quickbooks/costs/status', null, asst)).body.counts['Possible Duplicate'], 1);
+  assert.deepEqual((await call('GET', '/api/quickbooks/costs?status=Possible%20Duplicate', null, asst)).body.map((c) => c.number), ['HP-900']);
+  const no = await call('POST', `/api/quickbooks/costs/${held.id}/import`, { mode: 'project', projectId: pid }, asst); assert.equal(no.status, 409); assert.match(no.body.error, /Same Cost or Different Cost/);
+  assert.equal((await call('POST', `/api/quickbooks/costs/${held.id}/same-cost`, {}, pm)).status, 403); assert.equal((await call('POST', `/api/quickbooks/costs/${held.id}/different-cost`, {}, pm)).status, 403);
+  // Same Cost: the one already entered is kept, the QuickBooks bill is tied to it and never comes back. Its QuickBooks payment is NOT added
+  // to the kept cost (the same payment may already be typed in there), not when it is decided and not at any later sync
+  billPays.push({ Id: 'BP10', TxnDate: '2026-11-25', TotalAmt: 200, Line: [{ Amount: 200, LinkedTxn: [{ TxnId: 'B10', TxnType: 'Bill' }] }] }); await sync();
+  const same = await call('POST', `/api/quickbooks/costs/${held.id}/same-cost`, {}, asst); assert.equal(same.status, 200, JSON.stringify(same.body)); assert.equal(same.body.invoiceId, r1);
+  const kept = await find('Example Paint Supply', 'HP-900'); assert.deepEqual([kept.status, kept.invoiceId, kept.duplicateDecision, kept.message], ['Imported', r1, 'Same', null]);
+  assert.deepEqual([await n(), await cost()], [count, before]);   // counted once
+  const paid = async () => (await q('SELECT count(*)::int n FROM supplier_payments WHERE supplier_invoice_id=$1', [r1]))[0].n; assert.equal(await paid(), 0);
+  assert.equal((await q('SELECT qb_bill_id, source FROM supplier_invoices WHERE id=$1', [r1]))[0].source, 'Manual');   // still the cost a person typed in
+  assert.equal((await call('POST', `/api/quickbooks/costs/${held.id}/same-cost`, {}, asst)).status, 409);   // decided once
+  const again = (await sync()).body; assert.equal(again.held, 0); assert.equal((await find('Example Paint Supply', 'HP-900')).status, 'Imported'); assert.equal(await n(), count);
+  assert.deepEqual([again.autoPaid, await paid()], [0, 0]);
+  // Different Cost: back to New, then imported as its own cost with the number marked, as before
+  await typed('HP-902', 50); bills.push(bill('B12', 'HP-902', 75));
+  const c2 = await n(), cost2 = await cost(); await sync(); const h2 = await find('Example Paint Supply', 'HP-902'); assert.equal(h2.status, 'Possible Duplicate'); assert.equal(await cost(), cost2);
+  const diff = await call('POST', `/api/quickbooks/costs/${h2.id}/different-cost`, {}, asst); assert.equal(diff.status, 200); assert.equal((await find('Example Paint Supply', 'HP-902')).status, 'New');
+  await sync(); assert.equal((await find('Example Paint Supply', 'HP-902')).status, 'New');   // not held a second time
+  const imp = await call('POST', `/api/quickbooks/costs/${h2.id}/import`, { mode: 'project', projectId: pid, lines: [{ index: 0, projectTradeId: ptDry }] }, asst); assert.equal(imp.status, 200, JSON.stringify(imp.body));
+  assert.equal((await q('SELECT reference FROM supplier_invoices WHERE id=$1', [imp.body.invoiceId]))[0].reference, 'HP-902-QBB12'); assert.equal(await n(), c2 + 1); assert.equal(await cost(), cost2 + 75);
+  assert.equal((await find('Example Paint Supply', 'HP-902')).duplicateDecision, 'Different');
+  // The vendor is only known once it is picked in the review window: the import is held there instead of adding a renamed second cost
+  const r3 = await typed('HP-950', 40); bills.push(bill('B13', 'HP-950', 40, 'Example Paints East', 'V21')); await sync();
+  const b13 = await find('Example Paints East'); assert.equal(b13.status, 'New');   // the names differ, so nothing says it is the same vendor yet
+  const sup = (await q(`SELECT id FROM suppliers WHERE name='Example Paint Supply'`))[0].id, c3 = await n(), cost3 = await cost();
+  const heldNow = await call('POST', `/api/quickbooks/costs/${b13.id}/import`, { mode: 'project', projectId: pid, supplierId: sup }, asst); assert.equal(heldNow.status, 200); assert.deepEqual([heldNow.body.held, heldNow.body.duplicateInvoiceId], [true, r3]);
+  assert.equal((await find('Example Paints East')).status, 'Possible Duplicate'); assert.deepEqual([await n(), await cost()], [c3, cost3]);
+  // the cost it matched is removed: the held one goes back to New by itself
+  await q('DELETE FROM supplier_invoices WHERE id=$1', [r3]); const back = await find('Example Paints East'); assert.deepEqual([back.status, back.duplicate, back.message], ['New', null, null]);
+  // a receipt typed in after the sync: the count alone (asked together with the list) already holds its QuickBooks twin
+  bills.push(bill('B14', 'HP-960', 60)); await sync(); assert.equal((await find('Example Paint Supply', 'HP-960')).status, 'New'); await typed('HP-960', 60);
+  const before2 = (await q(`SELECT count(*)::int n FROM qb_costs WHERE status='Possible Duplicate'`))[0].n;
+  assert.equal((await call('GET', '/api/quickbooks/costs/status', null, asst)).body.counts['Possible Duplicate'], before2 + 1);
+  // a held cost cannot be hidden, and the answer says why
+  const b14 = await find('Example Paint Supply', 'HP-960'), hid = await call('POST', `/api/quickbooks/costs/${b14.id}/hide`, { learn: false }, asst);
+  assert.equal(hid.status, 409); assert.equal(hid.body.error, 'This one is held as a possible duplicate. Choose Same Cost or Different Cost first.');
+  assert.equal(b14.duplicate.source, 'Manual');   // the screen calls this one Already Entered
+  // the cost it is held against can itself have come from QuickBooks (two entries with the same number): the list says where it came from
+  const b11 = await find('Example Paint Supply', 'HP-901'); assert.equal((await call('POST', `/api/quickbooks/costs/${b11.id}/import`, { mode: 'project', projectId: pid, lines: [{ index: 0, projectTradeId: ptDry }] }, asst)).status, 200);
+  bills.push(bill('B15', 'HP-901', 45)); await sync();
+  const twin = (await all()).find((c) => c.number === 'HP-901' && c.status === 'Possible Duplicate'); assert.ok(twin); assert.equal(twin.duplicate.source, 'QuickBooks');
+});

@@ -109,6 +109,7 @@ export async function refresh(id) {
   try {
     const env = await api('GET', `/envelopes/${encodeURIComponent(e.envelope_id)}`), st = String(env.status || e.status).toLowerCase();
     await q('UPDATE esign_envelopes SET status=$2, last_checked_at=now(), error=NULL, completed_at = CASE WHEN $2 = \'completed\' THEN COALESCE(completed_at, $3::timestamptz, now()) ELSE completed_at END WHERE id=$1', [id, st, env.completedDateTime || null]);
+    if (st === 'completed') await changeOrderSignedAlert(id);   // before the signed copy is fetched, so a slow download never holds the alert back
     if (st === 'completed' && !e.signed_document_id) {
       const pdf = await api('GET', `/envelopes/${encodeURIComponent(e.envelope_id)}/documents/combined`, { binary: true });
       const [src] = await q('SELECT name, category FROM documents WHERE id=$1', [e.document_id]), base = String(src?.name || 'Document').replace(/\.pdf$/i, '');
@@ -117,6 +118,42 @@ export async function refresh(id) {
     }
   } catch (err) { await q('UPDATE esign_envelopes SET last_checked_at=now(), error=$2 WHERE id=$1', [id, err instanceof HttpError ? err.message : 'DocuSign could not be reached.']); if (!(err instanceof HttpError)) console.error('esign refresh', err.message); }
   return row((await q(`${SELECT} WHERE e.id=$1`, [id]))[0]);
+}
+// ---- a signed change order
+// What a PDF is on a project's Change Orders tab and is not approved yet: the change orders that have it as their file, and the change
+// order proposal whose latest saved PDF it is (an earlier revision does not count: approving links the latest one).
+const openChangeOrdersOf = (documentId, projectId) => q(`SELECT c.number FROM change_orders c WHERE c.document_id=$1 AND c.project_id=$2 AND c.status<>'Approved'
+  UNION SELECT pp.number FROM project_proposals pp WHERE pp.project_id=$2 AND pp.status<>'Approved' AND (SELECT r.pdf_document_id FROM project_proposal_revisions r WHERE r.proposal_id=pp.id AND r.pdf_document_id IS NOT NULL ORDER BY r.rev DESC LIMIT 1)=$1 ORDER BY 1`, [documentId, projectId]);
+// Pieces of SQL for the Change Orders lists. doc is the SQL of a document id; ts of a moment.
+// The day (Eastern) everyone signed that PDF, from its latest finished request; the moment it first went out for signature (a cancelled request does not count); whole days from a moment to today.
+export const signedDateSql = (doc) => `(SELECT (max(e.completed_at) AT TIME ZONE 'America/New_York')::date FROM esign_envelopes e WHERE e.document_id=${doc} AND e.status='completed')`;
+export const firstSentSql = (doc) => `(SELECT min(e.sent_at) FROM esign_envelopes e WHERE e.document_id=${doc} AND e.status<>'voided')`;
+export const ageDaysSql = (ts) => `((now() AT TIME ZONE 'America/New_York')::date - ((${ts}) AT TIME ZONE 'America/New_York')::date)`;
+// Everyone has signed a change order that is not approved yet: the owner, Sub Admins and the Exec Assistant (the roles that approve change
+// orders) each get an alert in the app and the staff alert email (with no sender set up the email is simply not sent). It only tells them;
+// nothing is approved here: a person presses Mark Approved, where the signed date is already filled in. Once per request: the request
+// remembers that it was told (signed_alert_at), and the alert and the email carry the request's id, so the same news arriving twice, even
+// at the same moment, tells each person once. Nothing here can stop or undo the status check that called it.
+export async function changeOrderSignedAlert(id) {
+  try {
+    const [e] = await q(`SELECT e.id, e.project_id, e.document_id, e.signed_alert_at, (e.completed_at AT TIME ZONE 'America/New_York')::date AS signed, p.name AS project, g.name AS gc FROM esign_envelopes e JOIN projects p ON p.id=e.project_id JOIN gcs g ON g.id=p.gc_id WHERE e.id=$1 AND e.status='completed'`, [id]);
+    if (!e || e.signed_alert_at || !e.document_id) return 0;
+    const cos = (await openChangeOrdersOf(e.document_id, e.project_id)).map((r) => r.number);
+    if (!cos.length) return 0;   // a subcontract or another PDF, or a change order that is already approved
+    const { notifyUser, emailUser } = await import('./compliance.js'), { MANAGE } = await import('./auth.js');
+    const names = cos.join(', '), signed = new Date(e.signed + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
+    const title = `Change order signed: ${names}, ${e.project}`, link = `#/projects/${e.project_id}/cos`;
+    const body = `Everyone signed ${names} on ${e.project} (${e.gc}) on ${signed}. ${cos.length === 1 ? 'It is' : 'They are'} not approved yet. Open the project's Change Orders tab and press Mark Approved; the signed date is already filled in and can be changed.`;
+    let n = 0, failed = 0;
+    for (const u of await q('SELECT id FROM app_users WHERE active AND role = ANY($1::text[])', [MANAGE])) {
+      try {   // one person who cannot be told never stops the others
+        await notifyUser(u.id, { kind: 'changeorder', title, body, link, dedupe: 'cosign:' + e.id }); n++;
+        await emailUser(u.id, { subject: title, dedupe: `alert:cosign:${e.id}:${u.id}`, text: (base) => `${body}${base ? `\n\nOpen the change orders: ${base}/${link}` : ''}` });
+      } catch (err) { failed++; console.error('signed change order alert not raised for one person:', err.message); }
+    }
+    if (!failed) await q('UPDATE esign_envelopes SET signed_alert_at=now() WHERE id=$1', [id]);   // left empty when someone was missed: the next check tries again, and nobody is told twice
+    return n;
+  } catch (err) { console.error('signed change order alert not raised:', err.message); return 0; }
 }
 export async function cancel(user, id, b) {
   const [e] = await q('SELECT * FROM esign_envelopes WHERE id=$1', [id]); if (!e) throw new HttpError(404, 'That signature request was not found.');
@@ -129,7 +166,7 @@ export async function cancel(user, id, b) {
 // Every envelope still out, checked at most once every 10 minutes.
 export async function pollOpen() {
   if (!(await connected())) return 0;
-  const rows = await q(`SELECT id FROM esign_envelopes WHERE (status = ANY($1::text[]) OR (status = 'completed' AND signed_document_id IS NULL)) AND (project_id IS NULL OR project_id IN (SELECT id FROM projects)) AND (last_checked_at IS NULL OR last_checked_at < now() - interval '10 minutes') ORDER BY sent_at LIMIT 40`, [OPEN]);   // also a finished one whose signed copy is not saved yet; nothing on a deleted project
+  const rows = await q(`SELECT id FROM esign_envelopes WHERE (status = ANY($1::text[]) OR (status = 'completed' AND (signed_document_id IS NULL OR (signed_alert_at IS NULL AND completed_at > now() - interval '2 days')))) AND (project_id IS NULL OR project_id IN (SELECT id FROM projects)) AND (last_checked_at IS NULL OR last_checked_at < now() - interval '10 minutes') ORDER BY sent_at LIMIT 40`, [OPEN]);   // also a finished one whose signed copy is not saved yet, and for two days one whose signed alert has not gone out (it failed, or the change order was linked afterwards); nothing on a deleted project
   for (const r of rows) await refresh(r.id).catch(() => null);
   return rows.length;
 }

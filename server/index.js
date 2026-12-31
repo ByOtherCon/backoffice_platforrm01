@@ -49,6 +49,7 @@ import * as ec from './estimateChat.js';
 import * as calc from './calc/index.js';
 import * as pastJobs from './priceHistory.js';
 import * as avs from './aiVsSubmitted.js';
+import * as gcRecord from './gcRecord.js';
 import * as qbi from './qbImport.js';
 import * as acc from './access.js';
 import * as gl from './googleLogin.js';
@@ -327,6 +328,8 @@ route('POST', '/api/opportunities/find-several', async ({ user, body }) => { est
 route('POST', '/api/opportunities/:id/invitations/remove', async ({ user, params, body }) => bn.removeInvitation(estWrite(user), uuid(params.id), body || {}));
 route('POST', '/api/opportunities/bundle', async ({ user, body }) => { const u = estWrite(user); if (!Array.isArray(body.otherIds)) throw bad('Choose the leads to join.'); return bn.mergeInto(u, uuid(body.primaryId), body.otherIds.map(uuid), { folderPerGc: body.folderPerGc === undefined ? undefined : !!body.folderPerGc }); });
 // the same job found by a person: possible matches (asked after a submission), join two leads, or say they are not the same
+// the GC's record on a lead: bids sent and won, win rate, average days to pay (read only)
+route('GET', '/api/opportunities/:id/gc-record', async ({ user, params }) => { estRead(user); return gcRecord.forLead(uuid(params.id)); });
 route('GET', '/api/opportunities/:id/possible-matches', async ({ user, params }) => { estRead(user); return { leads: await bn.possibleMatches(uuid(params.id)) }; });
 route('POST', '/api/opportunities/:id/merge', async ({ user, params, body }) => bn.mergeLeads(estWrite(user), uuid(params.id), uuid(body.otherId)));
 route('POST', '/api/opportunities/:id/not-same', async ({ user, params, body }) => bn.notSameJob(estWrite(user), uuid(params.id), uuid(body.otherId)));
@@ -393,6 +396,8 @@ route('GET', '/api/quickbooks/costs/hidden', async ({ req, user }) => { manage(u
 route('DELETE', '/api/quickbooks/costs/rules/:id', async ({ user, params }) => { manage(user); return qbc.removeRule(uuid(params.id)); });
 route('GET', '/api/quickbooks/costs/:id/prepare', async ({ req, user, params }) => { manage(user); const p = q1(req, 'projectId'); return qbc.prepare(uuid(params.id), p ? uuid(p) : null); });
 route('POST', '/api/quickbooks/costs/:id/import', async ({ user, params, body }) => { manage(user); return qbc.importCost(user, uuid(params.id), body); });
+route('POST', '/api/quickbooks/costs/:id/same-cost', async ({ user, params }) => { manage(user); return qbc.decideDuplicate(user, uuid(params.id), true); });        // a held Possible Duplicate: keep the cost already entered
+route('POST', '/api/quickbooks/costs/:id/different-cost', async ({ user, params }) => { manage(user); return qbc.decideDuplicate(user, uuid(params.id), false); });   // or let it be imported as its own cost
 route('POST', '/api/quickbooks/costs/:id/hide', async ({ user, params, body }) => { manage(user); return qbc.hide(uuid(params.id), { learn: !!body.learn }); });
 route('POST', '/api/quickbooks/costs/:id/unhide', async ({ user, params }) => { manage(user); await qbc.unhide(uuid(params.id)); return { ok: true }; });
 route('POST', '/api/quickbooks/costs/:id/ignore', async ({ user, params }) => { manage(user); await qbc.ignore(uuid(params.id), true); return { ok: true }; });

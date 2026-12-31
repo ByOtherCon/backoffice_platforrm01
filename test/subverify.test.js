@@ -122,3 +122,28 @@ test('the Super Admin can verify a subcontractor by hand (and take it back); nob
   assert.equal((await call('POST', `/api/projects/${pid}/sub-bills/${bill}/payments`, { date: '2026-11-02', amount: 50 }, owner)).status, 409);
   assert.equal((await call('POST', `/api/admin/subcontractors/00000000-0000-4000-8000-000000000000/verify`, {}, owner)).status, 404);
 });
+
+test('putting an unverified subcontractor on a project warns, names what is missing or expired with its date, and still adds them; the warning stays on the row until fixed', async () => {
+  const add = (id) => call('POST', `/api/projects/${pid}/commitments`, { subcontractorId: id, contractAmount: 500 }, office);
+  const rowOf = async (com) => (await call('GET', `/api/projects/${pid}/costs`, null, office)).body.vendors.find((v) => v.id === com).compliance;
+  // nothing on file: added all the same, and the answer says what is missing
+  const bare = (await call('POST', '/api/admin/subcontractors', { name: 'Cedar Trim Co' }, office)).body.id;
+  const a = await add(bare); assert.equal(a.status, 200, JSON.stringify(a.body)); assert.ok(a.body.id);
+  assert.match(a.body.warning, /^Cedar Trim Co is an unverified subcontractor: No W-9 on file; No certificate of insurance or exemption on file\.$/);
+  // the warning is the payment check, word for word: the same reasons that stop the payment
+  const bill = (await call('POST', `/api/projects/${pid}/commitments/${a.body.id}/bills`, { number: 'C1', date: '2026-11-01', amount: 100 }, office)).body.id;
+  const stop = await call('POST', `/api/projects/${pid}/sub-bills/${bill}/payments`, { date: '2026-11-02', amount: 10 }, owner); assert.equal(stop.status, 409);
+  assert.equal(stop.body.error.replace(' and cannot be paid', ''), a.body.warning);
+  assert.deepEqual((await rowOf(a.body.id)).reasons, ['No W-9 on file', 'No certificate of insurance or exemption on file']);   // shown on the project's subcontractor row
+  // expired insurance: the warning gives the date
+  const id = (await q(`SELECT id FROM subcontractors WHERE name='Rivera Framing'`))[0].id;
+  await q(`UPDATE documents SET expires_on='2026-03-15' WHERE id=(SELECT coi_document_id FROM subcontractors WHERE id=$1)`, [id]);
+  const e = await add(id); assert.equal(e.status, 200); assert.equal(e.body.warning, 'Rivera Framing is an unverified subcontractor: Certificate of insurance expired 2026-03-15.');
+  assert.deepEqual((await rowOf(e.body.id)).reasons, ['Certificate of insurance expired 2026-03-15']);
+  // fixed: no warning on a new add, and the row that carried it is clear with no further step
+  await q(`UPDATE documents SET expires_on='2099-01-01' WHERE id=(SELECT coi_document_id FROM subcontractors WHERE id=$1)`, [id]);
+  const ok = await add(id); assert.equal(ok.status, 200); assert.equal(ok.body.warning, null);
+  const fixed = await rowOf(e.body.id); assert.deepEqual([fixed.canPay, fixed.reasons], [true, []]);
+  // verified by hand by the owner counts as verified here too, as it does at payment
+  await call('POST', `/api/admin/subcontractors/${bare}/verify`, {}, owner); assert.equal((await add(bare)).body.warning, null); assert.equal((await rowOf(a.body.id)).canPay, true);
+});

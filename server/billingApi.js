@@ -2,7 +2,7 @@ import { q, tx, lockProjects, lockVendor } from './db.js';
 import { bad, money, text, dateStr, HttpError } from './http.js';
 import { assertValid } from './projectApi.js';
 import { resolveSupplier } from './vendors.js';
-import { assertCanPay, vendorCompliance } from './compliance.js';
+import { assertCanPay, vendorCompliance, unverifiedWarning } from './compliance.js';
 import { aging, toCents, toDollars, retainageOn, tradeStats } from '../src/lib/costing.ts';
 import { spreadPayment } from '../src/lib/qbmatch.ts';
 import { loadInputs } from './projects.js';
@@ -212,7 +212,7 @@ export async function addCommitment(projectId, b) {
     const [r] = await t(`INSERT INTO sub_commitments(project_id,project_trade_id,subcontractor_id,contract_amount,hold_amount,hold_reason,materials_included,scope) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
       [projectId, b.projectTradeId || null, b.subcontractorId, contract, hold, text(b.holdReason, 'Hold reason', { max: 200, required: false }) || null, !!b.materialsIncluded, text(b.scope, 'Scope', { max: 300, required: false }) || null]);
     if (hold > contract) throw bad('The hold cannot exceed the subcontract amount.');
-    await assertValid(t, projectId); return { id: r.id };
+    await assertValid(t, projectId); return { id: r.id, warning: await unverifiedWarning(t, b.subcontractorId) };   // unverified or insurance expired: the form shows this; the add still goes through
   });
 }
 export async function updateCommitment(projectId, id, b) {

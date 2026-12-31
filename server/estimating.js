@@ -238,7 +238,7 @@ export async function update(user, id, b) {
   const v = await readForm(b, old, user, false), ids = await readTrades(b);
   if (!Object.keys(v).length && ids === undefined && !b.note) throw bad('Nothing to save.');
   await tx(async (t) => {
-    if (v.due_date !== undefined && v.due_date !== old.due_date) v.keep_past_due = !!v.due_date && v.due_date < E.todayEastern();   // a past date typed in by hand stays open
+    if (v.due_date !== undefined && v.due_date !== old.due_date) { v.keep_past_due = !!v.due_date && v.due_date < E.todayEastern(); v.due_edited_at = new Date(); }   // a past date typed in by hand stays open; when it was typed is kept so an earlier bid email does not change it back
     const keys = Object.keys(v);
     if (keys.length) await t(`UPDATE opportunities SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(',')} WHERE id=$1`, [id, ...keys.map((k) => v[k])]);
     const changes = TRACKED.filter(([c]) => c in v && String(v[c] ?? '') !== String(old[c] ?? '')).map(([c, l]) => `${l}: ${show(old[c])} → ${show(v[c])}`);

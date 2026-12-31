@@ -86,7 +86,7 @@ You do not pick trades now. You pick them at the end of the day.
 
 - **Your Trades Today**: one row per trade. Pick the trade and its hours (in half-hour steps). The last row takes the rest of the day, so you do not enter its hours. Click **+ Another Trade** to add a row, and **Remove** to take one off. For a project, the list shows that project's trades. For Other, it shows all trades.
 - **Injury box**: tick it if you were injured, or became injured, at work today. Leaving it unticked confirms you did not arrive hurt, were not hurt at any point during the day, and are not hurt as you sign out.
-- **Tell Us What Happened**: appears when you tick the injury box. Describe the injury.
+- **Tell Us What Happened**: appears when you tick the injury box. Describe the injury. The office is told as soon as you clock out.
 - **Notes For The Day**: optional. Anything the office should know about today.
 
 ### Finish A Day Left Open
@@ -143,6 +143,7 @@ You do not pick trades now. You pick them at the end of the day.
 - You can change today and yesterday yourself. Older days go to the office as a request, one open request per day. Why: recent mistakes are quick to fix, while older days may already be counted in pay.
 - The office gets an alert for each change request. Why: they decide on it in Time & Pay.
 - The injury question is part of every day. Why: the company needs a record, every day, that each person was or was not hurt at work.
+- When you tick the injury box, the owner and the office get an alert and an email right away, with your name, the job, the day and time, and what you typed. This goes for a clock-out, a day left open, a day you add by hand and a day you change. Your clock-out is saved even if the email cannot be sent. Why: someone in the office must know about an injury the same day.
 - A PIN from the office, or the last 4 digits of your phone number, is only a starter PIN: it lets you choose your own PIN and nothing else. Why: a phone number is easy for other people to know, so it must not stay a way into your hours and pay.
 - The office never sees the PIN you choose. Why: only you can sign in as you; when you forget it, the office gives you a new starter PIN instead of telling you the old one.
 - A PIN cannot be one digit repeated, digits in a row up or down, the end of your phone number, or the starter PIN you just used. Why: those are the first PINs anyone would guess.

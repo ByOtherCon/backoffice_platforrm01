@@ -154,6 +154,19 @@ To read a change order with AI, click **From A Document** (on **Change Orders** 
 
 Click **Add To Project**. Each trade kept as a change order gets its own change order. If the AI cannot read the file, type the lines in by hand; the file is still kept. Use **Add File**, **Replace** or **Remove** in the **File** column for the paper copy.
 
+#### How long a change order has been waiting
+
+Under the **Status** of every **Pending** change order the list shows its age, for example **12 Days Since Sent**. The days are counted from the day its file was first sent with **Send For Signature**. A change order that was never sent is counted from the day it was added (**20 Days Since Added**). A change order added before the platform kept that day is counted from the day its file was saved, and shows no age when it has no file. The list of proposals shows the same under **Draft** and **Sent**: the days since **Mark Sent** or **Send For Signature**, whichever came first, or since the proposal was written.
+
+#### When a change order comes back signed
+
+When everyone has signed a change order sent with **Send For Signature**, and it is not approved yet, the owner, every Sub Admin and the Exec Assistant get the alert **Change order signed** with the project and the CO #, and the same by email. Nothing is approved by the platform. On **Change Orders** the row shows **Signed** with the date, and **Mark Approved** with the **Approved Date** already filled in with the day it was signed.
+
+1. Check the date. Change it if the GC's approval has another date.
+2. Click **Mark Approved**.
+
+This works for a change order whose **File** was sent for signature, and for a proposal whose latest PDF was sent. A proposal approved this way adds its change orders, one per trade, as **Mark Approved** always does. Before it saves, a message says how many change orders it adds and the amount, and asks you to confirm. A change order row is approved with the one click.
+
 ### Proposals and change order proposals
 
 1. Click **New Proposal / Change Order** on **Change Orders**, or **+ Proposal** on **Trade Overview**.
@@ -169,7 +182,7 @@ The Word file and PDF are made on the **Change Order Template** in Admin, **AI E
 
 A revision shows **Revision N** next to the number.
 
-**Edit** saves a new revision; earlier files stay. Use **Mark Sent**, **Mark Rejected** or **Mark Approved**. Mark Approved asks for the **Approved Date** and adds one approved change order per trade.
+**Edit** saves a new revision; earlier files stay. Use **Mark Sent**, **Mark Rejected** or **Mark Approved**. Mark Approved asks for the **Approved Date** and adds one approved change order per trade. When the latest PDF came back signed by everyone, **Mark Approved** sits in the row with the signed date already filled in (see When A Change Order Comes Back Signed above).
 
 ### Invoices to the GC
 
@@ -200,6 +213,10 @@ The **Billing Matrix** shows each trade's contract and every invoice by trade, c
 - **Final-Payment Hold** — an amount kept back until the end, such as 500 or 1000.
 - **Hold Reason** — for example, inspection or punch list.
 - **Materials Included** — tick if their price includes materials.
+
+If the subcontractor you choose is unverified, a warning shows under the name as soon as you pick them. It says what is missing or expired and the date, for example "No W-9 on file" or "Certificate of insurance expired 2026-03-15". When you click **Add Subcontractor** you are asked **Add them to this project anyway?** Click **OK** to add them, or **Cancel** to go back. The warning does not stop you. They cannot be paid until their papers are fixed in **Admin**, **Lists**, **Subcontractors**.
+
+Until then their row shows **Unverified: Cannot Pay** and, under the name, **Missing Or Expired** with the same reasons. Both go away by themselves when the papers are fixed.
 
 Under each subcontractor:
 
@@ -270,7 +287,7 @@ On the **Documents** tab, the contract comes first (see Contract and invoice sch
 - If SharePoint cannot be reached, a page says so. Try again shortly.
 - Click **+ Add Document**, pick the **Type**, give an optional **Name**, and choose a **File** or paste a **Link**. Click **Add**.
 - Files go into the project's numbered SharePoint folder (contracts in 04. Documents, approved change orders in 03. Change Orders), named with the contract code.
-- **Send For Signature** emails a PDF through DocuSign to up to three signers in order. The signed PDF comes back into the list.
+- **Send For Signature** emails a PDF through DocuSign to up to three signers in order. The signed PDF comes back into the list. When the PDF is a change order that is not approved yet, the office gets the **Change order signed** alert.
 
 ### Labor and jobsite location
 
@@ -281,11 +298,15 @@ The **Labor** tab lists time clock entries. A supervisor's hours show as **Whole
 - Billing on a trade cannot be more than its original contract plus approved change orders. Why: you cannot bill for work that is not in the contract; add the change order first.
 - An approved change order needs an approved date, and each CO # is used once per project. Why: the date and number tie it to the GC's paperwork.
 - Only approved change orders change the contract. Why: pending ones may never be signed, so they are shown apart.
+- A signed change order is not approved by the platform. It raises one alert and offers **Mark Approved** with the signed date; a person clicks it. Why: approving changes the contract, and the GC's approval date is not always the day of the last signature.
+- **Mark Approved** on a signed proposal asks you to confirm first; on a signed change order it does not. Why: approving a proposal adds change orders to the contract, one per trade, and that should not happen on a slip of the mouse.
+- The signed alert goes to the owner, Sub Admins and the Exec Assistant, once for each signature request. Why: they are the roles that approve change orders, and the same news must not arrive twice.
 - The invoice amount is what will be paid; retainage is logged beside it and never taken off. Why: it matches the invoices we send, and retainage is billed once at the end on the retainage invoice.
 - A due date cannot be before the invoice date, and payments cannot be more than the invoice. Why: it keeps what is owed to us right.
 - Subcontractor bills cannot be more than the subcontract, and payments cannot be more than the bills. Why: raise the subcontract first, so the cost on the job is true.
 - A held final payment is not paid until you click **Release Hold**. Why: it keeps money back until inspection or punch list is done.
 - A subcontractor without a W-9 and valid insurance or exemption cannot be paid. Only the owner can go ahead, and the payment is marked as made while unverified. Why: it protects the company from uninsured work and 1099 problems.
+- Adding an unverified subcontractor to a project warns and does not stop you. The warning uses the same check as payment and stays on their row until the papers are fixed. Why: the problem should be seen the day they are put on the job, not the day they are to be paid, but the owner decided the job must not be held up by it.
 - Only the owner pays subcontractors directly. Every subcontractor payment entered by anyone but the owner waits for the owner's approval; only the owner approves or declines. Why: the owner asked to be the one approval for every payment that is not the owner's own. Before, the owner and Sub Admin both paid directly and a request needed someone other than the person who asked, so that two people saw every payment.
 - Only the owner changes the amount of a recorded subcontractor payment. A Sub Admin can correct its date; in **Edit** on a bill the amount is shown but cannot be typed over. To pay more, send a new request. Why: otherwise a small approved payment could be changed into a large one by one person.
 - Payments to vendors (suppliers) are not covered by an approval step. Why: the approval rule was made for subcontractors.

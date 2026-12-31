@@ -54,35 +54,73 @@ async function doSync() {
     const r = await q(`INSERT INTO qb_cost_payments(qb_id,bill_qb_id,paid_date,amount) VALUES ($1,$2,$3,$4) ON CONFLICT (qb_id, bill_qb_id) DO UPDATE SET paid_date=$3, amount=$4 WHERE qb_cost_payments.imported = false RETURNING id`, [String(p.Id), String(lt.TxnId), d, amt]);
     if (r.length) payments++;
   }
-  let autoPaid = 0; for (const c of await q(`SELECT id FROM qb_costs WHERE qb_type='Bill' AND status IN ('Imported','Changed')`)) { try { autoPaid += await importPayments(c.id); } catch { /* shown on the cost; the rest carry on */ } }
-  await q(`INSERT INTO app_settings(key,value) VALUES ('qbo_cost_sync',$1) ON CONFLICT (key) DO UPDATE SET value=$1, updated_at=now()`, [{ since: started, startDate: cfg.startDate, at: started, added, hidden, changed, payments, autoPaid, seen: bills.length + purchases.length }]);
-  return { added, hidden, changed, payments, autoPaid, seen: bills.length + purchases.length };
+  const held = await holdDuplicates();
+  // (a bill marked Same Cost is left out: its payments are never added to the cost that was kept, which may already hold the same payment typed in by hand)
+  let autoPaid = 0; for (const c of await q(`SELECT id FROM qb_costs WHERE qb_type='Bill' AND status IN ('Imported','Changed') AND dup_decision IS DISTINCT FROM 'Same'`)) { try { autoPaid += await importPayments(c.id); } catch { /* shown on the cost; the rest carry on */ } }
+  await q(`INSERT INTO app_settings(key,value) VALUES ('qbo_cost_sync',$1) ON CONFLICT (key) DO UPDATE SET value=$1, updated_at=now()`, [{ since: started, startDate: cfg.startDate, at: started, added, hidden, changed, payments, autoPaid, held, seen: bills.length + purchases.length }]);
+  return { added, hidden, changed, payments, autoPaid, held, seen: bills.length + purchases.length };
+}
+// ---- a QuickBooks cost that is already entered: held as Possible Duplicate until a person decides. A held cost has no vendor invoice,
+// so it is not in job cost. The test is the one the import always used (it then renamed the bill and added it as a second cost): the same
+// Job Costing vendor already has a cost with the same number. Before anyone has picked the vendor in the review window, the vendor is the
+// one that window starts with: the one remembered for the QuickBooks vendor, or else the Job Costing vendor with exactly the same name.
+const HELD = 'Held: this vendor already has a cost with this number. Choose Same Cost or Different Cost.';
+const REF = `left(COALESCE(NULLIF(c.doc_number,''), 'QB-' || left(c.qb_type,1) || c.qb_id), 80)`;   // the number the import files a cost under
+async function holdDuplicates() {
+  // back to New when the cost it matched was deleted or renumbered, or the number changed in QuickBooks
+  await q(`UPDATE qb_costs c SET status='New', dup_invoice_id=NULL, message=NULL WHERE c.status='Possible Duplicate' AND NOT EXISTS (SELECT 1 FROM supplier_invoices si WHERE si.id=c.dup_invoice_id AND si.reference=${REF})`);
+  const { startDate } = await getSettings();
+  const r = await q(`UPDATE qb_costs c SET status='Possible Duplicate', dup_invoice_id=si.id, message=$1 FROM supplier_invoices si
+    WHERE c.status='New' AND c.dup_decision IS NULL AND (c.txn_date IS NULL OR c.txn_date >= $2) AND si.reference=${REF} AND si.qb_bill_id IS DISTINCT FROM c.qb_type || ':' || c.qb_id
+      AND si.supplier_id = COALESCE((SELECT r.supplier_id FROM qb_vendor_rules r WHERE r.vendor_key=c.vendor_key), (SELECT s.id FROM suppliers s WHERE lower(s.name)=lower(c.vendor_name) LIMIT 1)) RETURNING c.id`, [HELD, startDate]);
+  return r.length;
+}
+// The person's answer. Same Cost: the cost already entered is kept and this QuickBooks entry is tied to it for good (it reads Imported, so
+// it never comes back, and nothing is added to job cost: no payment either, so Same Cost never marks the kept cost paid). Different Cost:
+// it goes back to New and is imported as its own cost, as before.
+export async function decideDuplicate(user, id, same) {
+  return tx(async (t) => {
+    const [c] = await t('SELECT * FROM qb_costs WHERE id=$1 FOR UPDATE', [id]); if (!c) throw new HttpError(404, 'Not found.');
+    if (c.status !== 'Possible Duplicate') throw new HttpError(409, 'This one is not held as a possible duplicate.');
+    if (!same) { await t(`UPDATE qb_costs SET status='New', dup_decision='Different', dup_decided_by=$2, dup_decided_at=now(), message=NULL WHERE id=$1`, [id, user.id]); return { status: 'New' }; }
+    const [inv] = await t('SELECT id FROM supplier_invoices WHERE id=$1 FOR UPDATE', [c.dup_invoice_id]);
+    if (!inv) throw new HttpError(409, 'The cost it matched is no longer there, so this one is back in New. Open the list again.');
+    await t(`UPDATE qb_costs SET status='Imported', supplier_invoice_id=$2, imported_at=now(), imported_total=$3, dup_decision='Same', dup_decided_by=$4, dup_decided_at=now(), message=NULL WHERE id=$1`, [id, inv.id, c.total, user.id]);    return { status: 'Imported', invoiceId: inv.id };
+  });
 }
 export async function lastSync() { const [r] = await q(`SELECT value FROM app_settings WHERE key='qbo_cost_sync'`); return r?.value ?? null; }
 export async function counts() {
+  await holdDuplicates();   // the same hold the list makes, so the count and the list drawn with it always agree
   const { startDate } = await getSettings();
   const r = await q(`SELECT status, count(*) FILTER (WHERE status <> 'New' OR txn_date IS NULL OR txn_date >= $1)::int n FROM qb_costs GROUP BY 1`, [startDate]);
   return Object.fromEntries(r.filter((x) => x.n).map((x) => [x.status, x.n]));
 }
 
 const shape = (r, ctx) => ({ id: r.id, qbType: r.qb_type, kind: r.kind, number: r.doc_number, date: r.txn_date, total: Number(r.total), balance: r.balance === null ? null : Number(r.balance), vendor: r.vendor_name, vendorKey: r.vendor_key, account: r.account, memo: r.memo, lines: r.lines,
-  status: r.status, message: r.message, suggestedProjectId: r.suggested_project_id, suggestedProject: r.suggested_name ?? null, suggestedOverhead: r.suggested_overhead, suggestedBy: r.suggested_by, invoiceId: r.supplier_invoice_id, importedAt: r.imported_at,
+  status: r.status, message: r.message, duplicate: ctx?.dups?.get(r.dup_invoice_id) ?? null, duplicateDecision: r.dup_decision, suggestedProjectId: r.suggested_project_id, suggestedProject: r.suggested_name ?? null, suggestedOverhead: r.suggested_overhead, suggestedBy: r.suggested_by, invoiceId: r.supplier_invoice_id, importedAt: r.imported_at,
   looksNonProject: looksNonProject(r.vendor_name, r.account), isSubcontractor: !!ctx?.subs?.has(norm(r.vendor_name)) });
 const subsSet = async () => new Set((await q('SELECT name FROM subcontractors')).map((s) => norm(s.name)));
 export async function list(status = 'New', search = '') {
-  if (!['New', 'Changed', 'Imported', 'Ignored', 'All'].includes(status)) throw bad('Unknown status.');
+  if (!['New', 'Possible Duplicate', 'Changed', 'Imported', 'Ignored', 'All'].includes(status)) throw bad('Unknown status.');
+  await holdDuplicates();   // a receipt typed in since the last sync holds its QuickBooks twin before anyone can import it
   const { startDate } = await getSettings(), params = [], where = [`c.status <> 'Hidden'`];
   if (status !== 'All') { params.push(status); where.push(`c.status=$${params.length}`); }
   if (status === 'New') { params.push(startDate); where.push(`(c.txn_date IS NULL OR c.txn_date >= $${params.length})`); }
   if (search.trim()) { params.push('%' + search.trim().toLowerCase().replace(/[%_]/g, '') + '%'); where.push(`(lower(coalesce(c.vendor_name,'')) LIKE $${params.length} OR lower(coalesce(c.doc_number,'')) LIKE $${params.length} OR lower(coalesce(c.memo,'')) LIKE $${params.length} OR lower(coalesce(c.account,'')) LIKE $${params.length} OR lower(c.lines::text) LIKE $${params.length})`); }
   const rows = await q(`SELECT c.*, p.name AS suggested_name FROM qb_costs c LEFT JOIN projects p ON p.id=c.suggested_project_id WHERE ${where.join(' AND ')} ORDER BY c.txn_date DESC NULLS LAST, c.doc_number LIMIT 500`, params);
-  const ctx = { subs: await subsSet() }; return rows.map((r) => shape(r, ctx));
+  // the cost already entered, to show beside the QuickBooks one: vendor, date, amount, number and where it went
+  const dupIds = [...new Set(rows.map((r) => r.dup_invoice_id).filter(Boolean))];
+  const dups = new Map((dupIds.length ? await q(`SELECT si.id, si.reference, si.invoice_date, si.total::float8 AS total, si.source, s.name AS vendor,
+      (SELECT string_agg(DISTINCT COALESCE(p.name, 'Overhead: ' || sa.overhead_category), ', ') FROM supplier_allocations sa LEFT JOIN projects_all p ON p.id=sa.project_id WHERE sa.supplier_invoice_id=si.id) AS project
+    FROM supplier_invoices si JOIN suppliers s ON s.id=si.supplier_id WHERE si.id = ANY($1::uuid[])`, [dupIds]) : []).map((d) => [d.id, { invoiceId: d.id, vendor: d.vendor, date: d.invoice_date, total: d.total, number: d.reference, project: d.project, source: d.source }]));
+  const ctx = { subs: await subsSet(), dups }; return rows.map((r) => shape(r, ctx));
 }
 
 // ---- hiding what is not a project cost, with a searchable list, and remembering the choice by vendor
 export async function hide(id, { learn = false } = {}) {
   return tx(async (t) => {
     const [c] = await t('SELECT * FROM qb_costs WHERE id=$1 FOR UPDATE', [id]); if (!c) throw new HttpError(404, 'Not found.');
+    if (c.status === 'Possible Duplicate') throw new HttpError(409, 'This one is held as a possible duplicate. Choose Same Cost or Different Cost first.');
     if (c.status !== 'New' && c.status !== 'Ignored') throw new HttpError(409, 'That one is already in Job Costing, so it cannot be hidden.');
     let ruleId = null, n = 1;
     if (learn) {
@@ -130,6 +168,7 @@ export async function importCost(user, id, b) {
   return tx(async (t) => {
     const [c] = await t('SELECT * FROM qb_costs WHERE id=$1 FOR UPDATE', [id]); if (!c) throw new HttpError(404, 'Not found.');
     if (c.status === 'Imported' || c.status === 'Changed') throw new HttpError(409, 'This one was already imported.'); if (c.status === 'Hidden') throw new HttpError(409, 'This one is hidden. Unhide it first.');
+    if (c.status === 'Possible Duplicate') throw new HttpError(409, 'This one is held as a possible duplicate. Choose Same Cost or Different Cost first.');
     if (norm(c.vendor_name) && (await t('SELECT 1 FROM subcontractors WHERE lower(regexp_replace(name,\'[^A-Za-z0-9]+\',\' \',\'g\'))=$1', [norm(c.vendor_name)])).length)
       throw bad(`${c.vendor_name} is a subcontractor. Subcontractor bills go through the project's Costs tab (so payment approvals and compliance checks apply), not this import. Choose Ignore for this one.`);
     const lines = c.lines; if (!lines.length) throw bad('This has no expense lines to import.');
@@ -147,7 +186,10 @@ export async function importCost(user, id, b) {
     if (!existing) {
       if (!supplierId && !String(b.supplierName || c.vendor_name || '').trim()) throw bad('Choose the vendor.');
       let ref = String(c.doc_number || `QB-${c.qb_type[0]}${c.qb_id}`).slice(0, 80);
-      const sid = supplierId || (await t('SELECT id FROM suppliers WHERE lower(name)=lower($1)', [String(b.supplierName || c.vendor_name).trim()]))[0]?.id; if (sid && (await t('SELECT 1 FROM supplier_invoices WHERE supplier_id=$1 AND reference=$2', [sid, ref])).length) ref = `${ref}-QB${c.qb_id}`.slice(0, 80);
+      const sid = supplierId || (await t('SELECT id FROM suppliers WHERE lower(name)=lower($1)', [String(b.supplierName || c.vendor_name).trim()]))[0]?.id; const [twin] = sid ? await t('SELECT id FROM supplier_invoices WHERE supplier_id=$1 AND reference=$2', [sid, ref]) : [];
+      // the vendor chosen here already has a cost with this number: nothing is imported until a person says it is a different cost
+      if (twin && c.dup_decision !== 'Different') { await t(`UPDATE qb_costs SET status='Possible Duplicate', dup_invoice_id=$2, message=$3 WHERE id=$1`, [id, twin.id, HELD]); return { held: true, duplicateInvoiceId: twin.id }; }
+      if (twin) ref = `${ref}-QB${c.qb_id}`.slice(0, 80);
       const paidNow = c.qb_type === 'Purchase', paidAmount = paidNow ? Number(c.total) : Math.max(0, Number(c.total) - Number(c.balance ?? c.total));
       const r = await createReceipt(user, { supplierId: supplierId || undefined, supplierName: supplierId ? undefined : String(b.supplierName || c.vendor_name).trim(), reference: ref, date: c.txn_date, lines: rl, tax: diff > 0 ? toDollars(diff) : 0, total: Number(c.total), source: 'QuickBooks', qbRef: c.qb_type + ':' + c.qb_id,
         paid: paidAmount > 0.004 && c.qb_type === 'Purchase', paidDate: c.txn_date, paidAmount }, t);

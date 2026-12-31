@@ -11,6 +11,7 @@ import { bad, money, text, dateStr, HttpError } from './http.js';
 import { proposalSpec, proposalDocx, proposalPdf, wholeUp } from './proposalDoc.js';
 import { getTemplate } from './estimateChat.js';
 import { uploadDocument, deleteDocument } from './documents.js';
+import { signedDateSql, firstSentSql, ageDaysSql } from './esign.js';
 import { loadInputsWith } from './projectApi.js';
 import { validateTrade } from '../src/lib/costing.ts';
 import { addrLine } from '../src/lib/workflow.ts';
@@ -193,10 +194,15 @@ export async function listProposals(projectId) {
   const revs = props.length ? await q(`SELECT r.*, u.name AS by_name, dp.name AS pdf_name, dd.name AS docx_name FROM project_proposal_revisions r LEFT JOIN app_users u ON u.id=r.created_by
     LEFT JOIN documents dp ON dp.id=r.pdf_document_id LEFT JOIN documents dd ON dd.id=r.docx_document_id WHERE r.proposal_id = ANY($1::uuid[]) AND r.pdf_document_id IS NOT NULL ORDER BY r.rev DESC`, [props.map((x) => x.id)]) : [];
   const cos = props.length ? await q('SELECT proposal_id, count(*)::int AS n FROM change_orders WHERE proposal_id = ANY($1::uuid[]) GROUP BY proposal_id', [props.map((x) => x.id)]) : [];
+  // For each proposal, from its latest saved PDF: the day everyone signed it by e-signature, and the days it has been waiting, counted from
+  // when it was sent (Mark Sent or sent for signature, whichever came first), or from when it was written if it never went out.
+  const LAST = '(SELECT r.pdf_document_id FROM project_proposal_revisions r WHERE r.proposal_id=pp.id AND r.pdf_document_id IS NOT NULL ORDER BY r.rev DESC LIMIT 1)';
+  const sig = props.length ? await q(`SELECT pp.id, ${signedDateSql(LAST)} AS signed, (pp.sent_at IS NOT NULL OR ${firstSentSql(LAST)} IS NOT NULL) AS was_sent,
+    ${ageDaysSql(`COALESCE(LEAST(pp.sent_at, ${firstSentSql(LAST)}), pp.created_at)`)} AS age_days FROM project_proposals pp WHERE pp.project_id=$1`, [projectId]) : [];
   const revView = (r) => ({ rev: r.rev, at: r.created_at, by: r.by_name ?? null, total: Number(r.total), pdf: r.pdf_document_id ? { id: r.pdf_document_id, name: r.pdf_name } : null, docx: r.docx_document_id ? { id: r.docx_document_id, name: r.docx_name } : null });
   return { nextNumber: await nextNumber(projectId), proposals: props.map((x) => {
-    const mine = revs.filter((r) => r.proposal_id === x.id), last = mine[0];
-    return { id: x.id, number: x.number, title: x.title, status: x.status, createdAt: x.created_at, createdBy: x.created_by_name ?? null, sentAt: x.sent_at, approvedDate: x.approved_date, rejectedAt: x.rejected_at,
+    const mine = revs.filter((r) => r.proposal_id === x.id), last = mine[0], sg = sig.find((r) => r.id === x.id);
+    return { signedDate: x.status !== 'Approved' ? sg?.signed ?? null : null, ...(['Draft', 'Sent'].includes(x.status) ? { ageDays: sg?.age_days ?? null, ageFrom: sg?.was_sent ? 'sent' : 'written' } : {}), id: x.id, number: x.number, title: x.title, status: x.status, createdAt: x.created_at, createdBy: x.created_by_name ?? null, sentAt: x.sent_at, approvedDate: x.approved_date, rejectedAt: x.rejected_at,
       changeOrders: cos.find((c) => c.proposal_id === x.id)?.n ?? 0, latest: last ? { ...revView(last), input: last.input } : null, revisions: mine.map(revView) };
   }) };
 }

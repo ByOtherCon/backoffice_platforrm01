@@ -5,6 +5,7 @@ import { validateTrade, projectState } from '../src/lib/costing.ts';
 import { addrLine } from '../src/lib/workflow.ts';
 import { addressColumns, legacyAddressColumns, geocode } from './address.js';
 import { deleteDocument } from './documents.js';
+import { signedDateSql, firstSentSql, ageDaysSql } from './esign.js';
 
 // The project's address the way every screen shows it, and as separate fields for the form.
 const addrOf = (p) => ({ addr: { street: p.address ?? '', city: p.city ?? '', state: p.state || 'FL', zip: p.zip ?? '', verified: !!p.address_verified }, address: addrLine({ street: p.address, city: p.city, state: p.state, zip: p.zip }) });
@@ -29,7 +30,10 @@ export async function getProject(id) {
                        LEFT JOIN documents d ON d.id=p.contract_document_id WHERE p.id=$1`, [id]);
   if (!p) throw new HttpError(404, 'Project not found.');
   const loaded = await loadInputs([id]);
-  const cos = await q(`SELECT c.*, t.name AS trade, d.name AS doc_name FROM change_orders c JOIN project_trades pt ON pt.id=c.project_trade_id JOIN trades t ON t.id=pt.trade_id
+  // signed: the day everyone signed its file by e-signature. first_sent: when that file first went out for signature. age_days: whole days
+  // since then, or since the change order was added when it was never sent (for one added before that date was kept, since its file was saved).
+  const cos = await q(`SELECT c.*, t.name AS trade, d.name AS doc_name, ${signedDateSql('c.document_id')} AS signed, ${firstSentSql('c.document_id')} AS first_sent,
+                       ${ageDaysSql(`COALESCE(${firstSentSql('c.document_id')}, c.created_at, d.created_at)`)} AS age_days FROM change_orders c JOIN project_trades pt ON pt.id=c.project_trade_id JOIN trades t ON t.id=pt.trade_id
                        LEFT JOIN documents d ON d.id=c.document_id AND d.storage_key IS NOT NULL WHERE c.project_id=$1 ORDER BY c.number`, [id]);
   const s = summarize(loaded.get(id));
   const [wj] = await q('SELECT COALESCE(SUM(COALESCE(pay, ROUND(hours*rate,2))),0)::float8 AS v FROM labor_entries WHERE project_id=$1 AND whole_job', [id]);   // supervisors: labor for the whole job, not a trade
@@ -38,7 +42,8 @@ export async function getProject(id) {
   return {
     project: { id: p.id, name: p.name, gc: p.gc, gcId: p.gc_id, client: p.client, ...addrOf(p), retainagePct: p.retainage_pct, active: p.active, state: projectState({ active: p.active, ...s.project }), proposalId: p.proposal_id, refCode: p.ref_code ?? null, folderUrl: p.folder_url ?? null, spPath: p.sp_path ?? null, contractUrl: p.contract_url ?? null, lat: p.lat === null ? null : Number(p.lat), lng: p.lng === null ? null : Number(p.lng), geofenceRequired: p.geofence_required, geofenceMiles: Number(p.geofence_miles) },
     trades: s.trades, totals: s.project, wholeJobLabor: Math.round(Number(wj.v) * 100) / 100,
-    changeOrders: cos.map((c) => ({ id: c.id, number: c.number, description: c.description, projectTradeId: c.project_trade_id, trade: c.trade, status: c.status, approvedDate: c.approved_date, amount: c.amount, documentId: c.doc_name ? c.document_id : null, documentName: c.doc_name ?? null })),
+    changeOrders: cos.map((c) => ({ id: c.id, number: c.number, description: c.description, projectTradeId: c.project_trade_id, trade: c.trade, status: c.status, approvedDate: c.approved_date, amount: c.amount, documentId: c.doc_name ? c.document_id : null, documentName: c.doc_name ?? null,
+      signedDate: c.status !== 'Approved' ? c.signed ?? null : null, ...(c.status === 'Pending' ? { ageDays: c.age_days ?? null, ageFrom: c.first_sent ? 'sent' : 'added' } : {}) })),
     coTotals: { approved, pending },
   };
 }

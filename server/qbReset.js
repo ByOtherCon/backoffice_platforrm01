@@ -26,14 +26,15 @@ async function leftoverSets() {
   // connectedAt, and the real rows read before it must not be taken for test rows.
   const [{ cutoff }] = await q(`SELECT LEAST($1::timestamptz, (SELECT (value #>> '{}')::timestamptz FROM app_settings WHERE key='qbo_live_since')) AS cutoff`, [st.connectedAt]);
   const inv = await q('SELECT qb_id, customer_id FROM qb_invoices WHERE synced_at < $1', [cutoff]);
-  const costs = await q('SELECT qb_type, qb_id, supplier_invoice_id FROM qb_costs WHERE synced_at < $1', [cutoff]);
+  const costs = await q('SELECT qb_type, qb_id, supplier_invoice_id, dup_decision FROM qb_costs WHERE synced_at < $1', [cutoff]);
   return { inv, costs, cutoff };
 }
 export async function leftoverSummary() { const l = await leftoverSets(); return l ? { invoices: l.inv.length, costs: l.costs.length, total: l.inv.length + l.costs.length } : null; }
 export async function clearLeftover(user, b) {
   const l = await leftoverSets(); if (!l) throw new HttpError(409, 'QuickBooks is not connected to a live company, so there are no leftover test rows to separate. Use Clear Test Data.');
   if (String(b?.confirm || '').trim().toLowerCase() !== 'clear') throw new HttpError(400, 'Type CLEAR to confirm.');
-  const ids = l.inv.map((x) => x.qb_id), bills = l.costs.filter((c) => c.qb_type === 'Bill').map((c) => c.qb_id), sis = l.costs.map((c) => c.supplier_invoice_id).filter(Boolean), customers = [...new Set(l.inv.map((x) => x.customer_id).filter(Boolean))];
+  const ids = l.inv.map((x) => x.qb_id), bills = l.costs.filter((c) => c.qb_type === 'Bill').map((c) => c.qb_id), sis = l.costs.filter((c) => c.dup_decision !== 'Same').map((c) => c.supplier_invoice_id).filter(Boolean), customers = [...new Set(l.inv.map((x) => x.customer_id).filter(Boolean))];
+  // (a cost a person marked Same Cost is tied to one typed in on the platform, not made by the import: that one is kept)
   await tx(async (t) => {
     await t('DELETE FROM client_invoices WHERE qb_invoice_id = ANY($1::text[])', [ids]);
     await t('DELETE FROM qb_payments WHERE invoice_qb_id = ANY($1::text[])', [ids]);

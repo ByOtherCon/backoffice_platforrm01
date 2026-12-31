@@ -4,7 +4,7 @@ import { bad, money, text, dateStr, HttpError } from './http.js';
 import { hashPassword, verifyPassword, oneAtATime } from './auth.js';
 import { allocateLabor, weekPay, weekStart } from '../src/lib/payroll.ts';
 import { todayEastern, shift } from '../src/lib/estimating.ts';
-import { notifyRoles } from './compliance.js';
+import { notifyRoles, notifyUser, emailUser } from './compliance.js';
 import { MANAGE } from './auth.js';
 
 export const DEFAULTS = { otEnabled: true, otAfter: 40, otMult: 1.5, dailyFullDayHours: 6, lunchMinutes: 0, lunchAfterHours: 6, dayStart: '07:00', lateGraceMinutes: 5, roundMinutes: 0, geofenceMiles: 3 };
@@ -217,9 +217,31 @@ async function normalizeLines(t, projectId, lines, total, fallbackTrade, { need 
   return ls;
 }
 const insertLines = async (t, entryId, lines) => { for (const l of lines) await t('INSERT INTO time_entry_lines(entry_id,project_trade_id,trade_id,hours) VALUES ($1,$2,COALESCE($3, (SELECT trade_id FROM project_trades WHERE id=$2)),$4)', [entryId, l.projectTradeId, l.tradeId, l.hours]); };
+// An injury marked on a day: the owner, Sub Admins and the Exec Assistant each get an alert in the app and the staff alert email, at once
+// (with no sender set up the email is simply not sent). Once per day entry: the alert is remembered by the entry, so a later save that
+// leaves the mark on, or takes it off and puts it back, does not tell them again. Called after the day is saved; nothing here can undo or stop that save.
+const easternStamp = (d) => new Date(d).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' Eastern';
+export async function injuryAlert(entryId) {
+  try {
+    const [e] = await q(`SELECT te.work_date, te.clock_out, te.method, te.status, te.injured, te.injury_note, te.notes, e.name AS employee, ${SITE} AS site FROM time_entries te JOIN employees e ON e.id=te.employee_id LEFT JOIN projects_all p ON p.id=te.project_id WHERE te.id=$1`, [entryId]);
+    if (!e?.injured) return 0;
+    const title = `Injury reported: ${e.employee}, ${dayName(e.work_date)}`, link = `#/timepay/${e.work_date}`;
+    const lines = [`Employee: ${e.employee}`, `Job: ${e.site}`, `Day worked: ${dayName(e.work_date)}, ${e.work_date.slice(0, 4)}`,
+      e.method === 'Clock' && e.status === 'complete' && e.clock_out ? `Clocked out: ${easternStamp(e.clock_out)}` : e.method === 'Manual' ? 'This day was typed in by hand, so it has no clock-out time.' : null,
+      `Reported: ${easternStamp(new Date())}`, `What happened: ${e.injury_note || 'Nothing was typed.'}`, e.notes ? `Notes for the day: ${e.notes}` : null].filter(Boolean);
+    let n = 0;
+    for (const u of await q('SELECT id FROM app_users WHERE active AND role = ANY($1::text[])', [MANAGE])) {
+      try {   // one person who cannot be told never stops the others
+        await notifyUser(u.id, { kind: 'injury', title, body: lines.slice(1).join('. ').replace(/\.\. /g, '. '), link, dedupe: 'inj:' + entryId });
+        n += await emailUser(u.id, { subject: title, dedupe: `alert:inj:${entryId}:${u.id}`, text: (base) => `An injury was marked on a day in the time clock.\n\n${lines.join('\n')}${base ? `\n\nOpen that day in Time & Pay: ${base}/${link}` : ''}` });
+      } catch (err) { console.error('injury alert not raised for one person:', err.message); }
+    }
+    return n;
+  } catch (err) { console.error('injury alert not raised:', err.message); return 0; }
+}
 export async function clockOut(employeeId, b) {
   const s = await getSettings(); let now = new Date();
-  return tx(async (t) => {
+  const out = await tx(async (t) => {
     const [e] = await t(`SELECT * FROM time_entries WHERE employee_id=$1 AND status='open' FOR UPDATE`, [employeeId]);
     if (!e) throw new HttpError(409, 'You are not clocked in.');
     if (e.work_date < todayEastern()) {   // a day that was never closed: the employee says when they stopped
@@ -239,8 +261,10 @@ export async function clockOut(employeeId, b) {
     await insertLines(t, e.id, lines);
     await t('UPDATE time_entries SET whole_job=$2 WHERE id=$1', [e.id, sup && !!e.project_id && noTrade(lines)]);
     await rebuildLabor(t, employeeId, e.work_date);
-    return { totalHours: total };
+    return { totalHours: total, id: e.id };
   });
+  if (b.injured) await injuryAlert(out.id);   // after the clock-out is saved, so a problem telling the office never stops it
+  return { totalHours: out.totalHours };
 }
 // A day entered after the fact. An employee adds their own (never a future day, never older than MANUAL_BACK_DAYS, never while an old day is still open);
 // the office can add one for anyone, however far back.
@@ -263,6 +287,7 @@ export async function manualEntry(employeeId, b, { office = false, userId = null
   });
   // a day an employee types in themselves goes straight to pay and job cost, so the office is told about each one
   if (!office) await notifyRoles(MANAGE, { kind: 'time', title: `Day added by hand: ${out.name}, ${date}`, body: `${hours} hours, ${site.other ? 'Other: ' + site.other.name : 'on a project'}. Typed in by the employee, not clocked. Check it in Time & Pay.`, link: '#/timepay', dedupe: 'tm:' + out.id }).catch(() => {});
+  if (b.injured) await injuryAlert(out.id);
   return { id: out.id };
 }
 
@@ -283,7 +308,7 @@ export async function listEntries({ from, to, employeeId, projectId, other } = {
     lines: lines.filter((l) => l.entry_id === r.id).map((l) => ({ projectTradeId: l.project_trade_id, tradeId: l.trade_id, trade: l.trade, hours: Number(l.hours) })) }));
 }
 export async function editEntry(id, b, userId) {
-  return tx(async (t) => {
+  const turnedOn = await tx(async (t) => {
     const [e] = await t('SELECT * FROM time_entries WHERE id=$1 FOR UPDATE', [id]); if (!e) throw new HttpError(404, 'Entry not found.');
     const s = await getSettings();
     const projectId = b.projectId !== undefined ? b.projectId || null : e.project_id;
@@ -312,7 +337,9 @@ export async function editEntry(id, b, userId) {
       await t('UPDATE time_entries SET whole_job=$2 WHERE id=$1', [id, wholeJob && !!projectId]);
     }
     await rebuildLabor(t, e.employee_id, e.work_date); if (workDate !== e.work_date) await rebuildLabor(t, e.employee_id, workDate);
+    return !e.injured && b.injured !== undefined && !!b.injured;
   });
+  if (turnedOn) await injuryAlert(id);   // only a change that turns the mark on; saving a day that already had it tells nobody again
 }
 export async function deleteEntry(id) {
   return tx(async (t) => {

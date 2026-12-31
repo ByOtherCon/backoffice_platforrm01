@@ -214,6 +214,8 @@ The rules that move leads by themselves, checked every hour and at each Gmail re
 - Far-away New lead: a lead of this tier and up (1 to 4) is declined when the week it arrived in is over.
 - Accepted or Started, nothing submitted: shows "Lead is expiring" this many days after the bid due date (0 to 30), then becomes Decided Not To Submit after this many days (1 to 60).
 
+The day before any of these rules closes a lead, the estimator on the lead and the owner get the alert **Lead Closes Tomorrow**, also by email when alert emails are set up. The alert follows the numbers saved here; a rule that is switched off sends none.
+
 ### Company Overhead (Company, Super Admin And Sub Admin)
 
 Costs that are not one project's (insurance, office, software), spread over active projects by revenue so each project shows profit after its share. Only the owner can add or change items.

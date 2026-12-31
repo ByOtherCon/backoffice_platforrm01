@@ -65,7 +65,9 @@ test('macro costing, time clock presence, aging, payables, compliance', async ()
   const d = (await call('GET', '/api/dashboard/widgets', null, owner)).body;
   assert.equal(d.costing.activeProjects, 2); assert.equal(d.costing.contract, 150000); assert.equal(d.costing.billed, 190000);
   assert.deepEqual(d.presence.active.map((a) => [a.employee, a.project, a.trade]), [['Alex', 'Project A', 'Demolition']]);
-  assert.deepEqual(d.receivables.find((r) => r.bucket === bucketOf(I3_DUE)), { bucket: bucketOf(I3_DUE), amount: 90000 }); assert.equal(d.receivables.find((r) => r.bucket === 'No due date').amount, 100000);
+  // an invoice with no due date typed is due 30 days after its date (the project has no payment terms), so every dollar has a bucket
+  const want = { 'Not due': 0, '1-30 days': 0, '31-60 days': 0, '61+ days': 0 }; for (const [date, due, amt] of [[mid(3), null, 30000], [mid(2), null, 60000], [FIRST_PREV, I3_DUE, 90000], [ago(0), null, 10000]]) want[bucketOf(due ?? shift(date, 30))] += amt;
+  assert.deepEqual(d.receivables, Object.entries(want).map(([bucket, amount]) => ({ bucket, amount })));
   assert.equal(d.payables.total, 10000); assert.deepEqual(d.payables.top.map((t) => t.name), ['Atlas', 'Supply Co']);
   assert.deepEqual(d.compliance.vendorsBlocked, ['Atlas']); assert.equal(d.compliance.ntoNeeded, 2);
   assert.deepEqual(d.projects.map((p) => p.name), ['Project A', 'Project B (not PMs)']);

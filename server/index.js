@@ -50,6 +50,7 @@ import * as calc from './calc/index.js';
 import * as pastJobs from './priceHistory.js';
 import * as avs from './aiVsSubmitted.js';
 import * as gcRecord from './gcRecord.js';
+import * as rcv from './receivables.js';
 import * as qbi from './qbImport.js';
 import * as acc from './access.js';
 import * as gl from './googleLogin.js';
@@ -228,6 +229,13 @@ route('POST', '/api/time/recalculate', async ({ user }) => { auth.requireRole(us
 // Compliance, approvals, notifications, notices to owner
 route('GET', '/api/compliance/vendors', async ({ user }) => { manage(user); return cp.vendorCompliance(); });
 route('GET', '/api/help', async ({ user }) => { if (!user?.id) throw new HttpError(401, 'Sign in required.'); return helpDocs(); });   // Admin, Help: how-to pages and release notes
+// Compliance, Money Owed To Us: open invoices to GCs, chasing them, and Days To Pay By GC. The office sees the card, opens the reminder and
+// logs a chase; pressing Send is for the owner and Sub Admins, the same people who send the queued email to subcontractors.
+route('GET', '/api/compliance/receivables', async ({ user }) => { manage(user); return rcv.moneyOwed(user); });
+route('POST', '/api/compliance/receivables/draft', async ({ user, body }) => { manage(user); return rcv.chaseDraft(user, body); });
+route('POST', '/api/compliance/receivables/send', async ({ user, body }) => { auth.requireRole(user, auth.APPROVERS); return rcv.sendChase(user, body); });
+route('POST', '/api/compliance/receivables/chases', async ({ user, body }) => { manage(user); return rcv.logChase(user, body); });
+route('DELETE', '/api/compliance/receivables/chases/:id', async ({ user, params }) => { manage(user); return rcv.deleteChase(user, uuid(params.id)); });
 route('GET', '/api/compliance/vendor-balances', async ({ user }) => { manage(user); return (await import('./vendorBalances.js')).vendorBalances(); });
 // Vendor accounts: payments to a vendor as a whole (applied oldest bill first), statements uploaded and matched line by line
 route('POST', '/api/vendors/:id/payments', async ({ user, params, body }) => { manage(user); return va.recordPayment(user, uuid(params.id), body); });
@@ -652,7 +660,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!process.env.DATABASE_URL) { console.error('DATABASE_URL is not set.'); process.exit(1); }
   bootstrapOwner().then((r) => console.log(r.created ? `Created the owner login for ${r.email}. Remove ADMIN_PASSWORD from the host settings now.` : r.reason.startsWith('Set ') ? r.reason : 'Owner login already set up.')).then(() => recoverOwner()).then((r) => r.log && console.log(r.log)).catch((e) => console.error('bootstrap failed', e.message));
   server.listen(port, () => { console.log(`by Other Desk Platform on port ${port}`); bd.startScheduler(); sms.startScheduler(); setTimeout(() => import('./subVerify.js').then((m) => m.fileComplianceDocs()).then((r) => r.filed && console.log(`Filed ${r.filed} compliance document(s) in the Subcontractors folders.`)).catch((e) => console.error('compliance filing', e.message)), 30000); track.startScheduler(); esign.startScheduler(); bd.retierOnce().catch((e) => console.error('retier', e.message)); dc.backfillHashes().then((n) => n && console.log(`Fingerprinted ${n} saved file${n === 1 ? '' : 's'}.`)).catch((e) => console.error('fingerprint', e.message)); tc.ensureDefaultPins().then((n) => n && console.log(`Gave ${n} employee${n === 1 ? '' : 's'} a starter time clock PIN (last 4 of the phone).`)).catch((e) => console.error('default PINs', e.message)); setTimeout(() => folders.syncGcs(), 20000); setInterval(() => folders.syncGcs(), 3600000); setInterval(() => { qbo.status().then((st) => st.connected && st.connectedEnvironment === st.environment ? qbi.sync().then(() => qbc.sync()) : null).catch((e) => console.error('QuickBooks sync', e.message)); }, 3600000); setInterval(() => fu.closeDueCases().catch((e) => console.error('follow-up sweep', e.message)), 3600000); });
-  const watch = () => cp.scan().then(() => cp.scanNtos()).then(() => va.statementReminders()).then(() => cp.retryAlerts()).then(() => cp.sendQueued()).then(() => cp.purgeOld()).catch((e) => console.error('compliance scan failed', e.message));
+  const watch = () => cp.scan().then(() => cp.scanNtos()).then(() => va.statementReminders()).then(() => rcv.overdueAlerts()).then(() => cp.retryAlerts()).then(() => cp.sendQueued()).then(() => cp.purgeOld()).catch((e) => console.error('compliance scan failed', e.message));
   setTimeout(watch, 15_000); setInterval(watch, 6 * 3600_000);
   setTimeout(() => avs.compareMissing().then((r) => r.compared && console.log(`Compared ${r.compared} earlier submissions with the AI's proposals.`)).catch((e) => console.error('AI vs submitted backfill failed', e.message)), 20_000);
 }

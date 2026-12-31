@@ -45,10 +45,11 @@ test('a time-clock session can use only the clock routes', async () => {
 });
 
 test('office-only areas stay closed to an estimator and a project manager who is on no project', async () => {
-  const mustBlock = /^(GET|POST|PUT|DELETE) \/api\/(admin\/(users|access|password-resets)|quickbooks|access|ai|google|microsoft|sharepoint\/test)/;
+  const mustBlock = /^(GET|POST|PUT|DELETE) \/api\/(admin\/(users|access|password-resets)|quickbooks|access|ai|google|microsoft|sharepoint\/test|compliance\/receivables)/;   // receivables: money owed by GCs and the reminders sent to them
   const leaks = [];
   for (const r of _routes) { if (!mustBlock.test(label(r)) || PUBLIC.has(label(r))) continue; for (const [who, c] of [['estimator', estCookie], ['project manager', pmCookie]]) { const s = await hit(r, c); if (![401, 403].includes(s)) leaks.push(`${who} ${s} ${label(r)}`); } }
   assert.deepEqual(leaks, [], leaks.join('\n'));
+  assert.equal(_routes.filter((r) => /^\/api\/compliance\/receivables/.test(r.pattern)).length, 5);   // the list, the draft, send, log a chase, remove a chase
   // a project manager not on the project cannot read it, whichever tab
   for (const r of _routes.filter((x) => x.method === 'GET' && /^\/api\/projects\/:id/.test(x.pattern))) { const s = await hit(r, pmCookie); assert.ok([403, 404].includes(s), `${s} ${label(r)}`); }
 });

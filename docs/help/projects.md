@@ -82,7 +82,9 @@ The document you started from is kept as the project's contract file.
 ### Edit a project
 
 1. Open the project and click **Edit Project**.
-2. Change **Project Name**, **Client**, **GC Retainage %** or the address, then click **Save**.
+2. Change **Project Name**, **Client**, **GC Retainage %**, **Payment Terms (Days)** or the address, then click **Save**.
+
+- **Payment Terms (Days)** — the days the GC has to pay an invoice on this project, a whole number from 0 to 180. Leave it blank for 30 days. An invoice with its own due date keeps that date.
 
 ### Close or delete a project
 
@@ -191,7 +193,7 @@ A revision shows **Revision N** next to the number.
 
 - **Trade** — the trade billed.
 - **Invoice #** and **Invoice Date** — as on the invoice you sent.
-- **Due Date** — optional. It cannot be before the invoice date.
+- **Due Date** — optional. It cannot be before the invoice date. When it is blank, the invoice is due by the project's **Payment Terms (Days)**, or 30 days after the invoice date when the project has none.
 - **Invoice Amount (What Will Be Paid)** — the total on the invoice. Must be more than zero.
 - **Retainage Held By GC (Logged, Not Deducted)** — filled in from the project percent. Change it only if the GC held a different amount.
 
@@ -199,7 +201,9 @@ Click **+ Payment** on an invoice to record a payment: **Date** and **Amount Rec
 
 At the end of the job, click **+ Retainage Invoice** for one invoice covering the retainage held. Click **Change %** to change the project's retainage. If older invoices do not match the percent, click **Review And Update**, check the table, and click the Apply button. Nothing changes until you do.
 
-The **Billing Matrix** shows each trade's contract and every invoice by trade, colored by paid, partly paid, unpaid or past due. Click an amount to edit that invoice. **QuickBooks Invoices That May Belong Here** lists invoices waiting to be matched; click **Review And Import**. Type in **Billing Notes** and click **Add Note** to keep pay app dates or what the GC said.
+In the **Invoices To The GC** list, **Due** shows the date the invoice is due (point at it to see where the date comes from) and **Status** shows how many days it is overdue. An invoice split over several trades is due on one day for all its lines: the earliest **Due Date** typed on any of them. An invoice that was chased shows a button such as **Chased 2 Times**; click it to read the chase log. Chasing is done in Compliance, **Money Owed To Us**. Deleting an invoice also deletes its chase log, once no line of that invoice number is left; to correct an invoice and keep its log, use **Edit**.
+
+The **Billing Matrix** shows each trade's contract and every invoice by trade, colored by paid, partly paid, unpaid or past due (by the same due date as the list). Click an amount to edit that invoice. **QuickBooks Invoices That May Belong Here** lists invoices waiting to be matched; click **Review And Import**. Type in **Billing Notes** and click **Add Note** to keep pay app dates or what the GC said.
 
 ### Subcontractors
 

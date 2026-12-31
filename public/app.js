@@ -165,12 +165,13 @@ async function projectsView() {
 }
 
 
-// Edit a project's name, client, retainage and address (the same checked address box as everywhere else).
+// Edit a project's name, client, retainage, payment terms and address (the same checked address box as everywhere else).
 function editProjectForm(pr) {
-  const f = { name: h('input', { value: pr.name }), client: h('input', { value: pr.client }), ret: h('input', { type: 'number', min: '0', max: '100', step: '0.5', value: pr.retainagePct }) };
+  const f = { name: h('input', { value: pr.name }), client: h('input', { value: pr.client }), ret: h('input', { type: 'number', min: '0', max: '100', step: '0.5', value: pr.retainagePct }),
+    terms: h('input', { type: 'number', min: '0', max: '180', step: '1', value: pr.paymentTermsDays ?? '', placeholder: 'Blank = 30', title: 'Days the GC has to pay an invoice on this project. Leave blank for 30 days. An invoice with its own due date keeps that date.' }) };
   const addr = addressBlock(api, { kind: 'project', init: pr.addr, label: 'Project address (Florida)' });
-  formModal(`Edit ${pr.name}`, [field('Project name', f.name), field('Client', f.client), field('GC retainage %', f.ret), h('div', { class: 'wide' }, addr.head, addr.el)],
-    async () => { await api('PUT', `/projects/${pr.id}`, { name: f.name.value, client: f.client.value, retainagePct: f.ret.value, ...addr.payload() }); render(); }, 'Save');
+  formModal(`Edit ${pr.name}`, [field('Project name', f.name), field('Client', f.client), field('GC retainage %', f.ret), field('Payment Terms (Days)', f.terms), h('div', { class: 'wide' }, addr.head, addr.el)],
+    async () => { await api('PUT', `/projects/${pr.id}`, { name: f.name.value, client: f.client.value, retainagePct: f.ret.value, paymentTermsDays: f.terms.value, ...addr.payload() }); render(); }, 'Save');
 }
 async function newProjectModal() {
   const err = h('div'), note = h('div');
@@ -560,7 +561,7 @@ function billingMatrix(p, inv, canEdit, openInvoice) {
   const baseNo = (c) => { const suffix = ` - ${c.trade}`; return c.number.endsWith(suffix) ? c.number.slice(0, -suffix.length) : c.number; };
   const cos = new Map(); for (const c of p.changeOrders.filter((x) => x.status === 'Approved')) { const k = baseNo(c); const g = cos.get(k) || { no: k, date: c.approvedDate, desc: c.description, byTrade: new Map() }; g.byTrade.set(c.projectTradeId, (g.byTrade.get(c.projectTradeId) || 0) + cents(c.amount)); cos.set(k, g); }
   const coCols = [...cos.values()].sort((a, b) => a.no.localeCompare(b.no, undefined, { numeric: true }));
-  const status = (i) => { const net = cents(i.amount) - cents(i.retainageHeld), paid = i.payments.filter((x) => x.kind === 'Payment').reduce((n, x) => n + cents(x.amount), 0); return { net, paid, st: net <= 0 || paid >= net ? 'Paid' : paid > 0 ? 'Partial' : i.dueDate && i.dueDate < today ? 'Overdue' : 'Unpaid' }; };
+  const status = (i) => { const net = cents(i.amount) - cents(i.retainageHeld), paid = i.payments.filter((x) => x.kind === 'Payment').reduce((n, x) => n + cents(x.amount), 0); return { net, paid, st: net <= 0 || paid >= net ? 'Paid' : paid > 0 ? 'Partial' : (i.dueBy || i.dueDate) && (i.dueBy || i.dueDate) < today ? 'Overdue' : 'Unpaid' }; };   // dueBy: the date the invoice is due by the project's terms when none was typed, the same as the list below and Compliance
   const groups = new Map(); for (const i of inv) { const k = `${i.number}|${i.date}`; const g = groups.get(k) || { no: i.number, date: i.date, rows: [] }; g.rows.push(i); groups.set(k, g); }
   const cols = [...groups.values()].sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.no.localeCompare(b.no, undefined, { numeric: true }));
   for (const g of cols) { const sts = g.rows.map(status); g.owed = sts.reduce((n, x) => n + Math.max(0, x.net - x.paid), 0); g.total = g.rows.reduce((n, r) => n + cents(r.amount) - cents(r.retainageHeld), 0); g.ret = g.rows.every((r) => r.retainageInvoice); g.st = sts.every((x) => x.st === 'Paid') ? 'Paid' : sts.some((x) => x.st === 'Overdue') ? 'Overdue' : sts.some((x) => x.st === 'Partial' || x.st === 'Paid') ? 'Partial' : 'Unpaid'; }
@@ -569,7 +570,7 @@ function billingMatrix(p, inv, canEdit, openInvoice) {
     for (const c of coCols) { const v = c.byTrade.get(t.id); tr.push(h('td', { class: 'n' }, v ? money2(v) : '')); }
     tr.push(h('td', { class: 'n bm-tot' }, usd(t.contract)), h('td', { class: 'bm-gap' }));
     for (const g of cols) { const r = g.rows.find((x) => x.projectTradeId === t.id); if (!r) { tr.push(h('td', { class: 'n' })); continue; } const s2 = status(r);
-      tr.push(h('td', { class: `n bm-${s2.st.toLowerCase()}${canEdit ? ' bm-click' : ''}`, title: `${s2.st}: ${r.retainageInvoice ? 'retainage invoice' : 'invoice'} ${money2(s2.net)}${r.retainageInvoice ? '' : `, retainage held back and logged ${usd(r.retainageHeld)} (not taken off the invoice)`}, payments received ${money2(s2.paid)}${r.dueDate ? ', due ' + r.dueDate : ''}`, onclick: canEdit ? () => openInvoice(r) : null }, money2(s2.net))); }
+      tr.push(h('td', { class: `n bm-${s2.st.toLowerCase()}${canEdit ? ' bm-click' : ''}`, title: `${s2.st}: ${r.retainageInvoice ? 'retainage invoice' : 'invoice'} ${money2(s2.net)}${r.retainageInvoice ? '' : `, retainage held back and logged ${usd(r.retainageHeld)} (not taken off the invoice)`}, payments received ${money2(s2.paid)}${r.dueBy || r.dueDate ? ', due ' + (r.dueBy || r.dueDate) : ''}`, onclick: canEdit ? () => openInvoice(r) : null }, money2(s2.net))); }
     tr.push(h('td', { class: 'bm-gap' }), h('td', { class: 'n bm-tot' }, usd(t.invoiced)), h('td', { class: 'n lo2' }, usd(t.retainageOutstanding)), h('td', { class: 'n lo2' }, usd(t.received)), h('td', { class: 'n lo3' }, usd(t.unbilled)), h('td', { class: 'n bm-owed' }, usd(t.currentlyDue)));
     return h('tr', {}, tr); };
   const T = p.totals, coSum = (c) => [...c.byTrade.values()].reduce((n, v) => n + v, 0);
@@ -655,7 +656,7 @@ async function billingTab(p, canEdit, reload) {
   };
   const list = h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Invoices to the GC'), canEdit && h('button', { class: 'primary', onclick: newInvoice }, '+ New invoice')), err,
     inv.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Invoice', 'Trade', 'Date', 'Due', 'Status'].map((t) => h('th', {}, t)), th('Invoice Amount', 1), th('Retainage Held (Logged)', 1), th('Collected', 1), th('Still Owed', 1), canEdit && th(''))),
-      h('tbody', {}, inv.map((i) => [h('tr', {}, h('td', {}, i.number, i.retainageInvoice ? h('div', {}, h('span', { class: 'pill' }, 'Retainage Invoice')) : ''), h('td', {}, i.trade), h('td', {}, i.date), h('td', {}, i.dueDate || '—'), h('td', {}, h('span', { class: 'pill' }, i.aging)), h('td', { class: 'n' }, usd(i.payable)), h('td', { class: 'n' }, i.retainageInvoice ? '—' : usd(i.retainageHeld)), h('td', { class: 'n' }, usd(i.collected)), h('td', { class: 'n' }, usd(i.owed)),
+      h('tbody', {}, inv.map((i) => [h('tr', {}, h('td', {}, i.number, i.retainageInvoice ? h('div', {}, h('span', { class: 'pill' }, 'Retainage Invoice')) : ''), h('td', {}, i.trade), h('td', {}, i.date), h('td', { title: i.dueFrom === 'Invoice' ? 'The due date on the invoice.' : i.dueFrom === 'Project' ? 'Invoice date plus this project\'s Payment Terms.' : 'Invoice date plus 30 days (this project has no Payment Terms set).' }, i.dueBy || '—'), h('td', {}, h('span', { class: 'pill' }, i.aging), i.chases?.length ? h('div', {}, h('button', { class: 'small', type: 'button', style: 'margin-top:.25rem', onclick: () => chaseLogWindow(i.number, i.chases) }, `Chased ${i.chases.length} Time${i.chases.length === 1 ? '' : 's'}`)) : ''), h('td', { class: 'n' }, usd(i.payable)), h('td', { class: 'n' }, i.retainageInvoice ? '—' : usd(i.retainageHeld)), h('td', { class: 'n' }, usd(i.collected)), h('td', { class: 'n' }, usd(i.owed)),
         canEdit && h('td', {}, h('button', { class: 'small', onclick: () => addPayment(i, 'Payment') }, '+ Payment'), ' ', !i.retainageInvoice && i.retainageOutstanding > 0 && h('button', { class: 'small', title: 'Only when the GC paid this retainage without a separate retainage invoice.', onclick: () => addPayment(i, 'Retainage Release') }, 'Retainage Received'), ' ', h('button', { class: 'small', onclick: () => editInvoice(i) }, 'Edit'), ' ',
           h('button', { class: 'small danger', onclick: guard(err, async () => { if (confirm(`Delete invoice ${i.number} and its payments?`)) { await api('DELETE', `${base}/invoices/${i.id}`); reload(); } }) }, 'Delete'))),
         ...i.payments.map((pm) => h('tr', { class: 'muted' }, h('td', { colspan: 2, style: 'padding-left:1.5rem' }, pm.kind === 'Payment' ? '↳ Payment' : '↳ Retainage received'), h('td', {}, pm.date), h('td', { colspan: 5 }), h('td', { class: 'n' }, usd(pm.amount)),
@@ -949,6 +950,67 @@ const VB_STATE = { Active: 'Approved', Inactive: 'Pending', Deleted: 'Expired' }
 const PAY_METHODS = ['Check', 'ACH', 'Card', 'Cash', 'Other'];
 const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const openReport = (source) => { state.report = { source, columns: null, filters: [], groupBy: '', measures: [], sort: { col: '', dir: 'desc' }, dateRange: { col: '', from: '', to: '' } }; state.reportResult = null; location.hash = '#/reports'; };
+// Every chase of one invoice, oldest first. remove: a way to take one off (Compliance only), or nothing.
+function chaseLogWindow(number, log, remove) {
+  return modal(`Chase Log · Invoice ${number}`, h('div', {}, log.length ? h('div', { class: 'scroll' }, h('table', { style: 'font-size:13px' }, h('thead', {}, h('tr', {}, ['Date', 'How', 'By', 'What The GC Said'].map((t) => h('th', {}, t)), remove ? h('th') : '')),
+    h('tbody', {}, log.map((c) => h('tr', {}, h('td', {}, day(c.date)), h('td', {}, c.how), h('td', {}, c.by || '—'), h('td', { style: 'white-space:pre-wrap;min-width:14rem' }, c.note || '', c.to ? h('div', { class: 'muted' }, `To ${c.to}`) : ''), remove ? h('td', {}, remove(c)) : ''))))) : h('p', { class: 'muted' }, 'Not chased yet.')), { mode: 'info' });
+}
+// Compliance, Money Owed To Us: one fold per GC (closed until opened) with what it owes and how much of that is overdue; inside, each open
+// invoice with its due date, days overdue and chases. Chase opens the reminder already written: nothing goes out until Send is pressed.
+function moneyOwedCard(mo, err) {
+  const th = (t, n) => h('th', { class: n ? 'n' : '' }, t), open = state.moOpen ||= new Set(), top = ['Super Admin', 'Sub Admin'].includes(state.user.role);
+  const ids = (list) => list.map((i) => ({ projectId: i.projectId, number: i.number }));
+  const logForm = (g, list, how = 'Phone') => {
+    const f = { how: h('select', {}, ['Phone', 'Email', 'Other'].map((x) => h('option', { value: x }, x))), date: h('input', { type: 'date', value: mo.asOf, max: mo.asOf }), note: h('textarea', { rows: 4, maxlength: 2000, placeholder: 'Who you reached and what they said' }) }; f.how.value = how;
+    formModal(`Log A Chase · ${g.gc}`, [h('p', { class: 'muted wide' }, list.length === 1 ? `Invoice ${list[0].number}, ${list[0].project}. Nothing is sent from here: this writes down a chase you made.` : `${list.length} invoices. Nothing is sent from here: this writes down a chase you made.`),
+      field('How', f.how), field('Date', f.date), field('What The GC Said', f.note, 'wide')], async () => { await api('POST', '/compliance/receivables/chases', { invoices: ids(list), how: f.how.value, date: f.date.value, note: f.note.value }); render(); }, 'Log Chase');
+  };
+  const chase = (g, list) => guard(err, async () => {
+    const d = await api('POST', '/compliance/receivables/draft', { invoices: ids(list) }), merr = h('div');
+    const f = { to: h('input', { type: 'text', value: d.to, maxlength: 400, placeholder: 'name@company.com' }), subject: h('input', { value: d.subject, maxlength: 200 }), body: h('textarea', { rows: 16, maxlength: 20000, style: 'width:100%;font-family:inherit', value: d.body }), note: h('input', { maxlength: 2000, placeholder: 'Optional, kept on the chase log' }) };
+    const pick = { invoices: ids(list) }, whole = () => `To: ${f.to.value}\nSubject: ${f.subject.value}\n\n${f.body.value}`;
+    const can = mo.senderConnected && mo.maySend;
+    const bg = modal(`Payment Reminder · ${g.gc}`, h('div', {},
+      h('p', { class: 'muted', style: 'margin-top:0' }, 'Read it and change anything you want. Nothing is sent until you press Send.'),
+      !mo.senderConnected ? h('p', { class: 'err' }, 'No mail account is connected on the server, so the platform cannot send this email. Press Copy Text, send it from your own mail, then press Log As Sent.')
+        : !mo.maySend ? h('p', { class: 'muted' }, 'Only the owner or a Sub Admin sends email from the platform. Press Copy Text, send it from your own mail, then press Log As Sent.') : '',
+      d.to ? '' : h('p', { class: 'err' }, `${g.gc} has no contact email on file. Type the address here, and add it in Admin, GCs so it is filled in next time.`),
+      h('div', { class: 'form' }, field('To', f.to, 'wide'), field('Subject', f.subject, 'wide'), field('Message', f.body, 'wide'), field('Note For The Chase Log', f.note, 'wide')), merr,
+      h('div', { class: 'row', style: 'margin-top:1rem;justify-content:flex-end;gap:.5rem;flex-wrap:wrap' }, h('button', { type: 'button', onclick: () => bg.remove() }, 'Cancel'),
+        h('button', { type: 'button', onclick: guard(merr, async () => { try { await navigator.clipboard.writeText(whole()); notice(merr, 'Copied. Paste it into your own mail.', 'ok'); } catch { f.body.select(); notice(merr, 'Select the message and copy it.'); } }) }, 'Copy Text'),
+        h('button', { type: 'button', title: 'Writes this chase on the log as an email. Nothing is sent from here.', onclick: guard(merr, async () => { await api('POST', '/compliance/receivables/chases', { ...pick, how: 'Email', to: f.to.value, note: f.note.value }); bg.remove(); render(); }) }, 'Log As Sent'),
+        can ? h('button', { type: 'button', class: 'primary', onclick: guard(merr, async () => { if (!f.to.value.trim()) throw new Error('Enter the email address to send to.'); await api('POST', '/compliance/receivables/send', { ...pick, to: f.to.value, subject: f.subject.value, body: f.body.value, note: f.note.value }); bg.remove(); render(); }) }, 'Send') : '')), { mode: 'edit' });
+  });
+  const removeChase = (c) => (top || c.byId === state.user.id ? h('button', { class: 'small danger', type: 'button', onclick: guard(err, async () => { if (!confirm('Remove this chase from the log?')) return; await api('DELETE', `/compliance/receivables/chases/${c.id}`); document.querySelectorAll('.modal-bg').forEach((m) => m.remove()); render(); }) }, 'Remove') : '');
+  const row = (g, i) => h('tr', {}, h('td', { style: 'white-space:normal' }, h('a', { href: `#/projects/${i.projectId}/billing` }, i.project)), h('td', {}, i.number, i.retainageInvoice ? h('div', {}, h('span', { class: 'pill' }, 'Retainage Invoice')) : ''),
+    h('td', { class: 'n' }, h('strong', {}, usd(i.open)), i.partPaid ? h('div', { class: 'muted', style: 'font-size:12px' }, `Of ${usd(i.amount)}`) : ''), h('td', {}, day(i.invoiceDate)),
+    h('td', { title: i.dueFrom === 'Invoice' ? 'The due date on the invoice.' : i.dueFrom === 'Project' ? 'Invoice date plus the project\'s Payment Terms.' : `Invoice date plus ${mo.defaultTerms} days (the project has no Payment Terms set).` }, day(i.dueDate)),
+    h('td', {}, i.overdue ? h('span', { class: 'pill Expired' }, `${i.daysOverdue} Day${i.daysOverdue === 1 ? '' : 's'} Overdue`) : h('span', { class: 'pill' }, 'Not Due Yet'),
+      i.checkQuickBooks ? h('div', {}, h('span', { class: 'pill', title: 'QuickBooks shows this invoice as changed or with nothing left to pay, but the platform still holds it open. Open QuickBooks in Admin and press Update From QuickBooks on it. Until then it is not chased by email and raises no reminder.' }, 'Check In QuickBooks')) : ''),
+    h('td', {}, i.chases ? h('button', { class: 'small', type: 'button', title: 'Open the chase log', onclick: () => chaseLogWindow(i.number, i.log, removeChase) }, `${day(i.lastChased)} · ${i.chases} Time${i.chases === 1 ? '' : 's'}`) : h('span', { class: 'muted' }, 'Not Chased')),
+    h('td', { style: 'white-space:nowrap' }, i.overdue && !i.checkQuickBooks ? [h('button', { class: 'small primary', type: 'button', onclick: chase(g, [i]) }, 'Chase'), ' '] : '', h('button', { class: 'small', type: 'button', onclick: () => logForm(g, [i]) }, 'Log Chase')));
+  // Chase All: one reminder carries up to 50 invoices, the oldest first.
+  const fold = (g) => { const late = g.invoices.filter((i) => i.overdue && !i.checkQuickBooks).slice(0, 50); return h('details', { class: 'vb', open: open.has(g.gcId), ontoggle: (e) => { if (e.target.open) open.add(g.gcId); else open.delete(g.gcId); } },
+    h('summary', {}, h('span', { class: 'vb-name' }, g.gc),
+      h('span', { class: 'vb-fig' }, h('span', { class: 'muted' }, 'Open'), h('strong', {}, usd(g.open))),
+      h('span', { class: 'vb-fig' }, h('span', { class: 'muted' }, 'Overdue'), h('strong', { class: g.overdue > 0.004 ? 'neg' : '' }, usd(g.overdue))),
+      g.overdueCount ? h('span', { class: 'pill Expired' }, `${g.overdueCount} Overdue`) : ''),
+    h('div', { class: 'vb-body' },
+      h('div', { class: 'row', style: 'margin:.7rem 0 .4rem;flex-wrap:wrap;gap:.5rem' }, h('span', { class: 'muted', style: 'font-size:13px' }, 'Contact: ', [g.contactName, g.email, g.phone].filter(Boolean).join(' · ') || 'None on file. Add the contact in Admin, GCs.'),
+        late.length > 1 ? h('button', { class: 'small primary', type: 'button', title: 'One reminder for every overdue invoice of this GC', onclick: chase(g, late) }, `Chase All (${late.length})`) : ''),
+      h('div', { class: 'scroll' }, h('table', { style: 'font-size:13px' }, h('thead', {}, h('tr', {}, th('Project'), th('Invoice #'), th('Amount Open', 1), th('Invoice Date'), th('Due Date'), th('Status'), th('Last Chased'), th(''))),
+        h('tbody', {}, g.invoices.map((i) => row(g, i))),
+        h('tfoot', {}, h('tr', { class: 'total' }, h('td', {}, 'Total'), h('td', {}, ''), h('td', { class: 'n' }, usd(g.open)), h('td', { colspan: 5 }, g.overdue > 0.004 ? `${usd(g.overdue)} Overdue` : '')))))) ); };
+  const dtp = mo?.daysToPay ?? [];
+  return h('div', { class: 'card' },
+    h('div', { class: 'row spread' }, h('h2', {}, 'Money Owed To Us'), mo ? h('strong', {}, `Total Open: ${usd(mo.totalOpen)} · Overdue: ${usd(mo.totalOverdue)}`) : ''),
+    h('p', { class: 'muted' }, `Every invoice to a GC that is not paid in full, by GC: overdue first with the oldest at the top, then the ones not due yet. An invoice is due on its own due date when it has one; otherwise on the project's Payment Terms (set with Edit on the project), or ${mo?.defaultTerms ?? 30} days from the invoice date. Retainage the GC is holding is not listed until it is billed on a retainage invoice. Chase opens a reminder already written; nothing is sent until you press Send.`),
+    !mo ? h('p', { class: 'err' }, 'Could not load the money owed to us.') : mo.gcs.length ? mo.gcs.map(fold) : h('p', { class: 'muted' }, 'No open invoices. Every invoice on the platform is paid in full.'),
+    mo ? [h('h3', { style: 'margin:1.1rem 0 .3rem' }, 'Days To Pay By GC'),
+      h('p', { class: 'muted', style: 'font-size:13px;margin:.2rem 0 .5rem' }, 'From the invoices paid in full on the platform (payments typed in or from QuickBooks): days from the invoice date to the payment that finished it. A part-paid invoice is not counted until it is paid off. It is the same number as Average Days To Pay on the GC Record of a lead. Retainage and invoices closed by the December 2026 payouts are left out.'),
+      dtp.length ? h('div', { class: 'scroll' }, h('table', { style: 'font-size:13px' }, h('thead', {}, h('tr', {}, th('GC'), th('Invoices Paid', 1), th('Average Days To Pay', 1), th('Slowest Invoice (Days)', 1), th('Amount Open Now', 1))),
+        h('tbody', {}, dtp.map((d) => h('tr', {}, h('td', { style: 'white-space:normal' }, d.gc), h('td', { class: 'n' }, d.paidInvoices), h('td', { class: 'n' }, d.avgDaysToPay == null ? h('span', { class: 'muted' }, 'No Paid Invoices On File') : d.avgDaysToPay), h('td', { class: 'n' }, d.slowestDays ?? '—'), h('td', { class: 'n' }, usd(d.open))))))) : h('p', { class: 'muted' }, 'No GCs on the platform yet.')] : '');
+}
 function vendorBalancesCard(vb, err) {
   const th = (t, n) => h('th', { class: n ? 'n' : '' }, t), top = ['Super Admin', 'Sub Admin'].includes(state.user.role);
   const act = (fn) => guard(err, async () => { await fn(); render(); });
@@ -1108,6 +1170,8 @@ async function complianceView() {
 
   // Vendor balances: one fold per vendor (closed until opened) with its credit limit and current balance; inside, by project, payments,
   // receipts and the monthly statement. The line-by-line detail is a report (Reports, Vendor balances by project / Vendor payments).
+  // Money owed to us: open invoices by GC with chasing, and how long each GC takes to pay.
+  parts.push(moneyOwedCard(await api('GET', '/compliance/receivables').catch(() => null), err));
   const vb = await api('GET', '/compliance/vendor-balances').catch(() => null);
   parts.push(vendorBalancesCard(vb, err));
   // 1099 readiness: what each crew member and subcontractor was paid in a year, and whether the information for their 1099 is complete.

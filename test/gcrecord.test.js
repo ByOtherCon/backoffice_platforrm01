@@ -44,17 +44,17 @@ test('a job pitched to several GCs: each one counts it as sent, only the GC that
   assert.deepEqual(gcs.map((g) => [g.gc, g.sent, g.won, g.winRate]), [['Pine Ridge Contractors', 2, 1, 50], ['Lakeside Group', 2, 0, 0]]);
 });
 
-test('average days to pay: invoice date to payment date, weighted by dollars; retainage releases and payouts are left out', async () => {
+test('average days to pay: invoices paid in full, invoice date to the payment that finished them; part-paid invoices, retainage releases and payouts are left out', async () => {
   const [g] = await q(`INSERT INTO gcs(name) VALUES ('Quarry Lane Construction, Inc.') RETURNING id`), [p] = await q(`INSERT INTO projects(name,gc_id,client,address) VALUES ('Sample Fit-Out',$1,'C','A') RETURNING id`, [g.id]);
   const inv = async (n, date, amount) => (await q(`INSERT INTO client_invoices(project_id,number,invoice_date,amount) VALUES ($1,$2,$3,$4) RETURNING id`, [p.id, n, date, amount]))[0].id;
-  const a = await inv('1', '2026-09-01', 3000), b = await inv('2', '2026-10-01', 1000), c = await inv('3', '2026-10-01', 500);
-  await q(`INSERT INTO client_payments(client_invoice_id,paid_date,amount,kind,qb_payment_id) VALUES ($1,'2026-10-01',3000,'Payment','qb-77'), ($2,'2026-10-11',1000,'Payment',NULL), ($2,'2027-06-01',100,'Retainage Release',NULL), ($3,'2026-12-31',500,'Payment','payout:made-up')`, [a, b, c]);
+  const a = await inv('1', '2026-09-01', 3000), b = await inv('2', '2026-10-01', 1000), c = await inv('3', '2026-10-01', 500), d = await inv('4', '2026-11-01', 9000);
+  await q(`INSERT INTO client_payments(client_invoice_id,paid_date,amount,kind,qb_payment_id) VALUES ($1,'2026-10-01',3000,'Payment','qb-77'), ($2,'2026-10-11',1000,'Payment',NULL), ($2,'2027-06-01',100,'Retainage Release',NULL), ($3,'2026-12-31',500,'Payment','payout:made-up'), ($4,'2026-11-02',900,'Payment',NULL)`, [a, b, c, d]);   // invoice 4: a tenth paid the next day, the rest open, so it is not counted yet
   const id = await lead('Sample Store D', 'Quarry Lane', 'New'), [r] = await record(id);
-  assert.deepEqual(r, { gc: 'Quarry Lane', sent: 0, won: 0, winRate: null, avgDaysToPay: 25, paidInvoices: 2, hasHistory: true });   // (3000 × 30 days + 1000 × 10 days) ÷ 4000 = 25
+  assert.deepEqual(r, { gc: 'Quarry Lane', sent: 0, won: 0, winRate: null, avgDaysToPay: 20, paidInvoices: 2, hasHistory: true });   // (30 days + 10 days) ÷ 2 invoices = 20, whatever their size
 });
 
 test('the screen shows the panel on the lead and with the take-or-decline choice, with the exact words', () => {
   const src = fs.readFileSync(new URL('../public/estimating.js', import.meta.url), 'utf8');
-  for (const w of ['GC Record', 'Bids Sent', 'Bids Won', 'Win Rate', 'Average Days To Pay', 'No Payments On File', 'No History Yet', '/gc-record']) assert.ok(src.includes(w), w);
+  for (const w of ['GC Record', 'Bids Sent', 'Bids Won', 'Win Rate', 'Average Days To Pay', 'No Paid Invoices On File', 'No History Yet', '/gc-record']) assert.ok(src.includes(w), w);
   assert.match(src, /deciding \? gcRecordPanel\(o, 'wide'\)/); assert.match(src, /msg, gcRecordPanel\(o\),/);
 });

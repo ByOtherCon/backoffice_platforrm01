@@ -40,7 +40,7 @@ export async function getProject(id) {
   const approved = cos.filter((c) => c.status === 'Approved').reduce((n, c) => n + Math.round(c.amount * 100), 0) / 100;
   const pending = cos.filter((c) => c.status === 'Pending').reduce((n, c) => n + Math.round(c.amount * 100), 0) / 100;
   return {
-    project: { id: p.id, name: p.name, gc: p.gc, gcId: p.gc_id, client: p.client, ...addrOf(p), retainagePct: p.retainage_pct, active: p.active, state: projectState({ active: p.active, ...s.project }), proposalId: p.proposal_id, refCode: p.ref_code ?? null, folderUrl: p.folder_url ?? null, spPath: p.sp_path ?? null, contractUrl: p.contract_url ?? null, lat: p.lat === null ? null : Number(p.lat), lng: p.lng === null ? null : Number(p.lng), geofenceRequired: p.geofence_required, geofenceMiles: Number(p.geofence_miles) },
+    project: { id: p.id, name: p.name, gc: p.gc, gcId: p.gc_id, client: p.client, ...addrOf(p), retainagePct: p.retainage_pct, paymentTermsDays: p.payment_terms_days ?? null, active: p.active, state: projectState({ active: p.active, ...s.project }), proposalId: p.proposal_id, refCode: p.ref_code ?? null, folderUrl: p.folder_url ?? null, spPath: p.sp_path ?? null, contractUrl: p.contract_url ?? null, lat: p.lat === null ? null : Number(p.lat), lng: p.lng === null ? null : Number(p.lng), geofenceRequired: p.geofence_required, geofenceMiles: Number(p.geofence_miles) },
     trades: s.trades, totals: s.project, wholeJobLabor: Math.round(Number(wj.v) * 100) / 100,
     changeOrders: cos.map((c) => ({ id: c.id, number: c.number, description: c.description, projectTradeId: c.project_trade_id, trade: c.trade, status: c.status, approvedDate: c.approved_date, amount: c.amount, documentId: c.doc_name ? c.document_id : null, documentName: c.doc_name ?? null,
       signedDate: c.status !== 'Approved' ? c.signed ?? null : null, ...(c.status === 'Pending' ? { ageDays: c.age_days ?? null, ageFrom: c.first_sent ? 'sent' : 'added' } : {}) })),
@@ -110,6 +110,8 @@ export async function updateProject(id, b) {
   if (b.gcId !== undefined) add('gc_id', b.gcId);
   if (b.active !== undefined) { if (typeof b.active !== 'boolean') throw bad('Active must be true or false.'); add('active', b.active); }
   if (b.retainagePct !== undefined) { const n = Number(b.retainagePct); if (!(n >= 0 && n <= 100)) throw bad('Retainage must be between 0 and 100.'); add('retainage_pct', n); }
+  // days the GC has to pay an invoice on this project; empty goes back to 30 days from the invoice date
+  if (b.paymentTermsDays !== undefined) { const blank = b.paymentTermsDays === '' || b.paymentTermsDays === null, n = Number(b.paymentTermsDays); if (!blank && !(Number.isInteger(n) && n >= 0 && n <= 180)) throw bad('Payment Terms must be a whole number of days from 0 to 180.'); add('payment_terms_days', blank ? null : n); }
   const coord = (v, lim, l) => { if (v === '' || v === null) return null; const n = Number(v); if (!Number.isFinite(n) || Math.abs(n) > lim) throw bad(`${l} is not a valid number.`); return n; };
   if (b.lat !== undefined || b.lng !== undefined) { const la = coord(b.lat, 90, 'Latitude'), ln = coord(b.lng, 180, 'Longitude'); if ((la === null) !== (ln === null)) throw bad('Enter both latitude and longitude, or neither.'); add('lat', la); add('lng', ln); }
   if (b.geofenceMiles !== undefined) { const n = Number(b.geofenceMiles); if (!(n >= 0.05 && n <= 100)) throw bad('Geofence radius must be between 0.05 and 100 miles.'); add('geofence_miles', n); }

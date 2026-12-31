@@ -216,9 +216,9 @@ function gcRecordPanel(o, cls) {
   const box = h('div', { class: cls || null });
   api('GET', `/opportunities/${o.id}/gc-record`).then((r) => { if (!r.gcs.length) return;
     const fact = (l, v) => h('span', {}, h('span', { class: 'muted' }, l + ' '), h('strong', {}, String(v)));
-    box.replaceChildren(h('div', { class: 'card', style: 'margin:.2rem 0 .8rem;padding:.6rem 1rem' }, h('label', { title: 'Bids Sent: leads for this GC that are Submitted, Awarded, Not Awarded or No Communication From GC. Bids Won: the ones this GC awarded. Win Rate: Bids Won ÷ Bids Sent. Average Days To Pay: invoice date to payment date on this GC\'s projects in Job Costing, weighted by dollars, retainage releases left out.' }, 'GC Record'),
+    box.replaceChildren(h('div', { class: 'card', style: 'margin:.2rem 0 .8rem;padding:.6rem 1rem' }, h('label', { title: 'Bids Sent: leads for this GC that are Submitted, Awarded, Not Awarded or No Communication From GC. Bids Won: the ones this GC awarded. Win Rate: Bids Won ÷ Bids Sent. Average Days To Pay: over the invoices of this GC\'s projects in Job Costing that are paid in full, the days from the invoice date to the payment that finished it. Retainage and December 2026 payouts are left out.' }, 'GC Record'),
       r.gcs.map((g) => h('div', { class: 'row', style: 'gap:.3rem 1.1rem;flex-wrap:wrap;margin-top:.25rem' }, h('strong', {}, g.gc), !g.hasHistory ? h('span', { class: 'muted' }, 'No History Yet')
-        : [fact('Bids Sent', g.sent), fact('Bids Won', g.won), fact('Win Rate', g.winRate == null ? '—' : g.winRate + '%'), fact('Average Days To Pay', g.avgDaysToPay == null ? 'No Payments On File' : `${g.avgDaysToPay} day${g.avgDaysToPay === 1 ? '' : 's'}`)])))); }).catch(() => {});
+        : [fact('Bids Sent', g.sent), fact('Bids Won', g.won), fact('Win Rate', g.winRate == null ? '—' : g.winRate + '%'), fact('Average Days To Pay', g.avgDaysToPay == null ? 'No Paid Invoices On File' : `${g.avgDaysToPay} day${g.avgDaysToPay === 1 ? '' : 's'}`)])))); }).catch(() => {});
   return box;
 }
 async function statusModal(o, to) {

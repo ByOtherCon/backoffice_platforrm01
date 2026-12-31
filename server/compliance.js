@@ -106,6 +106,16 @@ export async function sendQueued({ only } = {}) {
   }
   return { sent, failed, connected: true };
 }
+// One email to an outside party that a person read and chose to send (a payment reminder to a GC). It goes out now, the same way as the
+// email to subcontractors (the mail account on the server), and is kept in the outbox list as Sent. It is never queued: with no mail
+// account connected it is refused, so nothing can go out later by itself. Replies go to the person who sent it.
+export async function sendOutside({ to, subject, body, kind, replyTo }) {
+  const t = getTransport(); if (!t) throw new HttpError(409, 'No mail account is connected on the server, so the platform cannot send this email. Use Copy Text, send it from your own mail, then log the chase.');
+  try { await t.sendMail({ from: process.env.EMAIL_FROM || 'ByOther Construction <no-reply@byother.net>', to, subject, text: body, ...(replyTo ? { replyTo } : {}) }); }
+  catch (e) { throw new HttpError(502, `The email was not sent: ${String(e.message).slice(0, 200)}. Nothing was logged. Try again, or use Copy Text.`); }
+  // the email has left: a failure to keep its outbox row must not look like a failed send, or the person would send it again
+  await q(`INSERT INTO email_outbox(to_email,subject,body,status,kind,sent_at) VALUES ($1,$2,$3,'Sent',$4,now())`, [to, subject, body, kind ?? null]).catch((e) => console.error('outbox row not kept', e.message));
+}
 // An email to one of our own people about something sent to them in the app. Queued (once per event and person) and sent straight away in the
 // background; if it cannot go out now it stays in the outbox and goes with the next run. Never slows down or fails the action that caused it.
 export async function emailUser(userId, { subject, text, dedupe }) {

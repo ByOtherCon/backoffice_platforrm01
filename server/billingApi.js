@@ -6,6 +6,7 @@ import { assertCanPay, vendorCompliance, unverifiedWarning } from './compliance.
 import { aging, toCents, toDollars, retainageOn, tradeStats } from '../src/lib/costing.ts';
 import { spreadPayment } from '../src/lib/qbmatch.ts';
 import { loadInputs } from './projects.js';
+import { dueOf, chasesFor, chasesOf } from './receivables.js';
 
 const dbError = (e) => {
   if (e.code === '23505') return new HttpError(409, 'That number is already used here.');
@@ -26,8 +27,14 @@ export async function getBilling(projectId) {
                        WHERE ci.project_id=$1 ORDER BY ci.invoice_date DESC, ci.number`, [projectId]);
   const pay = inv.length ? await q('SELECT * FROM client_payments WHERE client_invoice_id = ANY($1::uuid[]) ORDER BY paid_date, id', [inv.map((i) => i.id)]) : [];
   const asOf = today();
+  // when each invoice is due (its own date, or the project's Payment Terms, or 30 days) and every time it was chased: the same rule and
+  // the same log as Compliance, Money Owed To Us
+  const [proj] = await q('SELECT payment_terms_days FROM projects WHERE id=$1', [projectId]), chases = await chasesFor(inv.length ? [projectId] : []);
+  // one invoice split over trades is due on one day: the earliest due date typed on any of its rows, from its earliest invoice date (the
+  // way Compliance adds its rows up). The row's own typed date is still returned as dueDate, for the edit form.
+  const whole = new Map(); for (const i of inv) { const w = whole.get(i.number) ?? whole.set(i.number, { date: i.invoice_date, due: null }).get(i.number); if (i.invoice_date < w.date) w.date = i.invoice_date; if (i.due_date && (!w.due || i.due_date < w.due)) w.due = i.due_date; }
   return inv.map((i) => {
-    const mine = pay.filter((p) => p.client_invoice_id === i.id);
+    const mine = pay.filter((p) => p.client_invoice_id === i.id), d = dueOf({ invoiceDate: whole.get(i.number).date, ownDue: whole.get(i.number).due, terms: proj?.payment_terms_days });
     const payments = r2(mine.filter((p) => p.kind === 'Payment').reduce((n, p) => n + p.amount, 0));
     const released = r2(mine.filter((p) => p.kind === 'Retainage Release').reduce((n, p) => n + p.amount, 0));
     const collected = r2(payments + released);
@@ -35,7 +42,7 @@ export async function getBilling(projectId) {
       id: i.id, number: i.number, projectTradeId: i.project_trade_id, trade: i.trade, date: i.invoice_date, dueDate: i.due_date, amount: i.amount, retainageHeld: i.retainage_held,
       // the invoice as it was sent (what will be paid), what is still owed on it, and whether it is the invoice for retainage held back earlier
       payable: r2(i.amount - i.retainage_held), owed: r2(Math.max(0, i.amount - i.retainage_held - payments)), retainageInvoice: i.is_retainage, fromQuickBooks: !!i.qb_invoice_id,
-      retainageOutstanding: r2(i.retainage_held - released), collected, outstanding: r2(i.amount - collected), aging: aging({ amount: i.amount - i.retainage_held, paid: payments, dueDate: i.due_date }, asOf),
+      retainageOutstanding: r2(i.retainage_held - released), collected, outstanding: r2(i.amount - collected), aging: aging({ amount: i.amount - i.retainage_held, paid: payments, dueDate: d.due }, asOf), dueBy: d.due, dueFrom: d.from, chases: chasesOf(chases, projectId, i.number),
       payments: mine.map((p) => ({ id: p.id, date: p.paid_date, amount: p.amount, kind: p.kind })),
     };
   });
@@ -146,12 +153,23 @@ export async function updateInvoice(projectId, id, b) {
     if (m.due_date && m.due_date < m.invoice_date) throw bad('Due date cannot precede the invoice date.');
     const keys = Object.keys(v); if (!keys.length) throw bad('Nothing to save.');
     await t(`UPDATE client_invoices SET ${keys.map((k, i) => `${k}=$${i + 3}`).join(',')} WHERE id=$1 AND project_id=$2`, [id, projectId, ...keys.map((k) => v[k])]);
+    // the chase log follows an invoice whose number was corrected (once no row of the invoice still carries the old number)
+    if (v.number !== undefined && v.number !== cur.number && !(await t('SELECT 1 FROM client_invoices WHERE project_id=$1 AND number=$2 LIMIT 1', [projectId, cur.number])).length) {
+      await t('UPDATE invoice_chases SET invoice_number=$3 WHERE project_id=$1 AND invoice_number=$2', [projectId, cur.number, v.number]);
+      await t('UPDATE invoice_overdue_alerts a SET invoice_number=$3 WHERE project_id=$1 AND invoice_number=$2 AND NOT EXISTS (SELECT 1 FROM invoice_overdue_alerts x WHERE x.project_id=$1 AND x.invoice_number=$3 AND x.step=a.step)', [projectId, cur.number, v.number]);
+    }
     await assertValid(t, projectId);
   });
 }
 export const deleteInvoice = (projectId, id) => run(async (t) => {
   await lockProjects(t, [projectId]);
-  if (!(await t('DELETE FROM client_invoices WHERE id=$1 AND project_id=$2 RETURNING id', [id, projectId])).length) throw new HttpError(404, 'Invoice not found.');
+  const [gone] = await t('DELETE FROM client_invoices WHERE id=$1 AND project_id=$2 RETURNING number', [id, projectId]); if (!gone) throw new HttpError(404, 'Invoice not found.');
+  // the last row of that invoice number is gone: its chase log and its reminder steps go with it, so a new invoice that takes the number
+  // later starts clean (it would otherwise show chases of another invoice and miss its own 7, 30 and 60 day reminders)
+  if (!(await t('SELECT 1 FROM client_invoices WHERE project_id=$1 AND number=$2 LIMIT 1', [projectId, gone.number])).length) {
+    await t('DELETE FROM invoice_chases WHERE project_id=$1 AND invoice_number=$2', [projectId, gone.number]);
+    await t('DELETE FROM invoice_overdue_alerts WHERE project_id=$1 AND invoice_number=$2', [projectId, gone.number]);
+  }
   await assertValid(t, projectId);
 });
 export async function addClientPayment(projectId, invoiceId, b) {

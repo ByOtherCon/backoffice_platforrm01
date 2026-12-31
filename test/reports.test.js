@@ -80,6 +80,7 @@ test('filters, date ranges, sorting and aging', async () => {
   assert.equal((await run({ source: 'projects', columns: ['project'], sort: { col: 'contract' } })).status, 400);
   assert.equal((await run({ source: 'projects', groupBy: 'gc', measures: ['client'] })).status, 400);                       // cannot total text
   const ag = (await run({ source: 'client_invoices', groupBy: 'aging', measures: ['collectable'] })).body.rows; assert.equal(ag.reduce((n, r) => n + r.sum_collectable, 0), 45000);   // 18,000 + 27,000 after retainage
+  assert.ok(ag.every((r) => r.aging !== 'No Due Date'), 'every invoice is aged from a due date: its own, the project terms or 30 days');
   assert.equal((await run({ source: 'supplier_lines', filters: [{ col: 'overhead', op: 'notempty' }] })).body.rows[0].amount, 50);
 });
 

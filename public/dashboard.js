@@ -84,7 +84,7 @@ const RENDER = {
       body: h('div', {}, barChart(d.series, mode, detail === 'full' || size === 'XL'), detail === 'compact' ? '' : h('div', { class: 'row', style: 'gap:1rem;margin-top:.3rem;font-size:13px' }, h('span', {}, h('span', { class: 'dot', style: 'background:var(--brand-fill)' }), 'Billed'), h('span', {}, h('span', { class: 'dot', style: 'background:#b6bac6' }), 'Job cost (subcontractors, vendors, labor)'), h('span', { class: 'muted', style: 'margin-left:auto' }, `Profit, last 12 months: ${usd(d.series.reduce((n, x) => n + x.profit, 0))}`))) };
   },
   receivables: (d, { detail }) => {
-    if (!d.receivables) return null; const tot = d.receivables.reduce((n, r) => n + r.amount, 0), worst = [...d.receivables].filter((r) => r.bucket !== 'Not due' && r.bucket !== 'No due date' && r.amount > 0).pop();
+    if (!d.receivables) return null; const tot = d.receivables.reduce((n, r) => n + r.amount, 0), worst = [...d.receivables].filter((r) => r.bucket !== 'Not due' && r.amount > 0).pop();
     if (detail === 'compact') return { body: h('div', {}, kpi('Collectable now', usd(tot), 'warn'), worst ? h('p', { class: 'muted', style: 'margin:.4rem 0 0;font-size:13px' }, `Oldest: ${worst.bucket} ${usd(worst.amount)}`) : '') };
     return { body: h('div', {}, h('table', {}, h('tbody', {}, d.receivables.map((r) => h('tr', {}, h('td', {}, r.bucket), detail === 'full' ? h('td', { style: 'width:45%' }, h('div', { class: 'bar' }, h('i', { style: `width:${tot ? Math.round((r.amount / tot) * 100) : 0}%` }))) : '', h('td', { class: 'n' }, usd(r.amount)))))), h('p', { class: 'muted' }, `Collectable now (retainage excluded): ${usd(tot)}`)) };
   },

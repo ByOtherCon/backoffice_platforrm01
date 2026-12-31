@@ -34,7 +34,7 @@ For office staff and Project Managers. A Project Manager sees only the projects 
 
 For office staff.
 
-- **Invoices to GCs**: each invoice with work billed, retainage, collected, outstanding, collectable now and aging.
+- **Invoices to GCs**: each invoice with work billed, retainage, collected, outstanding, collectable now and aging. **Due** and **Aging** use the same due date as Compliance, **Money Owed To Us**: the invoice's own, else the project's **Payment Terms (Days)**, else 30 days.
 - **Payments received**: each payment and retainage release.
 
 ### Subcontractors & Vendors

@@ -11,6 +11,7 @@ import { monthKey, addMonths, projectPeriod, quarterMonths, yearMonths } from '.
 import { todayEastern } from '../src/lib/estimating.ts';
 import * as st from './statusTimes.js';
 import { areasFor, lentAreas, WIDGET_AREA } from './access.js';
+import { dueOf } from './receivables.js';
 
 export const WIDGETS = ['estimating', 'presence', 'costing', 'chart', 'receivables', 'payables', 'projects', 'forecast', 'compliance', 'overhead', 'todos', 'messages', 'statusTimes'];
 // The to-do list and messages can be moved and resized but never taken off the dashboard.
@@ -79,10 +80,12 @@ async function series() {
   const get = (rows, k) => rows.find((r) => r.m === k)?.v ?? 0;
   return months.map((k) => { const revenue = r2(get(rev, k)), cost = r2(get(sub, k) + get(sup, k) + get(lab, k)); return { month: k, revenue, cost, profit: r2(revenue - cost) }; });
 }
+// Every invoice has a due date, by the same rule as Compliance, Money Owed To Us and the project's Progress Billing (its own date, else the
+// project's Payment Terms, else 30 days), so the three never put one invoice in two places.
 function aging(rows, today) {
-  const b = { 'Not due': 0, '1-30 days': 0, '31-60 days': 0, '61+ days': 0, 'No due date': 0 };
-  for (const r of rows) { const owed = r2(r.amount - r.retainage_held - r.payments); if (owed <= 0.001) continue; const d = r.due_date ? Math.round((Date.parse(today) - Date.parse(r.due_date)) / 864e5) : null;
-    b[d === null ? 'No due date' : d <= 0 ? 'Not due' : d <= 30 ? '1-30 days' : d <= 60 ? '31-60 days' : '61+ days'] += owed; }
+  const b = { 'Not due': 0, '1-30 days': 0, '31-60 days': 0, '61+ days': 0 };
+  for (const r of rows) { const owed = r2(r.amount - r.retainage_held - r.payments); if (owed <= 0.001) continue; const d = Math.round((Date.parse(today) - Date.parse(dueOf({ invoiceDate: r.invoice_date, ownDue: r.own_due, terms: r.terms }).due)) / 864e5);
+    b[d <= 0 ? 'Not due' : d <= 30 ? '1-30 days' : d <= 60 ? '31-60 days' : '61+ days'] += owed; }
   return Object.entries(b).map(([bucket, amount]) => ({ bucket, amount: r2(amount) }));
 }
 
@@ -102,7 +105,7 @@ export async function widgetData(user, { period = 'month' } = {}) {
       out.forecast = { month: projectPeriod(hist, cur, [cur]), quarter: projectPeriod(hist, cur, quarterMonths(year, qn)), year: projectPeriod(hist, cur, yearMonths(year)), backlog: r2(back.v), note: 'Based on what has been billed: the average of the last three completed months, carried forward. It needs two months of billing before it shows a number.' }; }
   })());
   if (ok.has('receivables') || ok.has('payables')) jobs.push((async () => {
-    if (ok.has('receivables')) { const rows = await q(`SELECT ci.amount::float, ci.retainage_held::float, ci.due_date, COALESCE((SELECT SUM(amount) FROM client_payments WHERE client_invoice_id=ci.id AND kind='Payment'),0)::float AS payments FROM client_invoices ci JOIN projects p ON p.id=ci.project_id`); out.receivables = aging(rows, today); }
+    if (ok.has('receivables')) { const rows = await q(`SELECT ci.amount::float, ci.retainage_held::float, p.payment_terms_days AS terms, MIN(ci.invoice_date) OVER w AS invoice_date, MIN(ci.due_date) OVER w AS own_due, COALESCE((SELECT SUM(amount) FROM client_payments WHERE client_invoice_id=ci.id AND kind='Payment'),0)::float AS payments FROM client_invoices ci JOIN projects p ON p.id=ci.project_id WINDOW w AS (PARTITION BY ci.project_id, ci.number)`); out.receivables = aging(rows, today); }
     if (ok.has('payables')) { const [subs, sups] = await Promise.all([
       q(`SELECT s.name, SUM(si.amount - COALESCE((SELECT SUM(amount) FROM sub_payments WHERE sub_invoice_id=si.id),0))::float AS owed FROM sub_invoices si JOIN sub_commitments sc ON sc.id=si.commitment_id JOIN projects p ON p.id=sc.project_id JOIN subcontractors s ON s.id=sc.subcontractor_id GROUP BY s.name`),
       q(`SELECT s.name, SUM(si.total - COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE supplier_invoice_id=si.id),0))::float AS owed FROM supplier_invoices si JOIN suppliers s ON s.id=si.supplier_id WHERE NOT EXISTS (SELECT 1 FROM supplier_allocations sa WHERE sa.supplier_invoice_id=si.id) OR EXISTS (SELECT 1 FROM supplier_allocations sa WHERE sa.supplier_invoice_id=si.id AND (sa.project_id IS NULL OR sa.project_id IN (SELECT id FROM projects))) GROUP BY s.name`)]);

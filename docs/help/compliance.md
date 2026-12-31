@@ -1,6 +1,6 @@
 # Compliance
 
-The Compliance tab is where the office approves and records subcontractor payments, keeps each subcontractor's W-9 and insurance on file, tracks Notices to Owner, checks 1099 information and watches the insurance emails sent to subcontractors. The owner, Sub Admins and Exec Assistants see it; the owner can also turn it on for another person.
+The Compliance tab is where the office approves and records subcontractor payments, keeps each subcontractor's W-9 and insurance on file, sees the money GCs owe us and chases it, tracks Notices to Owner, checks 1099 information and watches the insurance emails sent to subcontractors. The owner, Sub Admins and Exec Assistants see it; the owner can also turn it on for another person.
 
 ## How It Works
 
@@ -8,6 +8,7 @@ The page is titled **Compliance & Approvals**. It has these cards, top to bottom
 
 - **Subcontractor Payment Approvals**: payment requests to subcontractors, from request to paid.
 - **Subcontractor W-9 And Insurance**: each subcontractor's documents and whether they can be paid.
+- **Money Owed To Us**: every invoice to a GC that is not paid in full, with chasing, and **Days To Pay By GC**.
 - **Vendor Balances**: what is owed to each vendor.
 - **1099 Information**: who was paid as a 1099 in a year, and whether their information is complete.
 - **Notices To Owner**: the Notice to Owner for each project, with its deadline.
@@ -18,6 +19,7 @@ The page is titled **Compliance & Approvals**. It has these cards, top to bottom
 - **Super Admin** (the owner) is the only one who can approve and decline payment requests, whoever asked for them.
 - **Sub Admin** can record payments, cancel requests, send queued emails and retry failed ones. A Sub Admin cannot approve or decline, and asks for a payment the same way an Exec Assistant does.
 - **Exec Assistant** can record payments, cancel their own requests, add documents, update Notices to Owner and run the expiry check. An Exec Assistant cannot approve or decline.
+- On **Money Owed To Us**, the owner, Sub Admins and Exec Assistants see the list, open a reminder, copy its text and log a chase. Only the owner and Sub Admins see **Send**.
 - A person who has Compliance turned on by the owner, but whose role does not normally have it, works here as an Exec Assistant does.
 - Only the owner sees crew pay in **1099 Information**.
 
@@ -169,6 +171,66 @@ The confirmation stands only while the address on file stays the same. The addre
 2. Click **Send Queued Emails** to send what is waiting. Only the owner and Sub Admins see this button.
 3. For an email marked **Failed**, read the error, then click **Retry** to queue it again. Only the owner and Sub Admins see **Retry**.
 
+### Money Owed To Us
+
+The **Money Owed To Us** card lists every invoice to a GC that is not paid in full, grouped by GC, one row per GC, closed until you open it. **Total Open** and **Overdue** at the top add up every GC.
+
+Each closed row shows the GC's name, **Open** (everything it still owes on invoices), **Overdue** (the part that is past its due date) and how many invoices are overdue.
+
+A GC entered twice in Admin, GCs under two spellings (with and without LLC, for example) is one row here, named with both.
+
+Open a GC to see its contact from Admin, GCs, and one line per invoice. Overdue invoices come first, the oldest at the top. Invoices that are not due yet follow, marked **Not Due Yet**.
+
+- **Project** — click it to open the project's **Progress Billing**.
+- **Invoice #** — one line per invoice, even when the invoice is split over several trades.
+- **Amount Open** — the invoice as it was sent, less the payments received. It is the same number as **Still Owed** on the project. A part-paid invoice also shows the invoice total.
+- **Invoice Date** and **Due Date** — the due date is the invoice's own due date when it has one (from QuickBooks or typed on the invoice). Otherwise it is the invoice date plus the project's **Payment Terms (Days)**, or plus 30 days when the project has none. Point at the date to see which.
+- **Status** — the number of days overdue, or **Not Due Yet**. An invoice due today is not overdue yet.
+- **Last Chased** — the date of the last chase and how many times the invoice was chased. Click it to open the chase log.
+- **Check In QuickBooks** — shown under the status when QuickBooks shows the invoice as changed, voided or with nothing left to pay, while the platform still holds it open. Open the **QuickBooks** tab and click **Update From QuickBooks** on that invoice. Until then it has no **Chase** button and raises no reminder; **Log Chase** still works.
+
+Retainage the GC is holding is not on this list. It is listed when it is billed on a retainage invoice, like any other invoice.
+
+#### Chase An Overdue Invoice
+
+1. Open the GC and click **Chase** on the overdue invoice. To cover every overdue invoice of that GC in one email, click **Chase All** (up to 50 invoices, the oldest first).
+2. A reminder opens, already written: the project, invoice number, invoice date, amount open and days overdue, and a polite request. **To** is the GC's contact email from Admin, GCs.
+3. Read it. Change **To**, **Subject** or **Message** if you want. **Note For The Chase Log** is optional and stays on the platform; it is not sent.
+4. Click **Send**. The email goes out through the company mail account, and each invoice gets a chase on its log. If the email cannot be sent, nothing is logged.
+
+Nothing is ever sent by itself. Opening the reminder sends nothing; only **Send** does.
+
+- **Send** is shown to the owner and Sub Admins, when the company mail account is connected.
+- **Copy Text** copies the address, subject and message so you can paste it into your own mail. Use it when you do not see **Send**, or when no mail account is connected (the window says so).
+- **Log As Sent** writes the chase on the log as an email, with the address in **To**, without sending anything. Click it after you sent the reminder from your own mail.
+- **Send** is refused when an email chase of the same invoice was sent or logged in the last two minutes. The message names who did it. Reload the page to see it.
+- Replies to an email sent from the platform go to the person who pressed **Send**.
+
+#### Log A Phone Call Or Another Chase
+
+1. Click **Log Chase** on the invoice.
+2. Choose **How**: Phone, Email or Other. **Date** is today unless you change it; it cannot be in the future.
+3. Type what the GC said in **What The GC Said**, then click **Log Chase**.
+
+The chase log shows the date, how, who chased, what the GC said and, for an email, the address it went to. The person who logged a chase, the owner or a Sub Admin can remove one that was entered by mistake. The same log shows on the invoice in the project's **Progress Billing**.
+
+#### Reminders To Chase
+
+When an invoice passes 7, 30 and 60 days overdue, the owner and the Exec Assistants get an alert on the platform and an alert email. Each invoice is announced once for each step. An invoice paid in full is never announced, and neither is one marked **Check In QuickBooks**. The alert only tells our own people; nothing goes to the GC.
+
+When one check finds more than 10 invoices, each person gets one alert for all of them, with the number of invoices and the total open. The alert email still lists every invoice.
+
+#### Days To Pay By GC
+
+Under the list, **Days To Pay By GC** has one line for every GC in Admin, GCs. A GC with nothing paid and nothing open shows 0 invoices, **No Paid Invoices On File** and $0.00. An archived GC is listed only while it has paid invoices or something open.
+
+- **Invoices Paid** — invoices of the GC's projects that are paid in full. A part-paid invoice is not counted until it is paid off. An invoice split over several trades counts once.
+- **Average Days To Pay** — for those invoices, the days from the invoice date to the payment that finished it, added up and divided by the number of invoices. It is the same number as **Average Days To Pay** on the **GC Record** of a lead.
+- **Slowest Invoice (Days)** — the longest of them.
+- **Amount Open Now** — what the GC owes on invoices today.
+
+Retainage is left out: retainage held is not part of what the invoice asks for, and retainage received is not counted as a payment of it. An invoice closed by a December 2026 payout is left out too. A GC entered under two spellings is one line, the same as in the list above.
+
 ### Vendor Balances
 The **Vendor Balances** card lists each vendor from Admin, Vendors (materials, lodging, equipment and purchases), one row each, closed until you open it. **Total Owed** at the top is the sum of what is owed to each vendor; a vendor holding a credit counts as zero.
 
@@ -254,6 +316,13 @@ Set **Statement day** on the vendor in Admin, Vendors: the day of the month the 
 - A 1099 payee needs a W-9, a verified address and a W-9 address that matches. Why: the 1099 must go to the right person at the right address.
 - The tax number is never stored in the platform. Why: it stays on the W-9 file, which the office opens when the forms are prepared.
 - Crew pay in 1099 Information is shown to the owner only. Why: pay is private.
+- A reminder to a GC is sent only when a person presses **Send**. Why: a payment reminder goes to a customer, so someone reads it first.
+- Only the owner and Sub Admins send email from the platform; an Exec Assistant copies the text and logs the chase. Why: it is the same rule as the queued emails to subcontractors.
+- With no mail account connected, the reminder is not kept to send later. Why: an email that left days after it was written could reach a GC that has already paid.
+- An invoice is due on its own due date, else on the project's **Payment Terms (Days)**, else 30 days after the invoice date. Why: the date on the invoice is what the GC agreed to; the project's terms cover invoices entered without one.
+- Retainage held by the GC is never overdue. Why: it is held on purpose until it is billed on a retainage invoice.
+- A chase can be logged on any open invoice, but a reminder email is only for overdue ones. Why: a call can happen any time; a past-due email on an invoice that is not due would be wrong.
+- The reminders to chase come at 7, 30 and 60 days overdue, once each for an invoice. An invoice first seen when it is already past several steps is announced once, for the latest step. Why: one alert at each step is enough to act on.
 - A vendor payment pays the oldest open bills first, and anything left over stays as a credit that pays the next bills. Why: vendors apply payments to the oldest invoices, so the platform's open bills match the vendor's statement.
 - A statement line matches a bill with the same number (spaces, dashes and leading zeros ignored), or failing that a bill for the same amount dated within 7 days. Why: statements often print invoice numbers differently, and a bill entered from a receipt may have no number.
 - A statement charge that is not on the platform is added as a bill only with a project and trade, or General; anything else needs an explanation. Why: every vendor charge must land on a job or be accounted for, so job costs and the vendor balance stay right.

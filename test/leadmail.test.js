@@ -30,7 +30,7 @@ const notes = async (id) => (await q(`SELECT body FROM opportunity_notes WHERE o
 const alerts = async (userId, name) => q(`SELECT title, body, link FROM notifications WHERE user_id=$1 AND title LIKE '%' || $2`, [userId, name]);
 const mails = async (name) => (await q(`SELECT to_email FROM email_outbox WHERE kind='user_alert' AND subject LIKE '%' || $1`, [name])).map((x) => x.to_email);
 
-test('a new bid date on a lead being priced: date moved, a note with old date, new date, subject and email date, the estimator alerted, once', async () => {
+test('a new bid date on a lead being priced: date moved, a note with old date, new date, subject and email date, the estimator alerted in the platform, once, with no email of its own', async () => {
   const l = await mk('Started', { estimator: estId });
   assert.deepEqual(await bd.mergeRecords([rec(l, { dueTime: '14:00' })], 'bids@x.net'), { added: 0, updated: 1, skipped: 0 });
   const o = await lead(l.id); assert.equal(o.due_date, '2037-11-16'); assert.equal(String(o.due_time).slice(0, 5), '14:00'); assert.equal(o.status, 'Started');
@@ -39,10 +39,10 @@ test('a new bid date on a lead being priced: date moved, a note with old date, n
   const a = await alerts(estId, l.name); assert.equal(a.length, 1); assert.equal(a[0].title, `Bid date changed: ${l.name}`); assert.equal(a[0].link, '#/estimating/proposals');
   assert.match(a[0].body, /Harbor Builders: bid due date changed from 2037-11-09 to 2037-11-16\. Email: "Bid date extended", received 2037-11-02\./);
   assert.equal((await alerts(ownerId, l.name)).length, 0);   // the lead has an estimator: the owner is not alerted
-  assert.deepEqual(await mails(l.name), ['est@x.net']);
+  assert.deepEqual(await mails(l.name), []);   // it is listed in the estimator's daily alert email
   // the same email read again (the thread got a reply that says nothing new): nothing is added
   await bd.mergeRecords([rec(l)], 'bids@x.net'); await bd.mergeRecords([rec(l)], 'bids@x.net');
-  assert.equal((await notes(l.id)).filter((b) => /Bid due date/.test(b)).length, 1); assert.equal((await alerts(estId, l.name)).length, 1); assert.deepEqual(await mails(l.name), ['est@x.net']);
+  assert.equal((await notes(l.id)).filter((b) => /Bid due date/.test(b)).length, 1); assert.equal((await alerts(estId, l.name)).length, 1); assert.deepEqual(await mails(l.name), []);
   // someone typed the old date back by hand: the same email does not undo that either
   await q(`UPDATE opportunities SET due_date='2037-11-09' WHERE id=$1`, [l.id]); await bd.mergeRecords([rec(l)], 'bids@x.net');
   assert.equal((await lead(l.id)).due_date, '2037-11-09'); assert.equal((await alerts(estId, l.name)).length, 1);
@@ -53,7 +53,7 @@ test('a new bid date on a lead being priced: date moved, a note with old date, n
 
 test('no estimator on the lead (or one who has left): the owner is alerted', async () => {
   const l = await mk('Reviewing'); await bd.mergeRecords([rec(l)], 'bids@x.net');
-  assert.equal((await lead(l.id)).due_date, '2037-11-16'); assert.equal((await alerts(ownerId, l.name)).length, 1); assert.equal((await alerts(estId, l.name)).length, 0); assert.deepEqual(await mails(l.name), ['owner@x.net']);
+  assert.equal((await lead(l.id)).due_date, '2037-11-16'); assert.equal((await alerts(ownerId, l.name)).length, 1); assert.equal((await alerts(estId, l.name)).length, 0); assert.deepEqual(await mails(l.name), []);
   const [{ id: goneId }] = await q(`INSERT INTO app_users(email,name,role,password_hash,active) VALUES ('gone@x.net','Gary Gone','Estimator','x',false) RETURNING id`);
   const l2 = await mk('Accepted', { estimator: goneId }); await bd.mergeRecords([rec(l2)], 'bids@x.net');
   assert.equal((await alerts(ownerId, l2.name)).length, 1); assert.equal((await alerts(goneId, l2.name)).length, 0);
@@ -66,22 +66,28 @@ test('a submitted lead gets the new date, a note that says it was already submit
   const a = await alerts(estId, l.name); assert.equal(a.length, 1); assert.equal(a[0].link, '#/estimating/submittals'); assert.match(a[0].body, /already submitted/);
 });
 
-test('a closed lead is never reopened or changed; a New lead gets the date, the note and an alert in the platform, but no email', async () => {
+test('a closed lead is never reopened or changed; a New lead gets the date and the note, and no alert of any kind, ever', async () => {
   for (const status of ['Declined', 'Decided Not To Submit', 'Awarded', 'Not Awarded', 'No Communication']) {
     const l = await mk(status, { estimator: estId }); await bd.mergeRecords([rec(l, { addendum: 'Addendum #1' })], 'bids@x.net');
     const o = await lead(l.id); assert.equal(o.status, status); assert.equal(o.due_date, '2037-11-09'); assert.deepEqual(await notes(l.id), []); assert.equal((await alerts(estId, l.name)).length, 0);
   }
   const l = await mk('New'); await bd.mergeRecords([rec(l)], 'bids@x.net');
-  assert.equal((await lead(l.id)).due_date, '2037-11-16'); assert.equal((await notes(l.id)).length, 1);
-  let a = await alerts(ownerId, l.name); assert.equal(a.length, 1); assert.equal(a[0].title, `Bid date changed: ${l.name}`); assert.equal(a[0].link, '#/estimating/bids'); assert.deepEqual(await mails(l.name), []);
+  assert.equal((await lead(l.id)).due_date, '2037-11-16'); assert.equal((await notes(l.id)).length, 1);   // the change is saved and written in the lead's Notes
+  assert.deepEqual(await alerts(ownerId, l.name), []); assert.deepEqual(await mails(l.name), []);
   await bd.mergeRecords([rec(l, { addendum: 'Addendum #1', addendumMail: { subject: 'Addendum #1', date: '2037-11-03T15:00:00.000Z' } })], 'bids@x.net');
-  a = await alerts(ownerId, l.name); assert.deepEqual(a.map((x) => x.title).sort(), [`Addendum received: ${l.name}`, `Bid date changed: ${l.name}`]); assert.deepEqual(await mails(l.name), []);
-  // a New lead that has an estimator: that person is told, still with no email; once it is taken up the email goes out as for any lead
-  const l2 = await mk('New', { estimator: estId }); await bd.mergeRecords([rec(l2)], 'bids@x.net');
-  assert.equal((await alerts(estId, l2.name)).length, 1); assert.equal((await alerts(ownerId, l2.name)).length, 0); assert.deepEqual(await mails(l2.name), []);
+  assert.equal((await notes(l.id)).length, 2); assert.deepEqual(await alerts(ownerId, l.name), []); assert.deepEqual(await mails(l.name), []);   // an addendum on a New lead: the same
+  // a New lead that has an estimator: nobody is told either. Once it is taken up its alerts work as for any lead, and nothing is sent for what happened while it was New
+  const l2 = await mk('New', { estimator: estId }), add1 = { addendum: 'Addendum #1', addendumMail: { subject: 'Addendum #1', date: '2037-11-03T15:00:00.000Z' } }; await bd.mergeRecords([rec(l2, add1)], 'bids@x.net');
+  assert.deepEqual(await alerts(estId, l2.name), []); assert.deepEqual(await alerts(ownerId, l2.name), []);
   await q(`UPDATE opportunities SET status='Reviewing' WHERE id=$1`, [l2.id]);
-  await bd.mergeRecords([rec(l2, { due: '2037-11-20', dueMail: { subject: 'Bid date extended again', date: '2037-11-05T15:00:00.000Z' } })], 'bids@x.net');
-  assert.equal((await alerts(estId, l2.name)).length, 2); assert.deepEqual(await mails(l2.name), ['est@x.net']);
+  await bd.mergeRecords([rec(l2, add1)], 'bids@x.net'); assert.deepEqual(await alerts(estId, l2.name), []);   // the same emails read again after it was taken up: still nothing
+  await bd.mergeRecords([rec(l2, { ...add1, due: '2037-11-20', dueMail: { subject: 'Bid date extended again', date: '2037-11-05T15:00:00.000Z' } })], 'bids@x.net');
+  const a = await alerts(estId, l2.name); assert.deepEqual(a.map((x) => [x.title, x.link]), [[`Bid date changed: ${l2.name}`, '#/estimating/proposals']]); assert.deepEqual(await mails(l2.name), []);
+  assert.equal((await q(`SELECT count(*)::int AS n FROM notifications WHERE link='#/estimating/bids'`))[0].n, 0); assert.equal((await q(`SELECT count(*)::int AS n FROM email_outbox`))[0].n, 0);
+  // a lead the feed adds itself arrives as New: nobody is told that it arrived
+  const before = (await q('SELECT count(*)::int AS n FROM notifications'))[0].n;
+  assert.equal((await bd.mergeRecords([{ ...rec({ k: 9001, name: 'Aspen Kites - Orlando' }), threadId: 'fresh-new-1' }], 'bids@x.net')).added, 1);
+  assert.equal((await q(`SELECT status FROM opportunities WHERE name='Aspen Kites - Orlando'`))[0].status, 'New'); assert.equal((await q('SELECT count(*)::int AS n FROM notifications'))[0].n, before);
 });
 
 test('a bid date typed in by hand is not changed back by the email that first gave the date, on a new lead or on one already on the list', async () => {
@@ -129,7 +135,7 @@ test('a date that cannot be read never stops the feed, and alerts for leads alre
   assert.deepEqual((await notes(l.id)).filter((b) => /Bid due date/.test(b)), ['Bid due date changed from 2037-11-09 to 2037-11-16 from the email. Email: "Bid date extended".']);
   const ok = await mk('Accepted', { estimator: estId }), broken = { ...rec(ok), threadId: 'bad1', name: 'Willow Hats - Miami', city: 'Miami', address: '9 Nowhere St', due: 'not a date' };
   await assert.rejects(bd.mergeRecords([rec(ok), broken], 'bids@x.net'));
-  assert.equal((await lead(ok.id)).due_date, '2037-11-16'); assert.equal((await alerts(estId, ok.name)).length, 1); assert.deepEqual(await mails(ok.name), ['est@x.net']);
+  assert.equal((await lead(ok.id)).due_date, '2037-11-16'); assert.equal((await alerts(estId, ok.name)).length, 1); assert.deepEqual(await mails(ok.name), []);
 });
 
 test('lines in the body of an email that look like the start of another email are not taken for one', async () => {

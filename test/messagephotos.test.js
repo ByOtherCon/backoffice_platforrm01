@@ -60,7 +60,7 @@ test('a message can carry photos (with or without words); only people in the con
   assert.equal((await see(a.id, juliana)).status, 200); assert.equal((await see(a.id, silvia)).status, 404);      // not in the conversation
   assert.equal((await call('GET', '/api/threads', null, juliana)).body[0].last_body, 'Sent a photo.');
   const n = (await call('GET', '/api/notifications', null, juliana)).body.find((x) => x.kind === 'message'); assert.equal(n.body, 'Sent 2 photos.');
-  const [mail] = await q(`SELECT body FROM email_outbox WHERE kind='user_alert' AND to_email='juliana@x.net'`); assert.match(mail.body, /2 photos attached/);
+  assert.equal((await q(`SELECT count(*)::int AS n FROM email_outbox`))[0].n, 0);   // no email when it arrives: the bell has it, and the daily alert email lists it (below)
   // a photo already sent cannot be sent again, and cannot be taken off
   assert.equal((await call('POST', `/api/threads/${th.body.id}/messages`, { body: 'again', photoIds: [a.id] }, owner)).status, 400);
   assert.equal((await call('DELETE', `/api/message-photos/${a.id}`, null, owner)).status, 403);
@@ -80,7 +80,7 @@ test('to-dos and comments carry photos; who sees them; sending a to-do as a mess
   const td = await call('POST', '/api/todos', { title: 'Fix the soffit', assignedToId: ids['juliana@x.net'], photoIds: [a.id] }, owner); assert.equal(td.status, 200, JSON.stringify(td.body));
   const list = (await call('GET', '/api/todos?assignedTo=me', null, juliana)).body; assert.deepEqual(list[0].photos.map((p) => p.id), [a.id]);
   assert.equal((await see(a.id, silvia)).status, 200);                                               // like the to-do's notes, any office user sees it
-  const [mail] = await q(`SELECT body FROM email_outbox WHERE kind='user_alert' AND subject LIKE 'New to-do%'`); assert.match(mail.body, /a photo attached/);
+  assert.equal((await q(`SELECT count(*)::int AS n FROM email_outbox`))[0].n, 0);
   // more photos added on Edit, and noted in the log
   const b = (await up(JPG, 'more.jpg', juliana)).body;
   assert.equal((await call('PUT', `/api/todos/${td.body.id}`, { photoIds: [b.id] }, juliana)).status, 200);
@@ -112,4 +112,16 @@ test('photos never sent are cleared after two days', async () => {
   await q(`UPDATE message_photos SET created_at = now() - interval '3 days' WHERE id=$1`, [p.id]);
   await up(PNG, 'next.png', silvia); await new Promise((r) => setTimeout(r, 200));
   assert.equal((await q('SELECT 1 FROM message_photos WHERE id=$1', [p.id])).length, 0);
+});
+
+test('the daily alert email says how many photos a new message or to-do carries and where to see them (the photos are not in the email)', async () => {
+  const { setTransport } = await import('../server/compliance.js'), { dailyAlertEmails } = await import('../server/dailyAlerts.js');
+  const mail = []; setTransport({ sendMail: async (m) => { mail.push(m); } });   // a mail account stands in
+  const a = (await up(PNG, 'one.png', owner)).body, b = (await up(PNG, 'two.png', owner)).body, c = (await up(PNG, 'three.png', owner)).body;
+  assert.equal((await call('POST', '/api/threads', { subject: 'Sample site photos', body: '', memberIds: [ids['pm@x.net']], photoIds: [a.id, b.id] }, owner)).status, 200);
+  assert.equal((await call('POST', '/api/todos', { title: 'Sample check the corner bead', assignedToId: ids['pm@x.net'], photoIds: [c.id] }, owner)).status, 200);
+  try { await dailyAlertEmails(new Date('2027-01-04T08:00:00-05:00')); } finally { setTransport(null); }
+  const mine = mail.find((m) => m.to === 'pm@x.net'); assert.ok(mine, 'the project manager got the daily email');
+  assert.match(mine.text, /Sample site photos\nAn unread message from owner@x\.net\. \(2 photos are attached: open the conversation in the platform to see them\.\)/);
+  assert.match(mine.text, /Sample check the corner bead\nAssigned to you by owner@x\.net\. Priority: Normal\. \(A photo is attached: open the to-do in the platform to see it\.\)/);
 });

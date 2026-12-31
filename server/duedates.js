@@ -91,7 +91,8 @@ export async function findMissingDueDates({ userId = null, limit = 25 } = {}) {
   let c = null; try { c = await gmailClient(); } catch { c = null; }
   let found = 0; for (const r of rows) { try { if ((await findDueDate(r.id, { userId, client: c })).found) found++; } catch (e) { console.error('due date check', e.message); } }
   // what the AI could not find: the estimators are asked (once a day) to open those invitations, signed in, and enter the date
-  const left = (await missingDueDates()).filter((x) => x.checkedAt);
+  // a lead still New is not counted: no alert is ever raised for a new lead (it stays on the Update Due Dates list all the same)
+  const left = (await missingDueDates()).filter((x) => x.checkedAt && x.status !== 'New');
   if (left.length) await notifyRoles(EST, { kind: 'estimating', title: `${left.length} lead${left.length === 1 ? ' needs its' : 's need their'} bid due date`, body: 'The AI could not find it in the invitation emails. Invitations in BuildingConnected need you signed in: press Update Due Dates on the Bid Opportunities list.', link: '#/estimating/bids', dedupe: `missing-due:${new Date().toISOString().slice(0, 10)}` }).catch(() => {});
   return { checked: rows.length, found };
 }

@@ -72,17 +72,17 @@ test('every pending change order shows its age: since it was sent for signature,
   [p] = (await call('GET', `/api/projects/${pid}/proposals`, null, office)).body.proposals; assert.deepEqual([p.ageDays, p.ageFrom], [4, 'sent']);
 });
 
-test('when everyone has signed, the owner and the office are told once, by alert and by email; the change order stays pending with the signed date offered', async () => {
+test('when everyone has signed, the owner and the office are told once, in the platform (no email of its own: it is in their daily alert email); the change order stays pending with the signed date offered', async () => {
   const [env] = (await call('GET', `/api/projects/${pid}/esign`, null, office)).body.envelopes;
   const r = await sign(env, '2026-11-18T15:00:00Z'); assert.deepEqual([r.status, r.body.status], [200, 'completed']); assert.ok(r.body.signedDocumentId);
   const a = await alerts(); assert.deepEqual(a.map((x) => x.email), ['office@x.example', 'owner@x.example', 'sub@x.example']);   // not the project manager, the estimator, or someone no longer active
   assert.equal(a[0].title, 'Change order signed: CO-04, Maple Suite 200'); assert.match(a[0].body, /Everyone signed CO-04 on Maple Suite 200 \(Harbor Builders\) on Nov 18, 2026\. It is not approved yet\./); assert.equal(a[0].link, `#/projects/${pid}/cos`);
-  const m = await mails(); assert.deepEqual(m.map((x) => x.to_email), ['office@x.example', 'owner@x.example', 'sub@x.example']); assert.equal(m[0].subject, 'Change order signed: CO-04, Maple Suite 200'); assert.match(m[0].body, new RegExp(`https://desk\\.example\\.com/#/projects/${pid}/cos`));
+  assert.deepEqual(await mails(), []); assert.equal(a[0].link, `#/projects/${pid}/cos`); assert.equal((await q(`SELECT count(*)::int AS n FROM notifications WHERE kind='changeorder' AND emailed_at IS NULL`))[0].n, 3);   // waiting for each person's next daily alert email
   const [c, other] = await cos(); assert.deepEqual([c.status, c.approvedDate, c.signedDate, other.signedDate], ['Pending', null, '2026-11-18', null]);   // nothing approved by itself
   // the same news again: Check Now, the timer, and two checks at the same moment after the mark was lost
   await call('POST', `/api/esign/${env.id}/refresh`, {}, office); await esign.pollOpen();
   await q('UPDATE esign_envelopes SET signed_alert_at=NULL WHERE id=$1', [env.id]); await Promise.all([esign.changeOrderSignedAlert(env.id), esign.changeOrderSignedAlert(env.id), esign.refresh(env.id)]);
-  assert.equal((await alerts()).length, 3); assert.equal((await mails()).length, 3);
+  assert.equal((await alerts()).length, 3); assert.equal((await mails()).length, 0);
   const [{ signed_alert_at }] = await q('SELECT signed_alert_at FROM esign_envelopes WHERE id=$1', [env.id]); assert.ok(signed_alert_at);
 });
 
@@ -120,11 +120,11 @@ test('one person who cannot be told does not stop the others, and the timer tell
   await q('CREATE TRIGGER test_block BEFORE INSERT ON notifications FOR EACH ROW EXECUTE FUNCTION test_block()');
   let env;
   try { env = await send(doc); const r = await sign(env, new Date().toISOString()); assert.ok(r.body.signedDocumentId);
-    assert.deepEqual(await told(), ['office@x.example', 'owner@x.example']); assert.deepEqual(await mailed(), ['office@x.example', 'owner@x.example']); assert.equal((await mark(env.id)).signed_alert_at, null);
+    assert.deepEqual(await told(), ['office@x.example', 'owner@x.example']); assert.deepEqual(await mailed(), []); assert.equal((await mark(env.id)).signed_alert_at, null);
   } finally { await q('DROP TRIGGER test_block ON notifications'); await q('DROP FUNCTION test_block()'); }
   // the signed copy is saved, so only the missing alert brings the timer back to it
   await q(`UPDATE esign_envelopes SET last_checked_at = now() - interval '11 minutes' WHERE id=$1`, [env.id]); await esign.pollOpen();
-  assert.deepEqual(await told(), ['office@x.example', 'owner@x.example', 'sub@x.example']); assert.deepEqual(await mailed(), ['office@x.example', 'owner@x.example', 'sub@x.example']); assert.ok((await mark(env.id)).signed_alert_at);
+  assert.deepEqual(await told(), ['office@x.example', 'owner@x.example', 'sub@x.example']); assert.deepEqual(await mailed(), []); assert.ok((await mark(env.id)).signed_alert_at);
   // finished more than two days ago with the alert still missing: not checked for ever
   await q(`UPDATE esign_envelopes SET signed_alert_at=NULL, completed_at = now() - interval '3 days', last_checked_at = now() - interval '11 minutes' WHERE id=$1`, [env.id]);
   const before = (await mark(env.id)).last_checked_at; await esign.pollOpen(); assert.deepEqual((await mark(env.id)).last_checked_at, before); assert.equal((await told()).length, 3);

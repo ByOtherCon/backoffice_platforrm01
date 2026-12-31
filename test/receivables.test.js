@@ -160,10 +160,10 @@ test('reminders to chase at 7, 30 and 60 days overdue: once per invoice and step
   assert.deepEqual(await rcv.overdueAlerts(today), { raised: 2 });
   let n = await notes(); assert.deepEqual(n.map((x) => [x.email, x.title]), [['exec@x.net', 'Invoice 101 is 7 days overdue: Sample Store'], ['owner@x.net', 'Invoice 101 is 7 days overdue: Sample Store'], ['sub@x.net', 'Invoice 101 is 7 days overdue: Sample Store'], ['exec@x.net', 'Invoice 202 is 7 days overdue: Sample Cafe'], ['owner@x.net', 'Invoice 202 is 7 days overdue: Sample Cafe'], ['sub@x.net', 'Invoice 202 is 7 days overdue: Sample Cafe']]);
   assert.match(n[0].body, /Harbor Build LLC owes \$10,000\.00 on invoice 101 of Sample Store/); assert.match(n[0].body, /15 days overdue/); assert.match(n[0].body, /Chased 1 time/); assert.equal(n[0].link, '#/compliance');
-  assert.deepEqual((await alerts()).map((m) => [m.subject, m.to_email]), [['2 invoices need chasing', 'exec@x.net'], ['2 invoices need chasing', 'owner@x.net'], ['2 invoices need chasing', 'sub@x.net']]);   // one staff email for the check, not one per invoice
-  const toGc = () => mail.filter((m) => /harborbuild/.test(m.to)).length; assert.equal(toGc(), 1);   // nothing more went to the GC (the staff alert emails go to our own people)
+  assert.deepEqual(await alerts(), []); assert.equal((await q(`SELECT count(*)::int AS n FROM notifications WHERE kind='receivable' AND emailed_at IS NULL`))[0].n, 6);   // no email of their own: they wait for each person's daily alert email
+  const toGc = () => mail.filter((m) => /harborbuild/.test(m.to)).length; assert.equal(toGc(), 1);   // nothing more went to the GC
   // the job runs again, twice at the same moment: nothing new
-  assert.deepEqual(await Promise.all([rcv.overdueAlerts(today), rcv.overdueAlerts(today)]), [{ raised: 0 }, { raised: 0 }]); assert.equal((await notes()).length, 6); assert.equal((await alerts()).length, 3);
+  assert.deepEqual(await Promise.all([rcv.overdueAlerts(today), rcv.overdueAlerts(today)]), [{ raised: 0 }, { raised: 0 }]); assert.equal((await notes()).length, 6); assert.equal((await alerts()).length, 0);
   // 20 days later: 101 passes 30 (35 days), 202 is 30 days overdue, 107-R passes 7 (25 days), 203 passes 7 (22 days), 105 passes 7 (20 days). 202 is paid in full first: it raises nothing.
   const [p202] = await q(`SELECT id FROM client_invoices WHERE project_id=$1 AND number='202'`, [cafe]); await pay(p202.id, today, 3000);
   assert.deepEqual(await rcv.overdueAlerts(ago(-20)), { raised: 4 });
@@ -205,7 +205,7 @@ test('a check that finds more than 10 invoices at once gives each person one ale
   const mine = await q(`SELECT u.email, n.title, n.body FROM notifications n JOIN app_users u ON u.id=n.user_id WHERE n.kind='receivable' AND (n.title LIKE '%B-%' OR n.title LIKE '%invoices are overdue') ORDER BY u.email`);
   assert.deepEqual(mine.map((x) => [x.email, x.title]), [['exec@x.net', '11 invoices are overdue'], ['owner@x.net', '11 invoices are overdue'], ['sub@x.net', '11 invoices are overdue']]); assert.match(mine[0].body, /\$1,100\.00 is open on 11 invoices/); assert.match(mine[0].body, /Money Owed To Us/);
   assert.equal((await q(`SELECT count(*)::int AS n FROM invoice_overdue_alerts WHERE project_id=$1 AND step=7`, [p]))[0].n, 11);
-  assert.equal((await q(`SELECT count(*)::int AS n FROM email_outbox WHERE kind='user_alert' AND subject='11 invoices need chasing'`))[0].n, 3);   // the email still lists them all
+  assert.equal((await q(`SELECT count(*)::int AS n FROM email_outbox WHERE kind='user_alert'`))[0].n, 0); assert.match(mine[0].body, /They are: B-1 \(Sample Arcade, \$100\.00, 10 days\); /); for (let k = 1; k <= rcv.MANY + 1; k++) assert.ok(mine[0].body.includes(`B-${k} (Sample Arcade, $100.00, 10 days)`));   // no email of its own; the one alert names them all
   assert.deepEqual(await rcv.overdueAlerts(today), { raised: 0 });
 });
 

@@ -135,3 +135,13 @@ test('one person who cannot be told does not stop the alert for the others', asy
     assert.deepEqual((await alerts(added.body.id)).map((x) => x.email), ['office@x.net', 'owner@x.net']); assert.deepEqual(sent.map(toOf).sort(), ['office@x.net', 'owner@x.net']);
   } finally { await q('DROP TRIGGER test_block ON notifications'); await q('DROP FUNCTION test_block()'); }
 });
+
+test('the injury alert is the one alert that still emails at once, whatever the day; it is in each person\'s next daily alert email as well', async () => {
+  const da = await import('../server/dailyAlerts.js');
+  await q('DELETE FROM alert_digests'); await q(`UPDATE notifications SET emailed_at = created_at WHERE kind <> 'injury'`);   // only the injury alerts above are still waiting
+  assert.equal((await q(`SELECT count(*)::int AS n FROM email_outbox WHERE kind='user_alert' AND dedupe_key LIKE 'alert:inj:%'`))[0].n > 0, true);   // emailed when they were reported, by no timer
+  assert.equal((await da.dailyAlertEmails(new Date('2027-01-09T09:00:00-05:00'))).skipped, 'not a business day');   // a Saturday: the daily email waits, the injury emails above did not
+  sent = []; const r = await da.dailyAlertEmails(new Date('2027-01-11T07:00:00-05:00')); assert.ok(r.queued >= 2);
+  const m = sent.find((x) => toOf(x) === 'owner@x.net'); assert.match(subjectOf(m), /^Your Alerts For Monday, January 11: \d+ Items?$/); assert.match(m, /TIME CLOCK \(\d+\)/); assert.match(m, /Injury reported: Ada Sample, /); assert.match(m, /What happened: Cut left hand on a stud\./);
+  assert.ok(m.includes(`Open: https://desk.example/#/timepay/${today}`));
+});

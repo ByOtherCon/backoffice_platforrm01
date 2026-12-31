@@ -156,3 +156,21 @@ test('production rates: every route is listed here; quantities are closed to a s
   for (const r of mine.map(at)) assert.equal(await hit(r, pmCookie), r.method === 'GET' && r.pattern.endsWith('/quantities') ? 200 : 403, `project manager ${label(r)}`);
   await q('DELETE FROM project_members WHERE project_id=$1', [p.id]);
 });
+
+// The Minimum Ticket / Trip Charge is a price: it is read by the people who see Admin, AI Estimating (the owner and a Sub Admin) and set
+// by the owner alone.
+test('ticket minimums: both routes are listed here; closed to a stranger, the crew, an estimator, a project manager and the office; a Sub Admin reads and does not set', async () => {
+  const mine = _routes.filter((r) => /^\/api\/settings\/ticket-minimums/.test(r.pattern));
+  assert.deepEqual(mine.map(label).sort(), ['GET /api/settings/ticket-minimums', 'PUT /api/settings/ticket-minimums']);
+  const h = await hashPassword('correct horse battery');
+  await q(`INSERT INTO app_users(email,name,role,password_hash) VALUES ('tm-owner@x.net','O','Super Admin',$1), ('tm-sub@x.net','S','Sub Admin',$1), ('tm-office@x.net','A','Exec Assistant',$1)`, [h]);
+  const login = async (email) => (await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: 'correct horse battery' }) })).headers.get('set-cookie').split(';')[0];
+  const ownerCookie = await login('tm-owner@x.net'), subCookie = await login('tm-sub@x.net'), officeCookie = await login('tm-office@x.net');
+  for (const r of mine) {
+    assert.equal(await hit(r), 401, `stranger ${label(r)}`);
+    for (const [who, c] of [['crew', empCookie], ['estimator', estCookie], ['project manager', pmCookie], ['office assistant', officeCookie]]) assert.equal(await hit(r, c), 403, `${who} ${label(r)}`);
+    assert.equal(await hit(r, subCookie), r.method === 'GET' ? 200 : 403, `sub admin ${label(r)}`);
+    assert.equal(await hit(r, ownerCookie), r.method === 'GET' ? 200 : 400, `owner ${label(r)}`);   // the owner's empty save is refused for what it holds, not for who sent it
+  }
+  await q(`DELETE FROM app_users WHERE email LIKE 'tm-%@x.net'`);
+});

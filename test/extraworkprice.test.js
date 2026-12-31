@@ -15,7 +15,7 @@ const { pool, q } = await import('../server/db.js');
 const { server } = await import('../server/index.js');
 const { hashPassword } = await import('../server/auth.js');
 const xw = await import('../server/extraWork.js');
-const { ticketPrice } = await import('../server/calc/ticketPrice.js');
+const { ticketPrice, MIN_WHEN } = await import('../server/calc/ticketPrice.js');
 const { Workbook } = await import('../server/calc/sheet.js');
 const { xlsxGrid } = await import('../server/xlsx.js');
 
@@ -104,7 +104,7 @@ test('a labor rate cell that can be read two ways gives no price: an hourly figu
 
 test('the trade\'s minimum charge on the sheet is not applied to a ticket; a suggestion below it says so with the amount', async () => {
   const b = await bookOf(), small = price(b, [{ trade: 'Demolition', people: 2, hours: 1 }]);
-  assert.equal(small.suggested, 63); assert.ok(small.notes.includes('The Demolition tab has a minimum charge of 1 crew-day ($1,000); this suggestion is $63 and does not apply it.')); assert.match(small.text, /minimum charge of 1 crew-day \(\$1,000\)/);
+  assert.equal(small.suggested, 63); assert.ok(small.notes.includes('The Demolition tab has a minimum charge of 1 crew-day ($1,000); the hours on this ticket come to $63 and that minimum is not applied.')); assert.match(small.text, /minimum charge of 1 crew-day \(\$1,000\)/);
   // at or above the minimum nothing is said
   assert.equal(price(b, [{ trade: 'Demolition', people: 4, hours: 8 }]).notes.some((n) => /minimum charge of/.test(n)), false);
 });
@@ -120,9 +120,73 @@ test('night work on a ticket the GC did not sign is flagged for the office to co
 test('what is not in the suggested price is said plainly: the ticket\'s materials are listed for the office to add', async () => {
   const b = await bookOf(), p = price(b, [{ trade: 'Demolition', people: 2, hours: 4 }], { materials: [{ description: 'Plywood sheets', quantity: 6, unit: 'sheets' }, { description: 'Dump bags', quantity: 2, unit: 'boxes' }] });
   assert.equal(p.suggested, 250, 'materials add nothing to the suggestion');
-  assert.deepEqual(p.notIncluded, ['Materials are not in it. The sheet holds no price for the materials written on a ticket, so add them to the price: 6 sheets Plywood sheets; 2 boxes Dump bags.', 'Lifts, rentals, hotel nights and a trade\'s minimum charge are not in it.']);
+  assert.deepEqual(p.notIncluded, ['Materials are not in it. The sheet holds no price for the materials written on a ticket, so add them to the price: 6 sheets Plywood sheets; 2 boxes Dump bags.', 'Lifts, rentals, hotel nights and the estimating sheet\'s own minimum charge for a trade are not in it.']);
   assert.match(p.text, /Not in the price: Materials are not in it/);
-  assert.deepEqual(price(b, [{ trade: 'Demolition', people: 2, hours: 4 }]).notIncluded, ['Lifts, rentals, hotel nights and a trade\'s minimum charge are not in it.']);
+  assert.deepEqual(price(b, [{ trade: 'Demolition', people: 2, hours: 4 }]).notIncluded, ['Lifts, rentals, hotel nights and the estimating sheet\'s own minimum charge for a trade are not in it.']);
+});
+
+// The Minimum Ticket / Trip Charge is typed by the owner per trade and handed in with the ticket. The amounts here are made up.
+const D = 'trade-demo', P = 'trade-paint', C = 'trade-carp', F = 'trade-frame';
+const demo = (people, hours) => ({ tradeId: D, trade: 'Demolition', people, hours }), paint = (people, hours) => ({ tradeId: P, trade: 'Painting', people, hours });
+test('minimum ticket / trip charge: hours that work out to less start at the minimum, with the line and the sentence; hours that work out to more stand', async () => {
+  const b = await bookOf(), low = price(b, [demo(2, 1)], { minimums: { [D]: 180 } });
+  // 2 hours × $31.25 = $62.50, rounded up to $63, which is below the $180 minimum
+  assert.equal(low.suggested, 180); assert.deepEqual(low.minimum, { amount: 180, trade: 'Demolition', applied: true, starting: false, worked: 63 }); assert.equal(low.reason, null);
+  assert.deepEqual(low.rows.at(-1), { text: 'Minimum Ticket / Trip Charge (Demolition): the crew hours work out to $63, which is below it', amount: 180, source: 'Admin, AI Estimating: Minimum Ticket And Trip Charge', total: true });
+  assert.deepEqual(amounts(low), [62.5, 63, 180], 'the working for the hours is still shown above the minimum');
+  assert.equal(MIN_WHEN, 'The Minimum Ticket / Trip Charge applies when we return to a job for an add-on ticket or to fix something that is not our fault or not part of our scope.'); assert.ok(low.notes.includes(MIN_WHEN));
+  assert.match(low.text, /Minimum Ticket \/ Trip Charge \(Demolition\): the crew hours work out to \$63, which is below it = \$180/); assert.match(low.text, /Suggested price: \$180\./);
+  // the sheet's own Demolition minimum (a crew-day) is still only a note
+  assert.ok(low.notes.includes('The Demolition tab has a minimum charge of 1 crew-day ($1,000); the hours on this ticket come to $63 and that minimum is not applied.'));
+  // above the minimum: the worked-out price stands and the working says the minimum did not apply
+  const high = price(b, [demo(2, 4)], { minimums: { [D]: 180 } }); assert.equal(high.suggested, 250); assert.deepEqual(high.minimum, { amount: 180, trade: 'Demolition', applied: false, starting: false, worked: 250 });
+  assert.ok(high.notes.includes('The Minimum Ticket / Trip Charge ($180 for Demolition) did not apply: the crew hours work out to $250, which is more.')); assert.equal(high.rows.some((r) => /Minimum Ticket/.test(r.text)), false); assert.equal(high.notes.includes(MIN_WHEN), false);
+  const same = price(b, [demo(2, 2)], { minimums: { [D]: 125 } }); assert.equal(same.suggested, 125); assert.ok(same.notes.some((n) => /did not apply: the crew hours work out to \$125, which is the same\./.test(n)));
+  // cents are kept as typed; night work is in the worked-out price before it is compared
+  assert.equal(price(b, [demo(2, 1)], { minimums: { [D]: 180.5 } }).suggested, 180.5);
+  const night = price(b, [demo(2, 4)], { night: true, minimums: { [D]: 300 } }); assert.equal(night.suggested, 313); assert.equal(night.minimum.applied, false);
+  // no minimum for a trade on the ticket (none set, another trade's, zero, or not a number): everything is as it was
+  for (const minimums of [undefined, {}, { [P]: 180 }, { [D]: 0 }, { [D]: 'abc' }]) { const p = price(b, [demo(2, 1)], { minimums }); assert.equal(p.suggested, 63); assert.equal(p.minimum, null); assert.equal(p.notes.some((n) => /Minimum Ticket/.test(n)), false); }
+});
+
+test('minimum ticket / trip charge: a trade the sheet does not price by the hour starts at the minimum as a starting figure, with the hours listed; without a minimum it stays empty', async () => {
+  const b = await bookOf(), p = price(b, [paint(1, 1.5)], { minimums: { [P]: 180 } });
+  assert.equal(p.suggested, 180); assert.deepEqual(p.minimum, { amount: 180, trade: 'Painting', applied: true, starting: true, worked: null });
+  assert.deepEqual(p.rows, [{ text: 'Minimum Ticket / Trip Charge (Painting)', amount: 180, source: 'Admin, AI Estimating: Minimum Ticket And Trip Charge', total: true }]);
+  assert.ok(p.notes.includes(MIN_WHEN)); assert.ok(p.notes.includes('The minimum is a starting figure. The estimating sheet does not price Painting by the hour, so price the labor on the ticket yourself (Painting: 1 person × 1.5 hours each = 1.5 hours) and charge more if it comes to more.'));
+  assert.deepEqual(p.reasons, ['Painting: the Paint tab prices labor by the amount of work (per square foot, linear foot or item), not by the hour or the day, so the 1.5 hours are not priced.'], 'why the hours are not priced is still said');
+  assert.match(p.text, /Not priced: Painting: the Paint tab/); assert.match(p.text, /Suggested price: \$180\./);
+  // Framing & Drywall, and a trade with no tab on the sheet at all
+  const fr = price(b, [{ tradeId: F, trade: 'Drywall', people: 2, hours: 4 }], { minimums: { [F]: 220 } }); assert.equal(fr.suggested, 220); assert.equal(fr.minimum.starting, true);
+  const el = price(b, [{ tradeId: 'trade-el', trade: 'Electrical', people: 1, hours: 2 }], { minimums: { 'trade-el': 90 } }); assert.equal(el.suggested, 90); assert.match(el.notes.join(' '), /does not price Electrical by the hour.*Electrical: 1 person × 2 hours each = 2 hours/);
+  // the sheet is not needed for a trade it never prices by the hour: with SharePoint off the minimum still fills the box
+  const off = price({ wb: null, connected: false, chosen: null }, [paint(2, 3)], { minimums: { [P]: 180 }, night: true }); assert.equal(off.suggested, 180); assert.equal(off.sheet, null);
+  assert.match(off.notes.join(' '), /Painting: 2 people × 3 hours each = 6 hours\) and charge more if it comes to more\. The ticket says the work was done at night or after hours: nothing is added to the minimum for that\./);
+  // no minimum set for that trade: Revenue Change stays empty, as before
+  const none = price(b, [paint(1, 1.5)], { minimums: { [D]: 180 } }); assert.equal(none.suggested, null); assert.equal(none.minimum, null);
+});
+
+test('minimum ticket / trip charge on a ticket with several trades: the floor is used once, on the whole ticket, at the highest minimum among its trades', async () => {
+  const b = await bookOf({ Carpentry: swap('Fixture plan Daily Rate (4-man crew)', 'Fixture plan Daily Rate (4-man crew, 8 hrs)') }), carp = { tradeId: C, trade: 'Carpentry', people: 3, hours: 2.5 };
+  // Demolition $63 + Carpentry $427 = $490: below the highest minimum ($600, Carpentry), so $600 once, never $180 + $600
+  const two = price(b, [demo(2, 1), carp], { minimums: { [D]: 180, [C]: 600 } }); assert.equal(two.suggested, 600); assert.deepEqual(two.minimum, { amount: 600, trade: 'Carpentry', applied: true, starting: false, worked: 490 });
+  assert.equal(two.rows.filter((r) => /^Minimum Ticket/.test(r.text)).length, 1);
+  // the total is what is compared, not each trade: $490 is above $180 and above $450
+  assert.equal(price(b, [demo(2, 1), carp], { minimums: { [D]: 180, [C]: 450 } }).suggested, 490); assert.equal(price(b, [demo(2, 1), carp], { minimums: { [D]: 180 } }).suggested, 490);
+  // one trade priced below the minimum and one the sheet does not price by the hour: the minimum, as a starting figure
+  const mixed = price(b, [demo(2, 1), paint(1, 1.5)], { minimums: { [D]: 180, [P]: 300 } }); assert.equal(mixed.suggested, 300); assert.deepEqual(mixed.minimum, { amount: 300, trade: 'Painting', applied: true, starting: true, worked: 63 });
+  assert.equal(mixed.rows.at(-1).text, 'Minimum Ticket / Trip Charge (Painting): the hours the sheet could price come to $63, which is below it');
+  // the priced hours alone are already above the minimum: no total is offered (it would be short), and the form says the minimum did not apply
+  const short = price(b, [demo(2, 4), paint(1, 1.5)], { minimums: { [P]: 180 } }); assert.equal(short.suggested, null); assert.match(short.reason, /^Painting: the Paint tab/); assert.equal(short.minimum.applied, false);
+  assert.ok(short.notes.includes('The Minimum Ticket / Trip Charge ($180 for Painting) did not apply: the hours the sheet could price already come to $250, which is more.'));
+});
+
+test('minimum ticket / trip charge: when hours that the sheet should price could not be priced, the box stays empty and the minimum is only named', async () => {
+  const named = 'The Minimum Ticket / Trip Charge is $180 for Demolition. It was not filled in because the crew hours could not be priced and may come to more: charge at least the minimum.';
+  for (const p of [price({ wb: null, connected: false, chosen: null }, [demo(4, 8)], { minimums: { [D]: 180 } }), price({ wb: null, reason: 'Sample: the sheet did not come.' }, [demo(4, 8)], { minimums: { [D]: 180 } }),
+    price(await bookOf({ Demolition: swap('$1,000/day (4 men × 8 hrs × $31.25/hr)', '$1,000/Day') }), [demo(4, 8)], { minimums: { [D]: 180 } }), price({ wb: null, connected: false, chosen: null }, [demo(4, 8), paint(1, 1)], { minimums: { [P]: 180, [D]: 180 } })]) {
+    assert.equal(p.suggested, null); assert.deepEqual(p.minimum, { amount: 180, trade: 'Demolition', applied: false, starting: false, worked: null }); assert.deepEqual(p.notes.filter((n) => /Minimum Ticket/.test(n)), [named]); assert.match(p.text, /No price was suggested: /); }
+  assert.equal(price({ wb: null, reason: 'Sample: the sheet did not come.' }, [demo(4, 8)]).reason, 'Sample: the sheet did not come.');
 });
 
 // ------------------------------------------------------------------ through the platform
@@ -206,4 +270,46 @@ test('a ticket saved from a page loaded before the night tick existed keeps its 
   assert.equal((await call('PUT', `/api/clock/tickets/${k.id}`, { ...body, night: false }, samC)).body.night, false);   // unticked on purpose: saved
   assert.equal((await call('PUT', `/api/clock/tickets/${k.id}`, { ...body, night: 'yes' }, samC)).status, 400);
   assert.equal((await call('DELETE', `/api/clock/tickets/${k.id}`, null, samC)).status, 200);
+});
+
+test('minimum ticket and trip charge: only the owner sets it, per trade, checked; the form starts at it, the basis records it, the crew and the PDF never see it', async () => {
+  const S = '/api/settings/ticket-minimums', u = `/api/projects/${pid}/extra-work`, b = await bookOf();
+  // nothing is set until the owner types it; every trade on the Trades list is offered
+  const tPaint = (await call('POST', '/api/admin/trades', { name: 'Painting' }, office)).body.id;
+  const first = await call('GET', S, null, owner); assert.equal(first.status, 200); assert.deepEqual(first.body.trades.map((t) => [t.name, t.amount]), [['Demolition', null], ['Painting', null]]); assert.equal(first.body.setAt, null);
+  assert.equal((await q(`SELECT count(*)::int AS n FROM app_settings WHERE key='ticket_minimums'`))[0].n, 0, 'no amount comes with the platform');
+  // who: a stranger and the crew are refused; the office and an estimator neither read nor set it; only the owner sets it
+  for (const m of ['GET', 'PUT']) { assert.equal((await call(m, S, m === 'PUT' ? { amounts: { [tDemo]: 180 } } : null)).status, 401); for (const who of [samC, office, est]) assert.ok([401, 403].includes((await call(m, S, m === 'PUT' ? { amounts: { [tDemo]: 180 } } : null, who)).status)); }
+  assert.equal((await q(`SELECT count(*)::int AS n FROM app_settings WHERE key='ticket_minimums'`))[0].n, 0);
+  // checked: not negative, at most two decimals, not above the limit, a number, a trade on the list
+  const put = (amounts) => call('PUT', S, { amounts }, owner);
+  for (const [bad, re] of [[{ [tDemo]: -1 }, /cannot be negative/], [{ [tDemo]: '180.555' }, /at most two decimals/], [{ [tDemo]: first.body.max + 0.01 }, /cannot be more than \$100,000/], [{ [tDemo]: 'lots' }, /valid amount/], [{ [tDemo]: true }, /must be a dollar amount/], [{ [sam.id]: 180 }, /no longer on the Trades list/]]) { const r = await put(bad); assert.equal(r.status, 400, JSON.stringify(bad)); assert.match(r.body.error, re); assert.match(r.body.error, /Minimum Ticket \/ Trip Charge for Demolition|Trades list/); }
+  assert.equal((await call('PUT', S, { amounts: [180] }, owner)).status, 400); assert.equal((await call('PUT', S, {}, owner)).status, 400);
+  const saved = await put({ [tDemo]: '180.50', [tPaint]: '' }); assert.equal(saved.status, 200); assert.deepEqual(saved.body.trades.map((t) => [t.name, t.amount]), [['Demolition', 180.5], ['Painting', null]]); assert.equal(saved.body.setBy, 'owner@x.net'); assert.ok(saved.body.setAt);
+  // a trade that is not sent keeps its amount; 0 or an empty box takes a minimum away
+  assert.deepEqual((await put({ [tPaint]: 95 })).body.trades.map((t) => t.amount), [180.5, 95]); assert.deepEqual((await put({ [tPaint]: 0 })).body.trades.map((t) => t.amount), [180.5, null]);
+  // a small ticket: 1 person × 2 hours × $31.25 = $62.50, rounded up to $63, below the minimum
+  const k = (await call('POST', u, { request: 'Take down one shelf bracket at the front.', askedByName: 'Pat Q. Example', askedByCompany: 'Sample Builders', labor: [{ tradeId: tDemo, people: 1, hours: 2 }] }, office)).body;
+  assert.equal((await call('POST', `${u}/${k.id}/not-signed`, { reason: 'Not on site.', version: k.version }, office)).status, 200);
+  const d = await xw.prefill(pid, k.id, { book: b }); assert.equal(d.amount, 180.5); assert.equal(d.pricing.minimum.applied, true); assert.equal(d.pricing.minimum.worked, 63);
+  assert.equal(d.priceNote, `Revenue Change starts at the Minimum Ticket / Trip Charge of $180.50 (Demolition): the crew hours work out to $63 from ${NAME}, last changed Dec 24, 2026, which is below it. It is a suggestion: change it to the price agreed with the GC.`);
+  // with SharePoint not connected (this test run) the Demolition hours cannot be priced: the box stays empty and the minimum is named
+  const d0 = (await call('GET', `${u}/${k.id}`, null, office)).body.changeOrderDraft; assert.equal(d0.amount, null); assert.ok(d0.pricing.notes.some((n) => /^The Minimum Ticket \/ Trip Charge is \$180\.50 for Demolition\. It was not filled in/.test(n)));
+  // a trade the sheet does not price by the hour: the form says the minimum is a starting figure
+  await put({ [tPaint]: 95 });
+  const kp = (await call('POST', u, { request: 'Touch up the wall behind the new shelf.', askedByName: 'Pat Q. Example', askedByCompany: 'Sample Builders', labor: [{ tradeId: tPaint, people: 1, hours: 3 }] }, office)).body;
+  assert.equal((await call('POST', `${u}/${kp.id}/not-signed`, { reason: 'Not on site.', version: kp.version }, office)).status, 200);
+  const dp = (await call('GET', `${u}/${kp.id}`, null, office)).body.changeOrderDraft; assert.equal(dp.amount, 95);
+  assert.equal(dp.priceNote, 'Revenue Change starts at the Minimum Ticket / Trip Charge of $95 (Painting). It is a starting figure: the estimating sheet does not price this labor by the hour, so price the hours on the ticket yourself and change it to the price agreed with the GC if that is more.');
+  // still a suggestion: the office enters another price, and the basis kept with the ticket records the minimum and its amount
+  const user = (await q(`SELECT id, name, email, role FROM app_users WHERE email='office@x.net'`))[0];
+  await xw.createChangeOrder(user, pid, k.id, { number: 'CO-31', projectTradeId: ptDemo, description: d.description, amount: 240 }, { book: b });
+  const kept = (await call('GET', `${u}/${k.id}`, null, office)).body.priceBasis; assert.equal(kept.entered, 240); assert.equal(kept.suggested, 180.5); assert.deepEqual(kept.minimum, { amount: 180.5, trade: 'Demolition', applied: true, starting: false, worked: 63 });
+  assert.match(kept.text, /Minimum Ticket \/ Trip Charge \(Demolition\): the crew hours work out to \$63, which is below it = \$180\.50/);
+  // nothing about it reaches the crew or the ticket's PDF
+  noPrices((await call('GET', '/api/clock/tickets', null, samC)).body);
+  const pdf = await file(`${u}/${k.id}/pdf`, office), t = pdfText(pdf.bytes); assert.equal(pdf.status, 200); if (t !== null) assert.doesNotMatch(t.replace(/\s+/g, ' '), /\$|180\.5|Minimum Ticket|Trip Charge/);
+  // an archived trade is listed only while it holds an amount
+  await q('UPDATE trades SET archived=true WHERE id=$1', [tPaint]); assert.deepEqual((await call('GET', S, null, owner)).body.trades.map((x) => [x.name, x.archived]), [['Demolition', false], ['Painting', true]]);
+  await put({ [tPaint]: '' }); assert.deepEqual((await call('GET', S, null, owner)).body.trades.map((x) => x.name), ['Demolition']);
 });

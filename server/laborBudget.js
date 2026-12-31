@@ -13,7 +13,7 @@ import { q } from './db.js';
 import { bad, HttpError } from './http.js';
 import { SUPER } from './auth.js';
 import { can } from './access.js';
-import { notifyUser, emailUser } from './compliance.js';
+import { notifyUser } from './compliance.js';
 
 export const AMBER_PCT = 80, RED_PCT = 100;   // the bar turns amber, then red; the first two alerts are raised at the same lines
 export const PROJECTION_FROM_PCT = 10;        // below this much done, hours ÷ percent swings too wildly to show
@@ -106,7 +106,7 @@ export async function save(projectId, ptId, user, b) {
 
 // ------------------------------------------------------------------ alerts
 // Three alerts per trade: 80% of the budget hours used, all of them used, and projected to finish more than 10% over. Each goes to
-// the owner and to the Project Managers on that project (an alert in the platform and the staff alert email), once.
+// the owner and to the Project Managers on that project (an alert in the platform, listed in their daily alert email), once.
 // Raised by the periodic check and not at the moment hours are saved: hours change in many places (clock out, a day added by hand, the
 // office fixing a punch, a change request, a recalculation), and the projection also moves when a pay application is submitted or a
 // percent is typed. One check that reads everything catches all of them and cannot slow down or break a clock-out.
@@ -162,7 +162,6 @@ export async function budgetAlerts() {
             const w = wording(t, kind, projects.get(t.projectId)), link = `#/projects/${t.projectId}/labor`;
             for (const u of await toTell(t.projectId)) {
               await notifyUser(u.id, { kind: 'labor_budget', title: w.title, body: `${w.body} Open the project's Labor tab.`, link, dedupe: `labor:${t.id}:${kind}:${round}` });
-              await emailUser(u.id, { subject: w.title, dedupe: `alert:labor:${t.id}:${kind}:${round}:${u.id}`, text: (base) => `Project: ${projects.get(t.projectId)}\n${w.body}\n\nHours come from the Time Clock days costed to this trade. Budget Hours and Percent Complete are kept on the project's Labor tab.${base ? `\n\nOpen the Labor tab: ${base}/${link}` : ''}` });
             }
             raised++;
           }

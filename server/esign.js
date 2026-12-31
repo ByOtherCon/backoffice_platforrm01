@@ -130,9 +130,9 @@ export const signedDateSql = (doc) => `(SELECT (max(e.completed_at) AT TIME ZONE
 export const firstSentSql = (doc) => `(SELECT min(e.sent_at) FROM esign_envelopes e WHERE e.document_id=${doc} AND e.status<>'voided')`;
 export const ageDaysSql = (ts) => `((now() AT TIME ZONE 'America/New_York')::date - ((${ts}) AT TIME ZONE 'America/New_York')::date)`;
 // Everyone has signed a change order that is not approved yet: the owner, Sub Admins and the Exec Assistant (the roles that approve change
-// orders) each get an alert in the app and the staff alert email (with no sender set up the email is simply not sent). It only tells them;
+// orders) each get an alert in the app, which their daily alert email lists the next business morning. It only tells them;
 // nothing is approved here: a person presses Mark Approved, where the signed date is already filled in. Once per request: the request
-// remembers that it was told (signed_alert_at), and the alert and the email carry the request's id, so the same news arriving twice, even
+// remembers that it was told (signed_alert_at), and the alert carries the request's id, so the same news arriving twice, even
 // at the same moment, tells each person once. Nothing here can stop or undo the status check that called it.
 export async function changeOrderSignedAlert(id) {
   try {
@@ -140,7 +140,7 @@ export async function changeOrderSignedAlert(id) {
     if (!e || e.signed_alert_at || !e.document_id) return 0;
     const cos = (await openChangeOrdersOf(e.document_id, e.project_id)).map((r) => r.number);
     if (!cos.length) return 0;   // a subcontract or another PDF, or a change order that is already approved
-    const { notifyUser, emailUser } = await import('./compliance.js'), { MANAGE } = await import('./auth.js');
+    const { notifyUser } = await import('./compliance.js'), { MANAGE } = await import('./auth.js');
     const names = cos.join(', '), signed = new Date(e.signed + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
     const title = `Change order signed: ${names}, ${e.project}`, link = `#/projects/${e.project_id}/cos`;
     const body = `Everyone signed ${names} on ${e.project} (${e.gc}) on ${signed}. ${cos.length === 1 ? 'It is' : 'They are'} not approved yet. Open the project's Change Orders tab and press Mark Approved; the signed date is already filled in and can be changed.`;
@@ -148,7 +148,6 @@ export async function changeOrderSignedAlert(id) {
     for (const u of await q('SELECT id FROM app_users WHERE active AND role = ANY($1::text[])', [MANAGE])) {
       try {   // one person who cannot be told never stops the others
         await notifyUser(u.id, { kind: 'changeorder', title, body, link, dedupe: 'cosign:' + e.id }); n++;
-        await emailUser(u.id, { subject: title, dedupe: `alert:cosign:${e.id}:${u.id}`, text: (base) => `${body}${base ? `\n\nOpen the change orders: ${base}/${link}` : ''}` });
       } catch (err) { failed++; console.error('signed change order alert not raised for one person:', err.message); }
     }
     if (!failed) await q('UPDATE esign_envelopes SET signed_alert_at=now() WHERE id=$1', [id]);   // left empty when someone was missed: the next check tries again, and nobody is told twice

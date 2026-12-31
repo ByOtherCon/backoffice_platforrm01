@@ -92,6 +92,8 @@ export async function createUser(b) {
     const [u] = await q('INSERT INTO app_users(email,name,title,phone,role,password_hash) VALUES ($1,$2,$3,$6,$4,$5) RETURNING id,email,name,title,phone,role,active,access', [email, text(b.name, 'Name', { required: false }), text(b.title, 'Title', { max: 80, required: false }) || null, b.role, await hashPassword(b.password), text(b.phone, 'Phone', { max: 40, required: false }) || null]);
     if (b.access !== undefined) { const ac = parseAccess(b.access, WIDGETS); if (ac) { await q('UPDATE app_users SET access=$2 WHERE id=$1', [u.id, ac]); u.access = ac; } }
     if (b.employeeId) { try { await updateUser(u.id, { employeeId: b.employeeId }); } catch (e) { await q('DELETE FROM app_users WHERE id=$1', [u.id]); throw e; } u.employee_id = b.employeeId; }   // the login is only kept if the link is valid
+    // someone added today gets their first daily alert email the next business day, not one of their own in the middle of today (the claim is the same row the daily run takes: server/dailyAlerts.js)
+    await q(`INSERT INTO alert_digests(user_id,day) VALUES ($1,(now() AT TIME ZONE 'America/New_York')::date) ON CONFLICT DO NOTHING`, [u.id]).catch((e) => console.error('daily alert day not claimed for the new person:', e.message));
     return u;
   } catch (e) { throw dbError(e); }
 }

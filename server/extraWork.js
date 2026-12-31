@@ -11,16 +11,17 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import { q, tx, lockProjects } from './db.js';
-import { bad, text, dateStr, HttpError } from './http.js';
+import { bad, text, dateStr, money, HttpError } from './http.js';
 import { MANAGE, SUPER } from './auth.js';
 import { can } from './access.js';
-import { notifyUser, emailUser } from './compliance.js';
+import { notifyUser } from './compliance.js';
 import { photoType, PHOTO_MAX_BYTES } from './messaging.js';
 import { saveFile, reusedId, UPLOAD_DIR } from './documents.js';
 import * as folders from './folders.js';
 import { coFields, insertChangeOrder, coNumberTaken } from './projectApi.js';
 import { workbookInUse } from './calc/index.js';
-import { ticketPrice } from './calc/ticketPrice.js';
+import { ticketPrice, MIN_LABEL } from './calc/ticketPrice.js';
+import { usd } from './calc/common.js';
 import { todayEastern, shift } from '../src/lib/estimating.ts';
 
 // What the signature covers. The same words are on the signing screen and on the PDF.
@@ -252,20 +253,18 @@ export function checkSignature(dataUrl) {
   return b;
 }
 // Who is told when a ticket is signed or saved Not Signed: the owner, Sub Admins and the Exec Assistant (the roles that enter change
-// orders) and the project managers on that project, unless their Projects area was switched off. An alert in the platform and the staff
-// alert email, once per person. Runs after the ticket is saved, and nothing here can undo or stop that save.
+// orders) and the project managers on that project, unless their Projects area was switched off. An alert in the platform at once (it
+// carries who asked and the crew hours, as the email that used to go with it did) and a line in each person's daily alert email, once per person. Runs after the ticket is saved, and nothing here can undo or stop that save.
 async function closedAlert(id) {
   try {
     const [k] = await q(`SELECT ${COLS} ${FROM} WHERE k.id=$1`, [id]); if (!k || !['Signed', 'Not Signed'].includes(k.status)) return 0;
     const signed = k.status === 'Signed', title = `Extra work ticket ${signed ? 'signed' : 'not signed'}: ${k.project}`, link = `#/projects/${k.project_id}/cos`;
-    const lines = [`Project: ${k.project}`, `Ticket ${k.number}, work of ${dayName(k.work_date)}`, `Asked by: ${k.asked_by_name}, ${k.asked_by_company}`, `What was asked: ${k.request}`,
-      `Crew hours: ${k.labor.map((l) => `${l.trade} ${l.people} x ${l.hours} h`).join('; ')}`, k.night ? 'Night or after-hours work' : null, signed ? `Signed by: ${k.signed_name}, ${easternStamp(k.signed_at)}` : `Not signed. Reason: ${k.not_signed_reason}`, k.maker ? `Written by: ${k.maker}` : null].filter(Boolean);
+    const more = `Work of ${dayName(k.work_date)}. Asked by: ${k.asked_by_name}, ${k.asked_by_company}. Crew hours: ${k.labor.map((l) => `${l.trade} ${l.people} x ${l.hours} h`).join('; ')}.${k.night ? ' Night or after-hours work.' : ''}`;
     const people = (await q(`SELECT id, role, access FROM app_users WHERE active AND (role = ANY($1::text[]) OR (role='Project Manager' AND id IN (SELECT user_id FROM project_members WHERE project_id=$2)))`, [MANAGE, k.project_id])).filter((u) => can(u, 'projects'));
     let n = 0;
     for (const u of people) {
       try {   // one person who cannot be told never stops the others
-        await notifyUser(u.id, { kind: 'extra_work', title, body: `Ticket ${k.number}: ${k.request.slice(0, 160)}. ${signed ? `Signed by ${k.signed_name}.` : `Not signed: ${k.not_signed_reason.slice(0, 120)}`} Price it and create the change order on the project's Change Orders tab.`, link, dedupe: `ewt:${id}:${k.status}` });
-        n += await emailUser(u.id, { subject: title, dedupe: `alert:ewt:${id}:${k.status}:${u.id}`, text: (base) => `An extra work ticket was ${signed ? 'signed by the GC' : 'saved Not Signed'}. No price is on it: the price is set when the change order is created.\n\n${lines.join('\n')}${base ? `\n\nOpen the project's Change Orders tab: ${base}/${link}` : ''}` });
+        n += (await notifyUser(u.id, { kind: 'extra_work', title, body: `Ticket ${k.number}: ${k.request.slice(0, 160)}. ${signed ? `Signed by ${k.signed_name}.` : `Not signed: ${k.not_signed_reason.slice(0, 120)}`} Price it and create the change order on the project's Change Orders tab. ${more}`, link, dedupe: `ewt:${id}:${k.status}` })).length;
       } catch (err) { console.error('extra work alert not raised for one person:', err.message); }
     }
     return n;
@@ -386,20 +385,51 @@ export async function pdf(projectId, id) {
 // SharePoint can take minutes to answer when it is slow. The form and the change order never wait for it longer than SHEET_WAIT_MS:
 // after that the answer is no price with the reason, and the read goes on in the background for the next time.
 export const SHEET_WAIT_MS = 8000;
+// The Minimum Ticket / Trip Charge: one dollar amount per trade, typed by the owner in Admin, AI Estimating (app_settings
+// 'ticket_minimums': { amounts: { trade id: dollars }, setAt, setBy }). Nothing is set until the owner types it, and no amount lives in
+// the code. An empty box or 0 means that trade has no minimum. It is the least an extra work ticket is priced at: the suggested price on
+// Create Change Order starts there when the crew hours work out to less (calc/ticketPrice.js). Office only, like every price.
+export const MAX_TICKET_MINIMUM = 100000;
+const savedMinimums = async () => (await q(`SELECT value FROM app_settings WHERE key='ticket_minimums'`))[0]?.value ?? {};
+// the amounts in force, by trade id, for the price suggestion
+const minimumAmounts = async () => Object.fromEntries(Object.entries((await savedMinimums()).amounts || {}).filter(([, a]) => Number(a) > 0).map(([id, a]) => [id, Number(a)]));
+// The Admin card: every trade on the Trades list with its amount (null when none is set). An archived trade is listed only while it holds one.
+export async function ticketMinimums() {
+  const v = await savedMinimums(), a = v.amounts || {}, trades = await q('SELECT id, name, archived FROM trades ORDER BY lower(name)');
+  return { trades: trades.filter((t) => !t.archived || Number(a[t.id]) > 0).map((t) => ({ id: t.id, name: t.name, archived: !!t.archived, amount: Number(a[t.id]) > 0 ? Number(a[t.id]) : null })), max: MAX_TICKET_MINIMUM, setAt: v.setAt ?? null, setBy: v.setBy ?? null };
+}
+// b: { amounts: { trade id: dollars, or '' for none } }. A trade that is not sent keeps what it has.
+export async function saveTicketMinimums(user, b) {
+  if (!b?.amounts || typeof b.amounts !== 'object' || Array.isArray(b.amounts)) throw bad('Send the minimum for each trade.');
+  const names = new Map((await q('SELECT id, name FROM trades')).map((t) => [t.id, t.name])), next = { ...((await savedMinimums()).amounts || {}) };
+  for (const [id, raw] of Object.entries(b.amounts)) {
+    if (!names.has(id)) throw bad('One of the trades is no longer on the Trades list. Open the page again.');
+    const label = `${MIN_LABEL} for ${names.get(id)}`;
+    if (raw === '' || raw === null) { delete next[id]; continue; }
+    if (typeof raw !== 'number' && typeof raw !== 'string') throw bad(`${label} must be a dollar amount.`);
+    const n = money(typeof raw === 'string' ? raw.trim() : raw, label);
+    if (n > MAX_TICKET_MINIMUM) throw bad(`${label} cannot be more than $${MAX_TICKET_MINIMUM.toLocaleString('en-US')}.`);
+    if (n > 0) next[id] = n; else delete next[id];   // 0 is the same as none
+  }
+  await q(`INSERT INTO app_settings(key,value) VALUES ('ticket_minimums',$1) ON CONFLICT (key) DO UPDATE SET value=$1, updated_at=now()`, [{ amounts: next, setAt: new Date().toISOString(), setBy: user.name || user.email || null }]);
+  return ticketMinimums();
+}
 async function suggested(k, book = null, waitMs = SHEET_WAIT_MS) {
-  const none = (reason) => ({ suggested: null, sheet: null, sheetLine: null, rows: [], reasons: [reason], reason, notes: [], notIncluded: [], night: !!k.night, text: `No price was suggested: ${reason}` });
+  const ticket = { labor: k.labor || [], materials: k.materials || [], night: !!k.night, signed: k.status === 'Signed', minimums: await minimumAmounts().catch((e) => { console.error('ticket minimums not read:', e.message); return {}; }) };
   let timer;
   try {
     const reading = Promise.resolve(book ?? workbookInUse()); reading.catch(() => {});   // if it fails after the wait is over, nobody is left to hear it
     const late = new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error('the estimating sheet took too long to read'), { slow: true })), waitMs); });
-    return ticketPrice(await Promise.race([reading, late]), { labor: k.labor || [], materials: k.materials || [], night: !!k.night, signed: k.status === 'Signed' });
+    return ticketPrice(await Promise.race([reading, late]), ticket);
   } catch (err) { console.error('extra work price not suggested:', err.message);
-    return none(err.slow ? 'The estimating sheet took too long to read from SharePoint, so no price was worked out. Open the ticket again in a minute to see it.' : 'The estimating sheet could not be read just now, so no price could be worked out.');
+    // the sheet did not come: no price from it, said with the reason (a ticket of trades the sheet never prices by the hour still starts at its minimum)
+    return ticketPrice({ wb: null, reason: err.slow ? 'The estimating sheet took too long to read from SharePoint, so no price was worked out. Open the ticket again in a minute to see it.' : 'The estimating sheet could not be read just now, so no price could be worked out.' }, ticket);
   } finally { clearTimeout(timer); }
 }
 // What the Create Change Order form starts with. Revenue Change starts at the price the estimating sheet gives for the ticket's crew
 // hours (the same rates and rules as the Price Calculator), shown with its working so the office can check and change it. When the sheet
 // gives no price by the hour or the day for a trade on the ticket, or cannot be read, Revenue Change starts empty with the exact reason.
+// The owner's Minimum Ticket / Trip Charge is a floor under all of it: hours that work out to less start at the minimum (see above).
 // Materials have no price on the sheet: they are listed for the office to add. Nothing here invents a rate, and employee pay is never used.
 export async function prefill(projectId, id, { book = null, waitMs = SHEET_WAIT_MS } = {}) {
   const k = await one(q, id, { projectId }), pricing = await suggested(k, book, waitMs);
@@ -417,6 +447,8 @@ export async function prefill(projectId, id, { book = null, waitMs = SHEET_WAIT_
   if (description.length > 1000) description = description.slice(0, 997) + '...';   // only when the hours and materials alone do not fit
   return { number: '', projectTradeId: pick?.id ?? null, description, amount: pricing.suggested, status: 'Pending', pricing,
     priceNote: pricing.suggested === null ? `Revenue Change starts empty: ${pricing.reason} Type the price agreed with the GC.`
+      : pricing.minimum?.starting ? `Revenue Change starts at the ${MIN_LABEL} of ${usd(pricing.minimum.amount)} (${pricing.minimum.trade}). It is a starting figure: the estimating sheet does not price this labor by the hour, so price the hours on the ticket yourself and change it to the price agreed with the GC if that is more.`
+      : pricing.minimum?.applied ? `Revenue Change starts at the ${MIN_LABEL} of ${usd(pricing.minimum.amount)} (${pricing.minimum.trade}): the crew hours work out to ${usd(pricing.minimum.worked)} from ${pricing.sheetLine}, which is below it. It is a suggestion: change it to the price agreed with the GC.`
       : `Revenue Change starts at the suggested price for the crew hours, worked out from ${pricing.sheetLine}. It is a suggestion: change it to the price agreed with the GC.` };
 }
 // One ticket makes at most one change order. The ticket is locked while the change order is added, so a second press, or a second
@@ -428,7 +460,7 @@ export async function createChangeOrder(user, projectId, id, b, { book = null, w
   const refuse = (k) => { if (k.change_order_id) throw new HttpError(409, `This ticket already has a change order${k.co_number ? ` (${k.co_number})` : ''}. One ticket makes one change order.`); if (k.status === 'Void') throw new HttpError(409, 'A voided ticket cannot become a change order.'); if (!['Signed', 'Not Signed'].includes(k.status)) throw new HttpError(409, 'Get the ticket signed, or save it as Not Signed, before creating the change order.'); };
   refuse(before);
   // worked out again here from the sheet, never taken from the browser, and before the lock is taken (reading the sheet can be slow)
-  const p = await suggested(before, book, waitMs), basis = { at: new Date().toISOString(), by: user.name || user.email || null, entered: v.amount, suggested: p.suggested, sheet: p.sheet, sheetLine: p.sheetLine, rows: p.rows, reasons: p.reasons, notes: p.notes, notIncluded: p.notIncluded, night: p.night, text: p.text };
+  const p = await suggested(before, book, waitMs), basis = { at: new Date().toISOString(), by: user.name || user.email || null, entered: v.amount, suggested: p.suggested, sheet: p.sheet, sheetLine: p.sheetLine, rows: p.rows, reasons: p.reasons, notes: p.notes, notIncluded: p.notIncluded, night: p.night, minimum: p.minimum, text: p.text };
   // the PDF is what was signed; it is written before the lock is taken (a signed ticket no longer changes) and removed again if the change order is not made
   const file = await pdf(projectId, id), saved = await saveFile(file.bytes, file.name, { reuse: true }), again = reusedId(saved, projectId);
   let made;
@@ -450,7 +482,7 @@ export async function createChangeOrder(user, projectId, id, b, { book = null, w
 
 // ------------------------------------------------------------------ the periodic check
 // A ticket signed or saved Not Signed more than STALE_DAYS days ago that still has no change order: the owner is told, once per ticket
-// (an alert in the platform and the staff alert email). Voided tickets and tickets on deleted projects raise nothing. The ticket is
+// (an alert in the platform, listed in the owner's daily alert email). Voided tickets and tickets on deleted projects raise nothing. The ticket is
 // marked as told only after the owner was told, so a failure is tried again at the next check and nobody is told twice.
 export async function staleAlerts() {
   try {
@@ -463,8 +495,7 @@ export async function staleAlerts() {
       try {
         const title = `Extra work ticket waiting over ${STALE_DAYS} days: ${k.project}`, link = `#/projects/${k.project_id}/cos`, since = easternStamp(k.closed_at);
         const body = `Ticket ${k.number} (${k.status}, work of ${dayName(k.work_date)}) has had no change order since ${since}: ${k.request.slice(0, 160)}`;
-        for (const u of owners) { await notifyUser(u.id, { kind: 'extra_work', title, body: `${body}. Create the change order on the project's Change Orders tab, or mark the ticket Void.`, link, dedupe: `ewt:stale:${k.id}` });
-          await emailUser(u.id, { subject: title, dedupe: `alert:ewt:stale:${k.id}:${u.id}`, text: (base) => `${body}\n\nNo change order has been created from it, so the extra work has not been priced or sent to the GC.${base ? `\n\nOpen the project's Change Orders tab: ${base}/${link}` : ''}` }); }
+        for (const u of owners) { await notifyUser(u.id, { kind: 'extra_work', title, body: `${body}. Create the change order on the project's Change Orders tab, or mark the ticket Void.`, link, dedupe: `ewt:stale:${k.id}` }); }
         await q('UPDATE extra_work_tickets SET stale_alert_at=now() WHERE id=$1 AND stale_alert_at IS NULL', [k.id]); raised++;
       } catch (err) { console.error('extra work reminder not raised for one ticket:', err.message); }
     }

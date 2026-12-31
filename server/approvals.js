@@ -2,7 +2,7 @@
 import { q, tx, lockProjects } from './db.js';
 import { bad, money, text, dateStr, HttpError } from './http.js';
 import { APPROVERS, SUPER } from './auth.js';
-import { assertCanPay, notifyUser, emailUser } from './compliance.js';
+import { assertCanPay, notifyUser } from './compliance.js';
 import { recordSubPayment, readNoInvoice, makeNoInvoiceBill } from './billingApi.js';
 
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -12,16 +12,11 @@ const SQL = `SELECT pr.*, p.name AS project, s.id AS subcontractor_id, s.name AS
   LEFT JOIN project_trades pt ON pt.id=sc.project_trade_id LEFT JOIN trades t ON t.id=pt.trade_id JOIN app_users rq ON rq.id=pr.requested_by LEFT JOIN app_users dc ON dc.id=pr.decided_by`;
 const shape = (r) => ({ id: r.id, projectId: r.project_id, project: r.project, subcontractorId: r.subcontractor_id, vendor: r.vendor, trade: r.trade, bill: r.bill, billAmount: r.bill_amount, amount: r.amount, note: r.note, method: r.method ?? null, memo: r.memo ?? null, payDate: r.pay_date ?? null, noInvoice: !r.sub_invoice_id, status: r.status,
   requestedBy: r.requested_by_name || r.requested_by_email, requestedById: r.requested_by, requestedAt: r.requested_at, decidedBy: r.decided_by_name, decidedAt: r.decided_at, rejectReason: r.reject_reason, paidDate: r.paid_date, reference: r.reference });
-// A request is waiting: the owner gets the alert in the app and an email (sent the way message and to-do emails are; with no sender set up it
-// is simply not sent). Nobody else is told, because nobody else can approve it.
+// A request is waiting: the owner gets the alert in the app at once, and it is listed in the owner's daily alert email the next business
+// morning (no email of its own). Nobody else is told, because nobody else can approve it.
 async function tellOwner(id, title, body) {
   for (const o of await q('SELECT id FROM app_users WHERE active AND role = ANY($1::text[])', [SUPER])) {
     await notifyUser(o.id, { kind: 'approval', title, body, link: '#/compliance', dedupe: `req:${id}` });
-    await emailUser(o.id, { subject: `${title}: ${body}`, dedupe: `alert:req:${id}:${o.id}`, text: (base) => `${body}
-
-It waits for your approval.${base ? `
-
-Open Compliance to approve or decline: ${base}/#/compliance` : ''}` });
   }
 }
 export async function listRequests({ status, projectId } = {}) {

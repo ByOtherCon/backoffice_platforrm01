@@ -22,6 +22,22 @@ export function priceWorking(p) {
     (p.notIncluded || []).map((n) => h('p', { style: small }, h('b', {}, 'Not In The Price: '), n)));
 }
 
+// Admin, AI Estimating: the Minimum Ticket / Trip Charge, one dollar amount per trade. Everyone in the tab sees it; only the owner types it.
+export async function ticketMinimumCard({ api, owner, render }) {
+  const title = 'Minimum Ticket And Trip Charge', err = h('div');
+  let d; try { d = await api('GET', '/settings/ticket-minimums'); } catch (e) { return h('div', { class: 'card' }, h('h2', {}, title), h('p', { class: 'muted' }, e.message)); }
+  const boxes = d.trades.map((t) => ({ t, box: h('input', { type: 'number', min: '0', max: String(d.max), step: '0.01', inputmode: 'decimal', placeholder: 'No Minimum', value: t.amount ?? '', disabled: owner ? null : true, style: 'max-width:9rem', 'aria-label': `Minimum for ${t.name}` }) }));
+  const save = guard(err, async () => { await api('PUT', '/settings/ticket-minimums', { amounts: Object.fromEntries(boxes.map(({ t, box }) => [t.id, box.value.trim()])) }); render(); });
+  return h('div', { class: 'card' }, h('h2', {}, title),
+    h('p', { class: 'muted', style: 'margin-top:0' }, 'The least an extra work ticket is priced at, by trade. It is also the trip charge: it applies when we return to a job for an add-on ticket or to fix something that is not our fault or not part of our scope. On Create Change Order from a ticket, Revenue Change starts at this amount when the crew hours work out to less; when they work out to more, the worked-out price stands. A ticket with several trades uses the highest minimum among them, once. Leave a trade empty for no minimum. The office can still change the price on the form. The crew never sees it.'),
+    d.setAt ? h('p', { class: 'muted', style: 'font-size:13px' }, `Last changed ${stamp(d.setAt)}${d.setBy ? ` by ${d.setBy}` : ''}.`) : h('p', {}, h('strong', {}, 'No minimum is set yet. '), owner ? 'Type the amount beside each trade that has one and press Save Minimums.' : ''),
+    d.trades.length ? h('div', { class: 'scroll' }, h('table', { class: 'nostack' }, h('thead', {}, h('tr', {}, h('th', {}, 'Trade'), h('th', {}, 'Minimum Ticket / Trip Charge ($)'))),
+      h('tbody', {}, boxes.map(({ t, box }) => h('tr', { class: t.archived ? 'muted' : '' }, h('td', { style: 'white-space:normal' }, t.name, t.archived ? ' (archived)' : ''), h('td', {}, box))))))
+      : h('p', { class: 'muted' }, 'There are no trades yet. Add them in Admin, Lists, Trades.'),
+    owner && d.trades.length ? h('div', { class: 'row', style: 'margin-top:.6rem' }, h('button', { class: 'primary', type: 'button', onclick: save }, 'Save Minimums')) : '',
+    owner ? '' : h('p', { class: 'muted' }, 'Only the owner sets the minimum.'), err);
+}
+
 // A phone photo is several megabytes. It is made smaller in the browser before it is sent (the long side at most 1600 points), so it
 // goes up on a weak jobsite signal and the ticket's PDF stays small. If the browser cannot do that, the photo is sent as it is;
 // the server checks type and size either way.

@@ -58,6 +58,7 @@ import * as lt from './loginTime.js';
 import * as xw from './extraWork.js';
 import * as pa from './payApps.js';
 import * as lw from './lienWaivers.js';
+import * as da from './dailyAlerts.js';
 import * as lb from './laborBudget.js';
 import * as pr from './productionRates.js';
 import { bootstrapOwner, recoverOwner } from './bootstrap.js';
@@ -567,6 +568,9 @@ route('DELETE', '/api/estimating/proposal-template', async ({ user }) => { auth.
 // Admin, AI Estimating: the sheet version, the model and effort, the instructions and both templates in one place. The owner changes them.
 route('GET', '/api/estimating/setup', async ({ user }) => { auth.requireRole(user, auth.APPROVERS); return ec.setupInfo(user); });
 // Admin, AI Estimating: Production Rates From Finished Jobs. The same people who see that tab. Hours and quantities only.
+// The Minimum Ticket / Trip Charge per trade (Admin, AI Estimating). Read by the people who see that tab; only the owner sets a price.
+route('GET', '/api/settings/ticket-minimums', async ({ user }) => { auth.requireRole(user, auth.APPROVERS); return xw.ticketMinimums(); });
+route('PUT', '/api/settings/ticket-minimums', async ({ user, body }) => { auth.requireRole(user, auth.SUPER); return xw.saveTicketMinimums(user, body); });
 route('GET', '/api/estimating/production-rates', async ({ user }) => { auth.requireRole(user, auth.APPROVERS); return pr.ratesCard(); });
 route('PUT', '/api/estimating/setup/sheet', async ({ user, body }) => { auth.requireRole(user, auth.SUPER); return ec.saveSheetChoice(user, body); });
 route('PUT', '/api/estimating/setup/model', async ({ user, body }) => { auth.requireRole(user, auth.SUPER); await ai.saveEstimateSetup(user, body); return ec.setupInfo(user); });
@@ -736,8 +740,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const watch = () => cp.scan().then(() => cp.scanNtos()).then(() => va.statementReminders()).then(() => rcv.overdueAlerts()).then(() => xw.staleAlerts()).then(() => lb.budgetAlerts()).then(() => cp.retryAlerts()).then(() => cp.sendQueued()).then(() => cp.purgeOld()).catch((e) => console.error('compliance scan failed', e.message));
   setTimeout(watch, 15_000); setInterval(watch, 6 * 3600_000);
   setInterval(() => lb.budgetAlerts().catch((e) => console.error('labor budget alerts', e.message)), 3600_000);   // hours are clocked every day: checked every hour, not only with the six-hour scan
-  // the second and third alert email for a message or to-do nobody acted on: checked a minute after the start and every hour (see messaging.js)
-  const followUps = () => ms.followUpAlerts().catch((e) => console.error('follow-up alerts', e.message)); setTimeout(followUps, 60_000); setInterval(followUps, 3600_000);
+  // the one daily alert email per person (business days from 7:00 AM Eastern, see dailyAlerts.js): looked at a minute after the start and every five
+  // minutes. Each person's day is claimed in the database, so the extra looks, a second server or a restart never send a second email.
+  const daily = () => da.dailyAlertEmails().catch((e) => console.error('daily alert email', e.message)); setTimeout(daily, 60_000); setInterval(daily, 5 * 60_000);
+  setInterval(() => cp.retryAlerts().then(() => cp.sendQueued({ only: 'user_alert' })).catch((e) => console.error('alert email retry', e.message)), 3600_000);   // an injury alert email that failed is tried again every hour (for two days), not only with the six-hour scan; a daily alert email is retried only by its own run above
   // AI calls stored without a cost because their model had no price then: priced from their stored tokens once a price is on file (rows that have a cost are never touched)
   setTimeout(() => aiu.repriceUnpriced().then((n) => n && console.log(`Priced ${n} earlier AI call${n === 1 ? '' : 's'} that had no price on file.`)).catch((e) => console.error('AI re-pricing failed', e.message)), 25_000);
   setTimeout(() => avs.compareMissing().then((r) => r.compared && console.log(`Compared ${r.compared} earlier submissions with the AI's proposals.`)).catch((e) => console.error('AI vs submitted backfill failed', e.message)), 20_000);

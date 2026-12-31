@@ -113,6 +113,32 @@ export const sameAddr = (a: Addr, b: Addr) => { const x = cleanAddr(a), y = clea
 export function subBusinessDays(s: string, n: number): string { let d = s; while (n > 0) { d = shift(d, -1); if (!isWeekend(d)) n--; } return d; }
 const nextBusinessDay = (s: string) => (isWeekend(s) ? addBusinessDays(s, 1) : s);
 
+// ---- business days for the daily alert email: Monday to Friday, never a United States bank holiday
+// The Federal Reserve's list, worked out for any year so there is no table to keep up: New Year's Day, Martin Luther King Jr. Day (third
+// Monday of January), Presidents Day (third Monday of February), Memorial Day (last Monday of May), Juneteenth, Independence Day, Labor
+// Day (first Monday of September), Columbus Day (second Monday of October), Veterans Day, Thanksgiving (fourth Thursday of November) and
+// Christmas. Observed the way the Federal Reserve does: a holiday that falls on a Sunday is kept on the Monday after; one that falls on
+// a Saturday is NOT moved to the Friday. The helpers above (the GC follow-up cadence, the lead clean-up) still count Monday to Friday only.
+const FIXED_HOLIDAYS: Record<string, string> = { '01-01': "New Year's Day", '06-19': 'Juneteenth', '07-04': 'Independence Day', '11-11': 'Veterans Day', '12-25': 'Christmas Day' };
+const MONDAY_HOLIDAYS: Record<string, string> = { '1-3': 'Martin Luther King Jr. Day', '2-3': 'Presidents Day', '9-1': 'Labor Day', '10-2': 'Columbus Day' };   // month-which Monday of it
+const weekday = (s: string) => new Date(s + 'T00:00:00Z').getUTCDay();
+// The name of the bank holiday kept on this date (YYYY-MM-DD), or null. A Saturday holiday keeps its name on the Saturday itself.
+export function bankHoliday(s: string): string | null {
+  const m = Number(s.slice(5, 7)), d = Number(s.slice(8, 10)), wd = weekday(s);
+  if (FIXED_HOLIDAYS[s.slice(5)]) return FIXED_HOLIDAYS[s.slice(5)];
+  if (wd === 1) {
+    const sunday = FIXED_HOLIDAYS[shift(s, -1).slice(5)]; if (sunday) return `${sunday} (observed)`;
+    if (MONDAY_HOLIDAYS[`${m}-${Math.ceil(d / 7)}`]) return MONDAY_HOLIDAYS[`${m}-${Math.ceil(d / 7)}`];
+    if (m === 5 && d >= 25) return 'Memorial Day';
+  }
+  if (wd === 4 && m === 11 && Math.ceil(d / 7) === 4) return 'Thanksgiving Day';
+  return null;
+}
+export const isBankBusinessDay = (s: string) => !isWeekend(s) && !bankHoliday(s);
+// The first business day on or after a date, and the one strictly after it.
+export function bankBusinessDayOnOrAfter(s: string): string { let d = s; while (!isBankBusinessDay(d)) d = shift(d, 1); return d; }
+export const nextBankBusinessDay = (s: string) => bankBusinessDayOnOrAfter(shift(s, 1));
+
 // ---- follow-up cadence: email at 7 business days, call 3 after the email, second call at least 2 after the first, final email 4 after the second call, close 2 after.
 export const STANDARD = { first: 7, call1: 3, callGap: 2, final: 4, close: 2 };
 export type Log = { kind: string; date: string };

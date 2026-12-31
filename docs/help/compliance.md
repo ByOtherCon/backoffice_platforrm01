@@ -27,7 +27,7 @@ The page is titled **Compliance & Approvals**. It has these cards, top to bottom
 
 Every subcontractor payment entered by anyone but the owner waits for the owner's approval. It goes through three steps.
 
-1. Someone asks for it from the project's **Costs & Payables** tab. The owner gets an alert under **Alerts** and an email at the address the owner signs in with. Nobody else is alerted.
+1. Someone asks for it from the project's **Costs & Payables** tab. The owner gets an alert under **Alerts** at once, and it is listed in the owner's daily alert email the next business morning. Nobody else is alerted.
 2. The owner clicks **Approve** or **Decline**. The person who asked gets an alert either way.
 3. Once it is paid, someone clicks **Record Payment** and enters the date and check number.
 
@@ -222,9 +222,9 @@ The chase log shows the date, how, who chased, what the GC said and, for an emai
 
 #### Reminders To Chase
 
-When an invoice passes 7, 30 and 60 days overdue, the owner, the Sub Admins and the Exec Assistants get an alert on the platform and an alert email. A person whose Compliance area was switched off is not told. Each invoice is announced once for each step. An invoice paid in full is never announced, and neither is one marked **Check In QuickBooks**. The alert only tells our own people; nothing goes to the GC.
+When an invoice passes 7, 30 and 60 days overdue, the owner, the Sub Admins and the Exec Assistants get an alert on the platform. It is listed in each person's daily alert email the next business morning; no separate email is sent. A person whose Compliance area was switched off is not told. Each invoice is announced once for each step. An invoice paid in full is never announced, and neither is one marked **Check In QuickBooks**. The alert only tells our own people; nothing goes to the GC.
 
-When one check finds more than 10 invoices, each person gets one alert for all of them, with the number of invoices and the total open. The alert email still lists every invoice.
+When one check finds more than 10 invoices, each person gets one alert for all of them, with the number of invoices and the total open. That one alert names every invoice.
 
 #### Days To Pay By GC
 
@@ -305,7 +305,7 @@ Set **Statement day** on the vendor in Admin, Vendors: the day of the month the 
 - Only the owner can go ahead with an unverified subcontractor, after answering **Proceed anyway?**. The payment notes that it was made while unverified. Why: the owner carries the risk, so the owner decides.
 - Every subcontractor payment entered by anyone but the owner waits for the owner's approval. Only the owner approves or declines, whoever asked, and the owner may approve their own. A Sub Admin can no longer approve or decline. Why: the owner asked to be the one approval for every payment that is not the owner's own. Before, a request had to be approved by someone other than the person who asked, so that two people saw every payment.
 - The owner's own payments are recorded directly, with no request. Why: the owner is the one who approves.
-- Only the owner is alerted and emailed when a request is waiting. Why: nobody else can approve it, and the owner must know without opening the platform.
+- Only the owner is alerted when a request is waiting, and it is in the owner's daily alert email. Why: nobody else can approve it, and the owner must know without opening the platform. It no longer sends an email of its own, because the owner asked for one daily email with all alerts.
 - Payments to vendors (suppliers) have no approval step. Why: the approval rule was made for subcontractors; vendor payments are mostly records of bills and card charges already paid.
 - A missing lien waiver for a subcontractor's last payment on the project shows a warning where the next payment is requested, approved and recorded. It never stops the payment. Why: the owner wants to see it before paying again, but decided a payment must not be held up by it.
 - Only an approved request can be recorded as paid. Why: no money goes out before it is approved.

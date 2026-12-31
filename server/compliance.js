@@ -95,21 +95,34 @@ export const alertsCanSend = async () => emailConnected() || await canSendMail()
 // to-do meanwhile, or a newer message started the chain over, it is taken out of the outbox instead of being sent late.
 const staleFollowUp = async (m) => String(m.dedupe_key || '').startsWith('alert:followup:') && (await q(`DELETE FROM email_outbox o WHERE o.id=$1 AND o.status='Queued' AND NOT EXISTS (SELECT 1 FROM alert_followups f
   WHERE f.id::text = split_part(o.dedupe_key, ':', 3) AND 'r' || f.round = split_part(o.dedupe_key, ':', 4) AND f.stage::text = split_part(o.dedupe_key, ':', 5) AND f.closed_at IS NULL) RETURNING o.id`, [m.id])).length > 0;
-// Sends what is waiting. Alerts to our own people (a new message, a to-do from someone else) go out through the connected Gmail mailbox,
+// A daily alert email has really left: the message and to-do chains it carried move to the stage it listed them at, and the wait for
+// their next step counts from the time it left. With no id it picks up any left behind (the server stopped right after a send); those
+// wait two minutes first, because an email is marked Sent a moment before it is handed over and is put back to Failed if that fails.
+export const dailySent = (outboxId = null) => q(`UPDATE alert_followups f SET stage=f.carry_stage, last_sent_at=o.sent_at, first_sent_at=CASE WHEN f.carry_stage=1 THEN o.sent_at ELSE f.first_sent_at END, carry_outbox_id=NULL, carry_stage=NULL
+  FROM email_outbox o WHERE o.id=f.carry_outbox_id AND o.status='Sent' AND ($1::uuid IS NULL AND o.sent_at < now() - interval '2 minutes' OR o.id=$1)`, [outboxId]);
+// Sends what is waiting. Alerts to our own people (the daily alert email, an injury report) go out through the connected Gmail mailbox,
 // or through SMTP when that is what is set up. Emails to vendors go through SMTP only, exactly as before.
 // Each email is claimed before it is sent, so two runs at the same moment never send it twice.
-export async function sendQueued({ only } = {}) {
+// daily: the business day (Eastern, YYYY-MM-DD) whose daily alert emails may leave. Only the daily run (server/dailyAlerts.js) passes it,
+// after its own Monday-to-Friday, bank holiday and 7:00 AM checks; every other run leaves daily alert emails alone, so one can never
+// leave on a weekend, on a holiday, or on a later day than its own.
+// at: the time to record as sent on a daily alert email (the daily run passes its own clock, so a test never waits for the real one).
+export const SEND_BATCH = 50;   // emails taken in one run
+export async function sendQueued({ only, at = null, daily = null } = {}) {
   const t = getTransport(), gmail = await canSendMail().catch(() => false);
   if (!t && !gmail) return { sent: 0, failed: 0, connected: false };
   let sent = 0, failed = 0;
-  const rows = await q(`SELECT * FROM email_outbox WHERE status='Queued' AND ($1::text IS NULL OR kind=$1) AND ($2::boolean OR kind='user_alert') ORDER BY created_at LIMIT 50`, [only ?? null, !!t]);
+  const rows = await q(`SELECT * FROM email_outbox WHERE status='Queued' AND ($1::text IS NULL OR kind=$1) AND ($2::boolean OR kind='user_alert')
+    AND (COALESCE(dedupe_key,'') NOT LIKE 'alert:daily:%' OR ($3::text IS NOT NULL AND dedupe_key LIKE '%:' || $3)) ORDER BY created_at LIMIT ${SEND_BATCH}`, [only ?? null, !!t, daily]);
   for (const m of rows) {
     try { if (await staleFollowUp(m)) continue; } catch (e) { console.error('reminder email not checked, left for the next run:', e.message); continue; }
+    // claimed with the real time, so dailySent() can tell an email still on its way (under two minutes) from one left behind
     if (!(await q(`UPDATE email_outbox SET status='Sent', sent_at=now(), error=NULL WHERE id=$1 AND status='Queued' RETURNING id`, [m.id])).length) continue;
     try {
       if (m.kind === 'user_alert' && gmail) await sendMail({ to: m.to_email, subject: m.subject, text: m.body });
       else await t.sendMail({ from: process.env.EMAIL_FROM || 'ByOther Construction <no-reply@byother.net>', to: m.to_email, subject: m.subject, text: m.body });
       sent++;
+      if (String(m.dedupe_key || '').startsWith('alert:daily:')) await (at ? q('UPDATE email_outbox SET sent_at=$2 WHERE id=$1', [m.id, at]) : Promise.resolve()).then(() => dailySent(m.id)).catch((e) => console.error('daily alert email sent, its reminders not moved on yet:', e.message));   // picked up by the next daily run
     } catch (e) { await q(`UPDATE email_outbox SET status='Failed', sent_at=NULL, error=$2 WHERE id=$1`, [m.id, String(e.message).slice(0, 300)]); failed++; }
   }
   return { sent, failed, connected: true };
@@ -124,8 +137,9 @@ export async function sendOutside({ to, subject, body, kind, replyTo }) {
   // the email has left: a failure to keep its outbox row must not look like a failed send, or the person would send it again
   await q(`INSERT INTO email_outbox(to_email,subject,body,status,kind,sent_at) VALUES ($1,$2,$3,'Sent',$4,now())`, [to, subject, body, kind ?? null]).catch((e) => console.error('outbox row not kept', e.message));
 }
-// An email to one of our own people about something sent to them in the app. Queued (once per event and person) and sent straight away in the
-// background; if it cannot go out now it stays in the outbox and goes with the next run. Never slows down or fails the action that caused it.
+// An email to one of our own people that goes out at once, on its own. Only an injury report uses it now: every other alert reaches the
+// person through the bell at once and through the one daily alert email (server/dailyAlerts.js). Queued (once per event and person) and sent
+// straight away in the background; if it cannot go out now it stays in the outbox and goes with the next run. Never slows down or fails the action that caused it.
 // run: a transaction's own query. The email is then saved as part of that transaction (both happen or neither), an error is passed on so
 // the transaction is undone, and the caller sends the outbox after it commits.
 export async function emailUser(userId, { subject, text, dedupe }, run = null) {
@@ -140,8 +154,10 @@ export async function emailUser(userId, { subject, text, dedupe }, run = null) {
 }
 // The outbox list on the Compliance page is the email to subcontractors; alerts to our own people (which carry message subjects) are not shown there.
 export const listOutbox = () => q(`SELECT id, to_email, subject, status, kind, error, created_at, sent_at FROM email_outbox WHERE kind IS DISTINCT FROM 'user_alert' ORDER BY created_at DESC LIMIT 100`);
-// An alert email that failed (Gmail was down) is tried again by the regular check for two days, then left.
-export const retryAlerts = () => q(`UPDATE email_outbox SET status='Queued', error=NULL WHERE kind='user_alert' AND status='Failed' AND created_at > now() - interval '2 days'`);
+// An injury alert email that failed (Gmail was down) is tried again by the regular check for two days, then left. A daily alert email is
+// never retried here: this runs at any hour of any day, and a daily email must only leave on its own business day. The daily run takes
+// a failed one back and builds a fresh email instead (server/dailyAlerts.js).
+export const retryAlerts = () => q(`UPDATE email_outbox SET status='Queued', error=NULL WHERE kind='user_alert' AND status='Failed' AND created_at > now() - interval '2 days' AND COALESCE(dedupe_key,'') NOT LIKE 'alert:daily:%'`);
 export const retryEmail = (id) => q(`UPDATE email_outbox SET status='Queued', error=NULL WHERE id=$1 AND status='Failed'`, [id]);
 
 // Expiry watch: notify the team, and email the vendor, only while the vendor is on a project that is still active.

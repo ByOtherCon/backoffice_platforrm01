@@ -169,15 +169,16 @@ export async function deleteChase(user, id) {
 }
 
 // ------------------------------------------------------------------ reminders to chase
-// When an invoice passes 7, 30 and 60 days overdue, the owner, the Sub Admins and the Exec Assistant get an alert in the platform and one alert email for
-// the check that found it. A step is written in invoice_overdue_alerts only after they were told, so a server that stops in between tells
+// When an invoice passes 7, 30 and 60 days overdue, the owner, the Sub Admins and the Exec Assistant get an alert in the platform (listed in their daily
+// alert email the next business morning) for the check that found it. A step is written in invoice_overdue_alerts only after they were told, so a server that stops in between tells
 // them at the next check instead of never. Telling twice is still not possible: each alert carries its own key per person, invoice and
 // step, and the email one per person and list, so a repeat, a second server or a check that failed half way adds nothing. (The key
 // names the invoice by its first row, not its number, so an invoice deleted and entered again under the same number is a new invoice.) An invoice first
 // seen when it is already past several steps is announced for the latest one only. An invoice paid in full is not in the list, so it
 // raises nothing; neither does one QuickBooks shows as changed or settled. With nobody to tell, nothing is written and the next check tries again.
 // More than MANY invoices found by one check (the first check after this was switched on) give each person one alert for all of them,
-// not one each: the bell keeps 60 alerts, and a long run of them would push everything else out. The email still lists every invoice.
+// not one each: the bell keeps 60 alerts, and a long run of them would push everything else out. That one alert
+// names every invoice. (No email of its own: the alerts are listed in each person's daily alert email the next business morning.)
 export const MANY = 10;
 export async function overdueAlerts(asOf = today()) {
   const due = (await openInvoices(asOf)).filter((i) => i.overdue && i.daysOverdue >= STEPS[0] && !i.checkQuickBooks), found = [];
@@ -187,17 +188,15 @@ export async function overdueAlerts(asOf = today()) {
   }
   if (!found.length) return { raised: 0 };
   try {
-    const { notifyUser, emailUser } = await import('./compliance.js'), link = '#/compliance';
+    const { notifyUser } = await import('./compliance.js'), link = '#/compliance';
     const people = (await q(`SELECT id, role, access FROM app_users WHERE active AND role IN ('Super Admin','Sub Admin','Exec Assistant')`)).filter((u) => can(u, 'compliance'));   // Sub Admin too: the person doing the executive assistant's work holds that role. Not someone whose Compliance area was switched off
     if (!people.length) return { raised: 0 };
     const say = ({ i, step }) => ({ title: `Invoice ${i.number} is ${step} days overdue: ${i.project}`,
       body: `${i.gc} owes ${usd(i.open)} on invoice ${i.number} of ${i.project} (invoice date ${longDay(i.invoiceDate)}, due ${longDay(i.dueDate)}, ${i.daysOverdue} days overdue). ${i.chases ? `Chased ${i.chases} time${i.chases === 1 ? '' : 's'}, last on ${longDay(i.lastChased)}.` : 'Not chased yet.'}` });
     const lines = found.map(say), tag = crypto.createHash('sha1').update(found.map(({ i, step }) => `${i.ref}:${step}`).join('|')).digest('hex').slice(0, 16), where = 'Open Compliance, Money Owed To Us to send a reminder or log a call.';
     for (const u of people) {
-      if (found.length > MANY) await notifyUser(u.id, { kind: 'receivable', title: `${found.length} invoices are overdue`, body: `${usd(found.reduce((n, { i }) => n + i.open, 0))} is open on ${found.length} invoices that are 7 or more days overdue. ${where}`, link, dedupe: `overdue:summary:${tag}` });
+      if (found.length > MANY) await notifyUser(u.id, { kind: 'receivable', title: `${found.length} invoices are overdue`, body: `${usd(found.reduce((n, { i }) => n + i.open, 0))} is open on ${found.length} invoices that are 7 or more days overdue. ${where} They are: ${found.map(({ i }) => `${i.number} (${i.project}, ${usd(i.open)}, ${i.daysOverdue} days)`).join('; ')}.`, link, dedupe: `overdue:summary:${tag}` });
       else for (let n = 0; n < found.length; n++) await notifyUser(u.id, { kind: 'receivable', title: lines[n].title, body: `${lines[n].body} ${where}`, link, dedupe: `overdue:${found[n].i.ref}:${found[n].step}` });
-      await emailUser(u.id, { subject: lines.length === 1 ? lines[0].title : `${lines.length} invoices need chasing`, dedupe: `alert:overdue:${tag}:${u.id}`,
-        text: (base) => `${lines.map((l) => l.body).join('\n\n')}\n\nNothing was sent to the GC. To send a reminder or log a call, open Compliance, Money Owed To Us${base ? `: ${base}/${link}` : '.'}` });
     }
     for (const { i, reached } of found) for (const s of reached) await q('INSERT INTO invoice_overdue_alerts(project_id,invoice_number,step) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [i.projectId, i.number, s]);
   } catch (e) { console.error('overdue invoice alerts', e.message); return { raised: 0 }; }   // no step was written: the next check tries again, and nobody already told is told twice

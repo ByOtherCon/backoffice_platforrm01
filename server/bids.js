@@ -241,8 +241,9 @@ export async function mergeRecords(records, gmailEmail) {
       const once = async (key) => (await t('INSERT INTO opportunity_mail_events(opportunity_id,event_key) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING 1', [old.id, key])).length > 0;
       const when = (d) => { const x = new Date(d); return Number.isNaN(x.getTime()) ? '' : `, received ${todayEastern(x)}`; };   // a date that cannot be read is left out, never an error
       const from = (m) => (m?.subject ? ` Email: "${m.subject}"${when(m.date)}.` : ''), sent = old.status === 'Submitted', isNew = old.status === 'New';
-      // a New lead nobody took up is alerted in the platform only: New leads arrive in numbers, and an email for each would bury the ones that matter
-      const tell = (key, title, body) => toTell.push({ estimatorId: old.estimator_id, title, body, noEmail: isNew, dedupe: `lead-mail:${old.id}:${key}`, link: sent ? '#/estimating/submittals' : isNew ? '#/estimating/bids' : '#/estimating/proposals' });
+      // a lead still New raises no alert at all, ever (the owner's rule): the change is saved and written in its Notes, and nobody is told.
+      // It is marked as taken all the same, so nothing is sent afterwards for what happened while the lead was New.
+      const tell = (key, title, body) => { if (!isNew) toTell.push({ estimatorId: old.estimator_id, title, body, dedupe: `lead-mail:${old.id}:${key}`, link: sent ? '#/estimating/submittals' : '#/estimating/proposals' }); };
       // the email is marked as taken also when it states the date the lead already has: a date typed in later is then not changed back by it
       const dueKey = `due:${rec.due}:${rec.dueMail?.date || ''}`, fresh = !!rec.due && (sameGc || !old.due_date) && await once(dueKey);
       // a date a person typed stands until an email written after it says otherwise (a re-read of the earlier email, or one with no readable date, does not change it back)
@@ -273,13 +274,12 @@ const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 // Leads still in play: a bid email may change these. Declined, Decided Not To Submit, Awarded, Not Awarded and No Communication are closed.
 const OPEN_LEAD = ['New', 'Reviewing', 'Accepted', 'Started', 'Submitted'];
 // Who hears about a change a bid email made: the lead's estimator, or the owner when no estimator is set (or that person has left).
-// An alert in the platform and, when a mailbox is connected to send from, the same by email (no email for a lead still New).
-async function tellEstimator({ estimatorId, title, body, link, dedupe, noEmail }) {
-  const { notifyUser, emailUser } = await import('./compliance.js');
+// An alert in the platform, listed in that person's daily alert email the next business morning. Never called for a lead still New.
+async function tellEstimator({ estimatorId, title, body, link, dedupe }) {
+  const { notifyUser } = await import('./compliance.js');
   const est = estimatorId ? await q('SELECT id FROM app_users WHERE id=$1 AND active', [estimatorId]) : [];
   for (const u of est.length ? est : await q(`SELECT id FROM app_users WHERE active AND role='Super Admin'`)) {
     await notifyUser(u.id, { kind: 'estimating', title, body, link, dedupe });
-    if (!noEmail) await emailUser(u.id, { subject: title, dedupe: `alert:${dedupe}:${u.id}`, text: (base) => `${body}${base ? `\n\nOpen Estimating: ${base}/${link}` : ''}` });
   }
 }
 // The clean-up rules. Every change is written into the lead's Notes.
@@ -321,31 +321,32 @@ export async function sweepDeclines(rl) {
   return n;
 }
 // Alerts before a bid is due and before a lead closes by itself, so neither happens without a word to anyone:
-//  - 2 days before and 1 day before the bid due date of a lead with nothing submitted (New, Reviewing, Accepted, Started);
+//  - 2 days before and 1 day before the bid due date of a lead with nothing submitted (Reviewing, Accepted, Started);
 //  - the day before the clean-up closes a lead (whichever of its rules does it, asked about tomorrow).
-// They go to the lead's estimator and to the owner, in the platform and by alert email (a lead still New: in the platform only, since
-// New leads arrive in numbers). Each is sent once per lead, kind and bid date (opportunity_due_alerts): a bid date that moves, by hand
+// A lead still New raises none of them, ever (the owner's rule: no alert for new leads); nothing is kept for it, so a lead taken up
+// later gets the alerts that are still due from then on and nothing for the days it was New.
+// They go to the lead's estimator and to the owner, in the platform (and so in their daily alert email). Each is sent once per lead, kind and bid date (opportunity_due_alerts): a bid date that moves, by hand
 // or from a bid email, makes the lead due for its alerts again. The close alert is also kept per closing day, so a lead that was about
 // to close, was taken up, and is about to close again under another rule is announced again.
 export async function dueAlerts(now = new Date(), rl) {
   rl = W.fullRules(rl || (await cleanupRules()));
   const today = todayEastern(now), tomorrow = shift(today, 1); let n = 0;
-  const { notifyUser, emailUser } = await import('./compliance.js');
+  const { notifyUser } = await import('./compliance.js');
   const owners = (await q(`SELECT id FROM app_users WHERE active AND role='Super Admin'`)).map((u) => u.id);
   for (const o of await sweepRows()) {
+    if (o.status === 'New') continue;   // no alert ever for a new lead
     if (closing(o, today, rl)) continue;   // the clean-up closes it today: the alert would come too late
-    const at = /^\d\d:\d\d/.test(o.due_time || '') ? ` at ${o.due_time.slice(0, 5)} Eastern` : '', page = o.status === 'New' ? 'bids' : 'proposals', send = [];
+    const at = /^\d\d:\d\d/.test(o.due_time || '') ? ` at ${o.due_time.slice(0, 5)} Eastern` : '', send = [];
     if (o.due && !o.submitted) for (const d of [2, 1]) if (shift(today, d) === o.due) send.push({ kind: 'due' + d, title: `Bid due ${d === 1 ? 'tomorrow' : 'in 2 days'}: ${o.name}`, body: `${o.gc_name}: the bid is due ${o.due}${at}. The lead is ${o.status} and no proposal has been submitted.` });
     const c = closing(o, tomorrow, rl);
-    if (c) send.push({ kind: 'close', title: `Lead closes tomorrow: ${o.name}`, body: `${o.gc_name}: tomorrow (${tomorrow}) the clean-up moves this lead from ${o.status} to ${c.to}: ${c.why}. To keep it, ${o.status === 'New' ? 'take it up' : o.status === 'Reviewing' ? 'accept it' : 'submit the proposal'} or change its bid due date before then.` });
+    if (c) send.push({ kind: 'close', title: `Lead closes tomorrow: ${o.name}`, body: `${o.gc_name}: tomorrow (${tomorrow}) the clean-up moves this lead from ${o.status} to ${c.to}: ${c.why}. To keep it, ${o.status === 'Reviewing' ? 'accept it' : 'submit the proposal'} or change its bid due date before then.` });
     for (const a of send) {
       const key = [o.id, a.kind, a.kind === 'close' ? `${o.due || ''}|${tomorrow}` : o.due || ''];
       if (!(await q(`INSERT INTO opportunity_due_alerts(opportunity_id,kind,due_key) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING 1`, key)).length) continue;
       try {
-        const est = o.estimator_id ? (await q('SELECT id FROM app_users WHERE id=$1 AND active', [o.estimator_id])).map((u) => u.id) : [], dedupe = `bid-due:${key.join(':')}`, link = `#/estimating/${page}`;
+        const est = o.estimator_id ? (await q('SELECT id FROM app_users WHERE id=$1 AND active', [o.estimator_id])).map((u) => u.id) : [], dedupe = `bid-due:${key.join(':')}`, link = '#/estimating/proposals';
         for (const id of new Set([...est, ...owners])) {
           await notifyUser(id, { kind: 'estimating', title: a.title, body: a.body, link, dedupe });
-          if (o.status !== 'New') await emailUser(id, { subject: a.title, dedupe: `alert:${dedupe}:${id}`, text: (base) => `${a.body}${base ? `\n\nOpen Estimating: ${base}/${link}` : ''}` });
         }
         n++;
       } catch (e) { await q('DELETE FROM opportunity_due_alerts WHERE opportunity_id=$1 AND kind=$2 AND due_key=$3', key).catch(() => {}); console.error('bid due alert', e.message); }   // not marked as sent: the next hourly check tries again
@@ -404,7 +405,7 @@ export async function scheduleTick(now = new Date()) {
 export function startScheduler() {
   setInterval(() => scheduleTick().catch((e) => console.error('schedule tick', e.message)), 60000);
   setInterval(() => sweepDeclines().catch(() => {}), 3600000);
-  // the alerts before a bid is due and before a lead closes: every hour from 7:00 Eastern on, so nobody is emailed in the night (each alert goes out once)
+  // the alerts before a bid is due and before a lead closes: every hour from 7:00 Eastern on (each alert is raised once)
   const alertTick = () => { if (hmEastern() >= 7 * 60) dueAlerts().catch((e) => console.error('bid due alerts', e.message)); };
   setTimeout(alertTick, 90000); setInterval(alertTick, 3600000);
   setTimeout(() => import('./bundles.js').then(async (b) => { await b.fixClientNames(); await b.combineDuplicates(); await b.splitStartedBundles(); }).catch((e) => console.error('combine duplicates', e.message)), 8000);   // tidy what is already on the list

@@ -74,8 +74,9 @@ test('checks and balances: the assistant requests, the owner approves, then it i
   assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/pay`, { date: '2026-10-30' }, asst)).status, 400); // not approved yet
   assert.ok((await call('GET', '/api/notifications', null, owner)).body.some((n) => n.title.includes('needs approval')));   // the owner is told
   assert.ok(!(await call('GET', '/api/notifications', null, sub)).body.some((n) => n.title.includes('needs approval')));     // a Sub Admin is not: they cannot approve it
-  const mail = await q(`SELECT to_email, subject, body FROM email_outbox WHERE kind='user_alert' AND dedupe_key LIKE $1`, [`alert:req:${r.body.id}:%`]);   // and the owner gets an email
-  assert.equal(mail.length, 1); assert.equal(mail[0].to_email, 'owner@x.net'); assert.match(mail[0].subject, /needs approval/); assert.match(mail[0].body, /requested 2500\.00/);
+  const told = await q(`SELECT u.email, n.title, n.body, n.emailed_at FROM notifications n JOIN app_users u ON u.id=n.user_id WHERE n.dedupe_key=$1`, [`req:${r.body.id}`]);   // the owner alone, in the platform; it is listed in the owner's daily alert email
+  assert.equal(told.length, 1); assert.equal(told[0].email, 'owner@x.net'); assert.match(told[0].title, /needs approval/); assert.match(told[0].body, /requested 2500\.00/); assert.equal(told[0].emailed_at, null);
+  assert.equal((await q(`SELECT count(*)::int AS n FROM email_outbox WHERE kind='user_alert'`))[0].n, 0);   // no email of its own
   assert.equal((await call('GET', '/api/payment-requests', null, owner)).body.find((x) => x.id === r.body.id).note, 'progress');   // the note for the approver is kept and shown
   const no = await call('POST', `/api/payment-requests/${r.body.id}/approve`, {}, sub); assert.equal(no.status, 403); assert.match(no.body.error, /Only the owner approves or declines/);   // a Sub Admin cannot approve another person's request
   assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/reject`, { reason: 'no' }, sub)).status, 403);                // or decline it

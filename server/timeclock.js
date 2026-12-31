@@ -217,8 +217,9 @@ async function normalizeLines(t, projectId, lines, total, fallbackTrade, { need 
   return ls;
 }
 const insertLines = async (t, entryId, lines) => { for (const l of lines) await t('INSERT INTO time_entry_lines(entry_id,project_trade_id,trade_id,hours) VALUES ($1,$2,COALESCE($3, (SELECT trade_id FROM project_trades WHERE id=$2)),$4)', [entryId, l.projectTradeId, l.tradeId, l.hours]); };
-// An injury marked on a day: the owner, Sub Admins and the Exec Assistant each get an alert in the app and the staff alert email, at once
-// (with no sender set up the email is simply not sent). Once per day entry: the alert is remembered by the entry, so a later save that
+// An injury marked on a day: the owner, Sub Admins and the Exec Assistant each get an alert in the app and an email, at once.
+// This is the one alert that still emails on its own, any day of the week: an injury cannot wait for the next business morning. It is
+// in the daily alert email as well (with no sender set up the email is simply not sent). Once per day entry: the alert is remembered by the entry, so a later save that
 // leaves the mark on, or takes it off and puts it back, does not tell them again. Called after the day is saved; nothing here can undo or stop that save.
 const easternStamp = (d) => new Date(d).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' Eastern';
 export async function injuryAlert(entryId) {

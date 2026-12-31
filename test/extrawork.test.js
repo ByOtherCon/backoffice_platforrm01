@@ -149,11 +149,11 @@ test('signing on the phone: printed name, signature and the server\'s time are k
   assert.equal((await call('GET', `/api/clock/tickets/${k.id}`, null, samC)).body.officeNote, undefined);
   const sig = await file(`/api/projects/${pid}/extra-work/${k.id}/signature`, office); assert.equal(sig.status, 200); assert.equal(sig.type, 'image/png'); assert.ok(sig.bytes.equals(png()));
   for (const c of [samC, carlC, est, pmOther]) assert.ok([401, 403].includes((await file(`/api/projects/${pid}/extra-work/${k.id}/signature`, c)).status));
-  // told: the owner, the office and the project manager on this project, with the project's name; in the app and by the staff alert email
+  // told: the owner, the office and the project manager on this project, with the project's name; in the app at once (no email of its own: it is in each person's daily alert email)
   await settle(); const told = await alerts('Extra work ticket signed:%');
   assert.deepEqual(told.map((a) => a.email), ['office@x.net', 'owner@x.net', 'pm@x.net']); assert.equal(told[0].title, 'Extra work ticket signed: Cedar Plaza Suite 200'); assert.equal(told[0].link, `#/projects/${pid}/cos`); assert.match(told[0].body, /Signed by Pat Example/);
-  const mail = await q(`SELECT to_email, body FROM email_outbox WHERE kind='user_alert' AND subject='Extra work ticket signed: Cedar Plaza Suite 200' ORDER BY to_email`);
-  assert.deepEqual(mail.map((m) => m.to_email), ['office@x.net', 'owner@x.net', 'pm@x.net']); assert.match(mail[0].body, /Drywall 2 x 4 h/); assert.doesNotMatch(mail[0].body, /\$\s?\d/);
+  assert.equal((await q(`SELECT count(*)::int AS n FROM email_outbox WHERE kind='user_alert'`))[0].n, 0);
+  assert.match(told[0].body, /Asked by: /); assert.match(told[0].body, /Crew hours: Drywall 2 x 4 h/); assert.doesNotMatch(told[0].body, /\$\s?\d/);   // the alert carries what the email used to, and still no price
 });
 
 test('saved as Not Signed with a reason: the office is told; it can still be signed later while it has no change order', async () => {
@@ -231,7 +231,7 @@ test('signed or Not Signed for more than 7 days with no change order: one alert 
   const made = (await call('POST', `${u}/${ceiling.id}/change-order`, { number: 'CO-30', projectTradeId: ptDry, description: 'Ceiling patch', amount: 300 }, office)).body; assert.ok(made.id);
   assert.deepEqual(await xw.staleAlerts(), { raised: 1 }, 'not the voided one, not the one with a change order'); assert.deepEqual(await xw.staleAlerts(), { raised: 0 });
   await settle(); const told = await alerts('Extra work ticket waiting over 7 days:%'); assert.deepEqual(told.map((a) => a.email), ['owner@x.net']); assert.equal(told[0].title, 'Extra work ticket waiting over 7 days: Cedar Plaza Suite 200'); assert.match(told[0].body, new RegExp(`Ticket ${closet.number} `));
-  assert.equal((await q(`SELECT count(*)::int AS n FROM email_outbox WHERE kind='user_alert' AND subject LIKE 'Extra work ticket waiting%'`))[0].n, 1);
+  assert.equal((await q(`SELECT count(*)::int AS n FROM email_outbox WHERE kind='user_alert'`))[0].n, 0);   // no email of its own
   assert.equal((await q('SELECT stale_alert_at FROM extra_work_tickets WHERE id=$1', [outlets.id]))[0].stale_alert_at, null);
   // the change order is deleted later: the ticket waits again, and is announced once
   assert.equal((await call('DELETE', `/api/projects/${pid}/change-orders/${made.id}`, null, office)).status, 200);

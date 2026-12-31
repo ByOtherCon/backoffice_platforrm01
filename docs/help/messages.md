@@ -37,33 +37,35 @@ The number on the **Messages** tab in the top bar adds these up: unread messages
 
 Every to-do keeps a log that writes itself: who added it, who it was given to, priority changes, due date changes, photos added or taken off, when it was marked done or reopened, and when it was sent as a message. People can add comments to the same log, with or without photos.
 
-### Alerts And Emails
+### Alerts And The Daily Alert Email
 
-- A new conversation or a reply gives every other person in it an alert under **Alerts**, and an email.
-- A to-do given to someone else gives that person an alert and an email, when it is added and when it is handed over later.
-- A comment on a to-do gives an alert (no email) to the person who added it and the person it is assigned to.
-- The email goes to the address you sign in with. It shows who sent it, the subject and the text (or the to-do with its priority, due date and notes), and a link that opens it in the app.
+- A new conversation or a reply gives every other person in it an alert under **Alerts**, at once.
+- A to-do given to someone else gives that person an alert at once, when it is added and when it is handed over later. The alert names the to-do.
+- A comment on a to-do gives an alert to the person who added it and the person it is assigned to.
+- No email goes out at the moment a message or a to-do is sent. It is listed in your **daily alert email** the next business morning (Monday to Friday, never on a bank holiday, from 7:00 AM Eastern), together with all your other alerts. The Overview help, **The Daily Alert Email**, says how that email works.
+- A message is listed with its subject, who wrote, how many messages you have not read, the start of the latest one, and a link to the conversation. A to-do is listed with who gave it to you, its priority, due date and notes, and a link to your to-dos.
 - Photos are not put in the email. It says how many photos are attached; open the message or to-do in the app to see them.
-- Nothing is emailed for a to-do you give yourself, and you never get an email for your own message.
+- A message or a to-do you already opened or acted on before the morning is not listed. A to-do you give yourself and your own messages are never listed.
 
-### Reminder Emails
+### Reminders
 
-If you do nothing about a message or a to-do that was emailed to you, the platform emails you again, twice at most.
+A message or a to-do keeps three steps, all inside the daily alert email.
 
-1. The first email goes out at once, as above.
-2. A second email, with a subject that starts with **Reminder:**, goes 24 hours later.
-3. A third and last email, with a subject that starts with **Final Reminder:**, goes 3 days after the second. It says it is the last one. After it, nothing more is sent.
+1. The first daily email after it arrives lists it as new, under **Messages** or **To-Dos**.
+2. If you have done nothing, it is listed again under **Reminders**, marked **Reminder**, in the next business day's email, about a day later.
+3. It is listed once more, marked **Final Reminder**, in the first daily email about three days after the Reminder. After it, nothing more is emailed.
 
-- A message reminder names who wrote, the subject and how many messages you have not read, with a link to the conversation.
+- A message reminder names the subject, who wrote and how many messages you have not read, with a link to the conversation.
 - A to-do reminder names who gave it to you, the to-do, its priority and due date, with a link to your to-dos.
-- Each reminder says when the first email was sent.
-- To stop the reminders for a message, open the conversation or reply in it. Seeing it in the list, on the Dashboard or in the number on the tab does not count.
+- Each reminder says which daily email first listed it.
+- To stop the reminders for a message, open the conversation or reply in it. Seeing it in the list, on the Dashboard, in the number on the tab or under **Alerts** does not count, and neither does **Mark All Read**.
 - To stop the reminders for a to-do, do something on it: mark it done, add a comment, or change it. They also stop when someone else marks it done, deletes it or gives it to another person. Seeing it in your list does not count, even though that takes the **New** mark off.
-- A new message in the same conversation starts over: you get the new message's email, then a reminder 24 hours after it if you still have not opened the conversation. You never get two sets of reminders for one conversation.
+- A new message in the same conversation starts over: it is listed as new in the next daily email, then as a Reminder a day later if you still have not opened the conversation. You never get two sets of reminders for one conversation.
+- Because the daily email goes out on business days only, a step that falls due on a weekend or a bank holiday is in the next business day's email.
 - A to-do given to another person starts the reminders for that person and ends them for you.
-- The reminders are checked once an hour, so one can arrive up to an hour after the 24 hours or the 3 days.
-- The 24 hours and the 3 days are counted from the time the email before really left the platform. If the platform's mail was not working, nothing is lost and nothing piles up: the first email goes when mail is back, the reminder a day after that, and the final reminder 3 days after the reminder.
-- A reminder that was waiting to go out while mail was not working is not sent if you opened the conversation or acted on the to-do in the meantime.
+- The day and the three days are counted from the time the email before really left the platform. If the platform's mail was not working, nothing is lost and nothing piles up: the first email goes on the first business day mail is back, the Reminder the business day after that, and the Final Reminder about three days after the Reminder.
+- All your Reminders are printed in the email, however many there are. Only the other headings are shortened on a long day.
+- A daily email that could not be sent is not sent later as it was. The next one is written fresh, so a conversation you opened or a to-do you acted on in the meantime is left out.
 - There is nothing to switch on or off.
 
 ## How To Fill It Out
@@ -121,7 +123,7 @@ Photos work the same way on a new message, a reply, a to-do (**Add A To-Do** or 
 1. Click **Edit** on the row, or open the to-do and click **Edit**.
 2. Change what you need and click **Save**.
 
-- Changing **Assign To** to someone else sends them an alert and an email.
+- Changing **Assign To** to someone else sends them an alert at once. It is listed as new in their next daily alert email.
 - Records you attach are added to the ones already there.
 - Photos you attach are added to the ones already there.
 
@@ -166,14 +168,15 @@ A new conversation opens with the to-do's name, priority, due date, notes and ph
 - You can open a to-do's details only if it was assigned to you, you added it, or it came up in a conversation you are in. The Super Admin and Sub Admins can open any. Why: comments on a to-do are for the people working on it.
 - Only the person who added a to-do, the Super Admin or a Sub Admin can delete it. Why: a task someone gave you should not disappear without them knowing.
 - You can only read conversations you are in. Why: messages are private to the people in them.
-- Emails are sent in the background through the company's connected Gmail. If Gmail is down, they are tried again for two days. Why: sending a message is never slowed down or blocked by email.
-- Each message or to-do is emailed once per person when it is sent. A to-do handed away and later given back to the same person is emailed to them again. Why: nobody gets the same email twice, and a to-do that comes back is new work.
-- A message or to-do nobody acted on is followed by a reminder email 24 hours after the first email and a final reminder 3 days after that reminder, then nothing more. Why: the owner asked for it, so that a message or a task is not missed because one email was overlooked, and three emails are enough.
+- No email goes out at the moment a message or a to-do is sent; it is listed in each person's daily alert email the next business morning. Why: the owner asked for one daily email with all the alerts for each person, in place of many separate ones. This replaces the earlier rule that each message or to-do was emailed at once.
+- The daily alert email is sent through the company's connected Gmail. If Gmail is down, the email is written again and tried every few minutes that same business day; if it still has not left, everything in it goes into the next business day's email. A daily email is never sent on a weekend or a bank holiday, and never as a second email on a later day. Why: sending a message is never slowed down or blocked by email, no alert is lost, and the rule of one email on business days holds also after a failure.
+- Each message or to-do is listed as new once per person. A to-do handed away and later given back to the same person is listed as new for them again. Why: nobody gets the same line twice, and a to-do that comes back is new work.
+- A message or to-do nobody acted on is listed again as a **Reminder** in the next business day's email, about a day later, and as a **Final Reminder** in the first daily email about three days after the Reminder, then nothing more. Why: the owner asked for it, so that a message or a task is not missed because one email was overlooked, and three times are enough. The three steps are the same as before; they now ride in the daily email.
 - Only opening or answering the conversation stops a message's reminders, and only doing something on the to-do (done, a comment, a change, handing it on) stops a to-do's. Why: a message shown in a list has not been read, and a to-do seen in a list has not been started.
-- Each reminder waits for the email before it: the reminder comes at least 24 hours after the first email really left, and the final reminder at least 3 days after the reminder really left, even when the platform or its mail was off for a while. No reminder is put in line while mail cannot be sent, and one that waited is dropped if the person acted before it could go. Why: two reminders must never arrive together, and a reminder about something already read is noise.
-- No reminders go to a person who is no longer active, has no email address or is no longer in the conversation, and none for a deleted to-do. Why: there is nobody left to answer.
-- Reminders are sent only for messages and to-dos sent after reminders were added to the platform (the Dec 31, 2026 release). Why: nobody should get a pile of reminders about old messages.
-- Alert emails are kept apart from email to subcontractors and are not listed on the Compliance page. Why: they carry internal messages, and vendor email has its own sending setup.
+- Each step waits for the email before it: the day and the three days are counted from when the daily email that carried the earlier step really left the platform, even when the platform or its mail was off for a while. A message or to-do is never in two emails at the same step, and it is checked again at the moment the email is written, so one you opened or acted on is left out. Why: two steps must never arrive together, and a reminder about something already read is noise.
+- Nothing is listed for a person who is no longer active, has no email address or is no longer in the conversation, and nothing for a deleted to-do. What was waiting for a person who is switched off is closed and does not come back when they are switched on again. A person switched on, given an email address or added during the day gets their first daily email the next business day. Why: there is nobody left to answer, and an old pile on the first day back helps nobody.
+- Reminders are only for messages and to-dos sent after reminders were added to the platform (the Dec 31, 2026 release). One whose first email had already gone out before the daily email started keeps its step: its Reminder and Final Reminder come in the daily email. Why: nobody should get a pile of reminders about old messages.
+- The daily alert email is kept apart from email to subcontractors and are not listed on the Compliance page. Why: they carry internal messages, and vendor email has its own sending setup.
 - A photo must be a PNG, JPG, GIF or WebP picture of up to 10 MB, and up to 10 go at a time. The type is read from the file itself, not its name. Why: pictures of these types open safely in the browser, and small files load fast.
 - A photo in a message is seen only by the people in that conversation. A photo on a to-do is seen by anyone with an office login, like the to-do's notes. A photo in a to-do comment is seen only by the people who can open that to-do. Why: photos follow the same privacy as the words next to them.
 - A photo sent in a message or a comment cannot be taken off. A photo on a to-do can be taken off by the person who added it, the person who added the to-do, or an admin, and the log notes it. Why: a sent message stays as it was sent, while a to-do is a working list kept up to date.

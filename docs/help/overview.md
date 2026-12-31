@@ -51,15 +51,36 @@ Alerts tell you something needs you. You get them for things like these:
 
 - A new message, or a reply in a conversation you are in.
 - A to-do someone gives you, or a comment on a to-do you added or were given.
-- A subcontractor payment waiting for approval (the owner only, who is also emailed), and the answer on a payment you asked for.
+- A subcontractor payment waiting for approval (the owner only), and the answer on a payment you asked for.
 - Subcontractor insurance expiring or expired, and notices to owner coming due or overdue (office staff).
 - A time change request from a crew member (office staff).
-- Leads that need a bid due date, and replies to follow-ups (estimators).
+- Leads that need a bid due date, and replies to follow-ups (estimators). A lead that is still New never raises an alert.
 - Packages delivered, ready for pickup or with a problem.
 - **Your password was set by the owner**, when the owner sets a new password for your login. If you did not expect it, tell the owner.
 - A day a crew member added by hand on the Time Clock (office staff).
 
 In the **Alerts** window each alert has an **Open** link that takes you to the right page, and a **Clear** button. **Mark All Read** keeps them but stops the count. **Clear All** removes them all.
+
+#### The Daily Alert Email
+
+Every alert shows under **Alerts** at once. You also get one email each business morning that lists all of them together.
+
+- It goes out Monday to Friday from 7:00 AM Eastern, to the address you sign in with. The subject reads like **Your Alerts For Monday, January 4: 6 Items**.
+- It lists every alert raised since your last daily email that you have not read under **Alerts**. An alert you already read or cleared is left out.
+- The alerts are grouped under headings: **Reminders**, **Messages**, **To-Dos**, **Payments**, **Projects**, **Estimating**, **Compliance**, **Time Clock**, **Account Security** and **Other**. Each line has the alert's title, a short text, when it was raised (Eastern time) and a link that opens the right page.
+- When there is nothing to list, no email is sent that day.
+- It is never sent on a Saturday, a Sunday or a United States bank holiday: New Year's Day, Martin Luther King Jr. Day, Presidents Day, Memorial Day, Juneteenth, Independence Day, Labor Day, Columbus Day, Veterans Day, Thanksgiving and Christmas. A holiday that falls on a Sunday is kept on the Monday after. A holiday that falls on a Saturday is not moved to the Friday.
+- Alerts raised on a weekend, on a holiday or after that morning's email wait and are combined into the next business day's email.
+- A heading with more than 15 alerts shows the newest 15 and then **and N more in the platform**. The number in the subject counts all of them. **Reminders** are never shortened, and the overdue invoice alert keeps its whole list of invoices.
+- Each alert is emailed once. Reading the email does not mark anything read; the alert stays under **Alerts** until you open or clear it.
+- Messages and to-dos are listed as new, then as a **Reminder** and a **Final Reminder** if you do nothing. The Messages help, **Reminders**, has the steps.
+- An alert about something that is no longer there is left out: a conversation you were taken out of, a to-do that is no longer yours, a deleted project, ticket, lead or payment request, and a lead that is in status New. An alert that is already under your **Alerts** is still listed after your role or your projects change: the email shows nothing that **Alerts** does not.
+- A line break typed into a message subject or a to-do title is taken out, so every alert title is one line.
+- If the platform was off at 7:00 AM, the email goes out when it is back up that same business day.
+- If the email could not be sent, it is written again and tried every few minutes that same business day. If it still has not left, everything in it is in the next business day's email. It is never sent on a weekend or a bank holiday.
+- A person who was switched on, given an email address or added during the day gets their first daily email the next business day.
+- One alert still emails you at once, on any day: **Injury reported** from the Time Clock. It is in the daily email as well.
+- No other alert sends an email of its own.
 
 ### When A New Version Is Ready
 
@@ -129,6 +150,8 @@ An old reset link from an email no longer works. It opens the sign-in page with 
 
 - Five wrong passwords for one email within 15 minutes stop sign-in for that email for 15 minutes. Why: it stops someone from guessing a password.
 - The platform does not email password reset links. A forgotten password is set again by the owner in Admin, **Users & Access**. Old links are refused. Why: the links went out through the shared estimating mailbox, so anyone who could read that mailbox could ask for a link for any login, the owner's included, and take that login over.
+- Each person gets one daily alert email with all their alerts, on business days only, and none when there is nothing to list. No alert sends an email of its own, except an injury report. Why: the owner asked for one daily reminder email in place of many separate ones, sent Monday to Friday and never on a bank holiday. The injury report still emails at once because an injury cannot wait for the next business morning.
+- A lead that is still New raises no alert and no email of any kind. Why: the owner decided that new leads never alert anyone.
 - When the owner sets a password for someone, that person gets an alert in the platform. Why: a password change nobody expected is seen at once. The alert is not emailed, because an email would sit in the shared mailbox.
 - A sign-in that is not an email address is refused at once. Password and PIN checks for people who are not signed in yet take turns, two at a time. Why: a flood of guesses must not slow the platform down for people who are working.
 - A password must be at least 10 characters. Why: short passwords are easy to guess.

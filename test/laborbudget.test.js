@@ -164,8 +164,7 @@ test('alerts: 80%, 100% and projected over, once each to the owner and the proje
   assert.match(got[0].body, /^Drywall: 82 of 100 budget hours worked \(82%\)\. 18 hours left\. Open the project's Labor tab\.$/);
   // run again, and twice at the same moment: nobody is told twice
   assert.deepEqual(await lb.budgetAlerts(), { raised: 0 }); await Promise.all([lb.budgetAlerts(), lb.budgetAlerts()]); assert.equal((await alerts(like)).length, 2);
-  let mail = await mails(like); assert.deepEqual(mail.map((m) => [m.to_email, m.subject]), ['owner@x.net', 'pm@x.net'].map((e) => [e, 'Labor at 80% of budget: Maple Court Buildout · Drywall']));
-  assert.match(mail[0].body, /Project: Maple Court Buildout\nDrywall: 82 of 100 budget hours worked \(82%\)\. 18 hours left\./); assert.doesNotMatch(mail.map((m) => m.body).join(), /\$|\brate\b|\bcost\b|\bpay\b/i);
+  assert.deepEqual(await mails(like), []); assert.doesNotMatch(got.map((n) => n.title + n.body).join(), /\$|\brate\b|\bcost\b|\bpay\b/i);   // no email of its own (it is in each person's daily alert email), and no money in the alert
   // 100%
   await work(ann, p.dry, 23, p.id);   // 105 of 100
   assert.deepEqual(await lb.budgetAlerts(), { raised: 1 }); got = await alerts('Labor budget used up%');
@@ -195,7 +194,7 @@ test('alerts: 80%, 100% and projected over, once each to the owner and the proje
   assert.match(got[0].body, /^Painting: 30 hours worked at 20% complete \(from the percent typed on \d{4}-\d\d-\d\d\) projects 150 hours at finish, 50 over the budget of 100\./);
   // nobody else was told: not the office, not a project manager who is not on the project
   assert.deepEqual([...new Set((await alerts('Labor%')).map((n) => n.email))].sort(), ['owner@x.net', 'pm@x.net']);
-  assert.equal((await mails('Labor%')).length, (await alerts('Labor%')).length, 'one email for each alert');
+  assert.equal((await mails('Labor%')).length, 0); assert.equal((await q(`SELECT count(*)::int AS n FROM notifications WHERE kind='labor_budget' AND emailed_at IS NULL`))[0].n, (await alerts('Labor%')).length, 'every alert waits for the daily alert email');
   // the total line: Drywall is 5 hours over, Painting has 70 left; the count of trades over keeps the overrun from being hidden
   const o = await ok(await call('GET', budget(p.id), null, pm)); assert.deepEqual([o.totals.budget, o.totals.workedOnBudget, o.totals.tradesOver], [250, 185, 1]);
   assert.equal((await ok(await call('GET', budget(), null, pm))).totals.tradesOver, 0);

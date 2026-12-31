@@ -20,7 +20,7 @@ Each section folds away under its own title. Click the title to open or close it
 - **Lists**: everyone who can open Admin. Only the owner sees an employee's pay type and rate.
 - **Company**: the owner sees every card. Sub Admins see **Time Clock Rules**, **Lead Clean-Up Rules**, **Company Overhead** and **Login Time**. Everyone else sees **Time Clock Rules**, read only.
 - **Connections**: the owner sees every card. Sub Admins see **Bid Invitations From Gmail** only.
-- **AI Estimating**: the owner and Sub Admins see every card. Only the owner changes them; Sub Admins see what is in use. **Production Rates From Finished Jobs** is worked out by the platform; only the owner leaves a job out of it.
+- **AI Estimating**: the owner and Sub Admins see every card. Only the owner changes them; Sub Admins see what is in use. **Minimum Ticket And Trip Charge** is typed by the owner only. **Production Rates From Finished Jobs** is worked out by the platform; only the owner leaves a job out of it.
 - **AI**: everyone sees **AI Reading (Receipts, Invoices, Plans)**. Only the owner sees **AI Usage And Spending**.
 - **Help**: everyone who can open Admin.
 
@@ -138,6 +138,8 @@ Everyone who signs in to the office platform. The table shows **Email**, **Name*
 
 **Deactivate** stops a person signing in; **Activate** lets them back.
 
+A person you add, switch back on with **Activate**, or give an email address during the day gets their first daily alert email the next business day, not one of their own that afternoon. Why: the daily alert email is one email in the morning.
+
 #### When Someone Forgot Their Password
 
 The platform does not email password reset links. You set the new password.
@@ -214,7 +216,7 @@ The rules that move leads by themselves, checked every hour and at each Gmail re
 - Far-away New lead: a lead of this tier and up (1 to 4) is declined when the week it arrived in is over.
 - Accepted or Started, nothing submitted: shows "Lead is expiring" this many days after the bid due date (0 to 30), then becomes Decided Not To Submit after this many days (1 to 60).
 
-The day before any of these rules closes a lead, the estimator on the lead and the owner get the alert **Lead Closes Tomorrow**, also by email when alert emails are set up. The alert follows the numbers saved here; a rule that is switched off sends none.
+The day before any of these rules closes a lead that someone has taken up (Reviewing, Accepted or Started), the estimator on the lead and the owner get the alert **Lead Closes Tomorrow**. It is listed in their daily alert email. A lead that is still New raises no alert: it closes without a word to anyone. The alert follows the numbers saved here; a rule that is switched off sends none.
 
 ### Company Overhead (Company, Super Admin And Sub Admin)
 
@@ -240,7 +242,7 @@ Lets people sign in with their company Google account instead of a password. Cli
 
 ### Bid Invitations From Gmail (Connections)
 
-Reads bid invitations from the company Gmail into Estimating. The same mailbox sends the message and to-do alert emails. It no longer sends password reset emails. Only the owner can **Connect Gmail**, **Disconnect** or **Look Back 30 Days**. Sub Admins can use the rest.
+Reads bid invitations from the company Gmail into Estimating. The same mailbox sends the daily alert email (one email per person each business morning, with all of that person's alerts) and the injury report email. It no longer sends password reset emails. Only the owner can **Connect Gmail**, **Disconnect** or **Look Back 30 Days**. Sub Admins can use the rest.
 
 1. Type in one of the boxes below.
 2. Click **Save** next to that box. The next refresh uses it.
@@ -327,6 +329,24 @@ The Word file for the proposals and change orders written on a project (the Chan
 - It uses the same blanks and the same **[TRADE]** row as the proposal template, plus **[CO-XX]** for the change order number.
 - The contract sums are filled in from the project: **Original contract amount** (the original amounts of its trades), **Previously approved change orders** (the approved change orders, not counting the ones made from this proposal), **This change order** (the total of the trades) and **Revised contract amount** (the three added up). A sum that is not known shows $_____. A deduct shows with a minus sign.
 - **Load A New Template** loads one. **Back To The Original** goes back to the byOther change order template.
+
+### Minimum Ticket And Trip Charge (AI Estimating, Owner Changes It)
+
+The least an extra work ticket is priced at, by trade. It is also the trip charge. It applies when we return to a job for an add-on ticket or to fix something that is not our fault or not part of our scope. The owner types it; Sub Admins see it. Nobody else sees it, and the crew never does.
+
+The platform comes with no amount. Until you type one, no trade has a minimum.
+
+1. Open Admin, **AI Estimating**, **Minimum Ticket And Trip Charge**. Every trade on the **Trades** list is shown.
+2. Type the dollar amount beside each trade that has a minimum: **Demolition**, **Framing & Drywall** and **Painting**. If Framing and Drywall are two trades on your list, type it on both.
+3. Leave a trade empty for no minimum. Typing 0 is the same as empty.
+4. Click **Save Minimums**. The card shows when it was last changed and by whom.
+
+- **Minimum Ticket / Trip Charge ($)** — 0 or more, with at most two decimals, and not above $100,000.
+- An archived trade stays on the card only while it holds an amount. Clear the amount and it leaves the card.
+
+What it does: on **Create Change Order** from an extra work ticket, **Revenue Change** starts at this amount when the crew hours work out to less. When they work out to more, the worked-out price stands. A ticket with several trades uses the highest minimum among them, once. A trade the estimating sheet does not price by the hour (Framing & Drywall and Painting today) starts at the minimum as a starting figure, and the office prices the hours. The office can always change the price on the form. The full steps are on the **Projects** help page, under **The Minimum Ticket / Trip Charge**.
+
+A change takes effect on the next ticket opened. A change order already created keeps the price it was created at.
 
 ### Production Rates From Finished Jobs (AI Estimating)
 
@@ -428,6 +448,7 @@ Estimate With AI keeps the plans, the instructions and the conversation in the A
 - Archive a record once it has history instead of deleting it. A record in use cannot be deleted. Why: projects, costs and payments still point to it.
 - Two records in one list cannot share a name. Why: people pick from these lists by name.
 - Only the owner sees and sets pay type and rate. Why: pay is private.
+- Only the owner sets the **Minimum Ticket / Trip Charge**, and the platform comes with none. Why: it is a company price; prices belong to the owner and are not built into the platform.
 - A subcontractor is verified only with a W-9 and a certificate of insurance that has not expired, or a workers comp exemption. An unverified one cannot be paid. Why: the company must not pay uninsured labor.
 - Only the owner can verify a subcontractor by hand. Why: paying without full papers is the owner's risk to take.
 - An employee is ready for the 1099 only with a W-9 and a verified address that matches it. When the W-9 name differs, the 1099 uses the W-9 name. Why: the forms must match what the IRS has.

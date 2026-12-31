@@ -71,6 +71,11 @@ test('what the AI could not find: the estimators are asked once a day, and the p
   await dd.findMissingDueDates(); await dd.findMissingDueDates();
   const asked = await q(`SELECT n.title, n.link FROM notifications n JOIN app_users u ON u.id=n.user_id WHERE u.email='est@x.net' AND n.title LIKE '%bid due date%'`);
   assert.equal(asked.length, 1); assert.match(asked[0].title, /need their bid due date|needs its bid due date/); assert.equal(asked[0].link, '#/estimating/bids');   // once a day
+  // no alert ever for a new lead: the New one is on the Update Due Dates list, but the alert counts only leads that were taken up
+  const taken = list.filter((x) => x.checkedAt && x.status !== 'New').length; assert.ok(taken >= 1 && taken < list.filter((x) => x.checkedAt).length); assert.equal(asked[0].title, `${taken} lead${taken === 1 ? ' needs its' : 's need their'} bid due date`);
+  await q(`DELETE FROM notifications WHERE title LIKE '%bid due date%'`); await q(`UPDATE opportunities SET status='New' WHERE due_date IS NULL`); await dd.findMissingDueDates();
+  assert.equal((await q(`SELECT count(*)::int AS n FROM notifications WHERE title LIKE '%bid due date%'`))[0].n, 0);   // every lead without a date is New: nobody is asked
+  await q(`UPDATE opportunities SET status='Reviewing' WHERE due_date IS NULL AND id <> $1`, [id]);
   // pasted page: only a quoted date counts
   answer = { found: true, date: '2026-12-12', time: '11:00', evidence: 'Due Date Dec 12, 2026 11:00 AM EST', source: 'invitation page' };
   let r = await call('POST', `/api/opportunities/${id}/due-from-page`, { text: 'Ulta Brandon · Bid Package · Due Date Dec 13, 2026' }, est); assert.equal(r.body.found, false);

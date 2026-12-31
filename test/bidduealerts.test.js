@@ -28,24 +28,28 @@ const mails = async (name) => (await q(`SELECT to_email FROM email_outbox WHERE 
 const sent = async (id) => (await q('SELECT kind, due_key FROM opportunity_due_alerts WHERE opportunity_id=$1 ORDER BY sent_at, kind', [id])).map((x) => `${x.kind} ${x.due_key}`);
 const at = (d) => new Date(d + 'T15:00:00Z');   // 10 or 11 in the morning, Eastern, on that day
 
-test('two days before the bid date: the estimator and the owner are alerted and emailed, once', async () => {
+test('two days before the bid date: the estimator and the owner are alerted in the platform, once, with no email of its own (it is in their daily alert email)', async () => {
   const l = await mk('Started', day(2), { estimator: estId, time: '14:00' });
   await bd.dueAlerts(); await bd.dueAlerts();
   for (const u of [estId, ownerId]) { const a = await alerts(u, l.name); assert.equal(a.length, 1); assert.equal(a[0].title, `Bid due in 2 days: ${l.name}`); assert.equal(a[0].link, '#/estimating/proposals');
     assert.equal(a[0].body, `Lakeside Builders: the bid is due ${day(2)} at 14:00 Eastern. The lead is Started and no proposal has been submitted.`); }
-  assert.deepEqual(await mails(l.name), ['est@x.net', 'owner@x.net']);
+  assert.deepEqual(await mails(l.name), []); assert.equal((await q(`SELECT count(*)::int AS n FROM notifications WHERE title LIKE '%' || $1 AND emailed_at IS NULL`, [l.name]))[0].n, 2);   // waiting for the next daily email
   assert.deepEqual(await sent(l.id), [`due2 ${day(2)}`]);
 });
 
-test('the day before the bid date, also on a lead nobody took up (in the platform only, no email); the owner alone when there is no estimator', async () => {
-  const l = await mk('New', day(1)); await bd.dueAlerts(); await bd.dueAlerts();
-  const a = await alerts(ownerId, l.name); assert.equal(a.length, 1); assert.equal(a[0].title, `Bid due tomorrow: ${l.name}`); assert.equal(a[0].link, '#/estimating/bids');
-  assert.equal((await alerts(estId, l.name)).length, 0); assert.deepEqual(await mails(l.name), []);   // New leads arrive in numbers: no email for them
+test('no alert ever for a new lead: not the day before its bid date and not the day before it closes; once it is taken up its alerts work, with nothing sent for the days it was New', async () => {
+  const l = await mk('New', day(1), { estimator: estId }), two = await mk('New', day(2)), c = await mk('New', day(-1)); await bd.dueAlerts(); await bd.dueAlerts();
+  for (const x of [l, two, c]) { for (const u of [ownerId, estId]) assert.deepEqual(await alerts(u, x.name), [], x.name); assert.deepEqual(await mails(x.name), []); assert.deepEqual(await sent(x.id), []); }   // nothing raised and nothing kept for later
+  assert.equal((await q(`SELECT count(*)::int AS n FROM notifications WHERE kind='estimating' AND link='#/estimating/bids'`))[0].n, 0);
+  // the lead with two days to go is taken up: tomorrow's alert comes as for any lead, and the one for today is the only one it gets today
+  await q(`UPDATE opportunities SET status='Reviewing' WHERE id=$1`, [two.id]); await bd.dueAlerts();
+  assert.deepEqual(await titles(ownerId, two.name), ['Bid due in 2 days']); assert.deepEqual(await sent(two.id), [`due2 ${day(2)}`]);
+  // taken up on the last day: the alert that is due now, and nothing for the day before
+  await q(`UPDATE opportunities SET status='Accepted' WHERE id=$1`, [l.id]); await bd.dueAlerts();
+  assert.deepEqual(await titles(estId, l.name), ['Bid due tomorrow']); assert.deepEqual(await titles(ownerId, l.name), ['Bid due tomorrow']); assert.equal((await alerts(ownerId, l.name))[0].link, '#/estimating/proposals');
+  // the owner alone when there is no estimator
   const r = await mk('Reviewing', day(1)); await bd.dueAlerts();
-  assert.equal((await alerts(ownerId, r.name)).length, 1); assert.deepEqual(await mails(r.name), ['owner@x.net']);   // taken up: the email goes out too
-  // the day before a New lead closes by itself: the same, an alert and no email
-  const c = await mk('New', day(-1)); await bd.dueAlerts();
-  assert.deepEqual(await titles(ownerId, c.name), ['Lead closes tomorrow']); assert.deepEqual(await mails(c.name), []);
+  assert.equal((await alerts(ownerId, r.name)).length, 1); assert.equal((await alerts(estId, r.name)).length, 0); assert.deepEqual(await mails(r.name), []);
 });
 
 test('a lead that is about to close a second time, under another rule and with the same bid date, is announced again', async () => {
@@ -77,7 +81,7 @@ test('the day before a lead closes by itself: one alert that says what happens a
   assert.equal(a[0].body, `Lakeside Builders: tomorrow (${day(1)}) the clean-up moves this lead from Reviewing to Declined: its bid due date has passed. To keep it, accept it or change its bid due date before then.`);
   a = await alerts(ownerId, w.name); assert.equal(a.length, 1);
   assert.equal(a[0].body, `Lakeside Builders: tomorrow (${day(1)}) the clean-up moves this lead from Accepted to Decided Not To Submit: no proposal was submitted within 5 days of the bid due date (${day(-4)}). To keep it, submit the proposal or change its bid due date before then.`);
-  assert.deepEqual(await mails(w.name), ['est@x.net', 'owner@x.net']);
+  assert.deepEqual(await mails(w.name), []);
   assert.deepEqual(await titles(ownerId, early.name), []); assert.deepEqual(await titles(ownerId, kept.name), []);
   // the alert follows the clean-up's own numbers: with the rule switched off nothing is said, and the next day the lead does close
   const off = await mk('Accepted', day(-4)); await bd.dueAlerts(new Date(), { expireOn: false }); assert.deepEqual(await titles(ownerId, off.name), []);
@@ -106,6 +110,6 @@ test('an estimator who is also the owner gets one alert, and one who has left ge
   const [{ id: goneId }] = await q(`INSERT INTO app_users(email,name,role,password_hash,active) VALUES ('gone@x.net','Gary Gone','Estimator','x',false) RETURNING id`);
   const mine = await mk('Accepted', day(2), { estimator: ownerId }), left = await mk('Accepted', day(2), { estimator: goneId });
   await bd.dueAlerts();
-  assert.equal((await alerts(ownerId, mine.name)).length, 1); assert.deepEqual(await mails(mine.name), ['owner@x.net']);
+  assert.equal((await alerts(ownerId, mine.name)).length, 1); assert.deepEqual(await mails(mine.name), []);
   assert.equal((await alerts(goneId, left.name)).length, 0); assert.equal((await alerts(ownerId, left.name)).length, 1);
 });

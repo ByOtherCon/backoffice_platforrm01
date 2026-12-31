@@ -53,7 +53,7 @@ import * as qbi from './qbImport.js';
 import * as acc from './access.js';
 import * as gl from './googleLogin.js';
 import * as lt from './loginTime.js';
-import { bootstrapOwner } from './bootstrap.js';
+import { bootstrapOwner, recoverOwner } from './bootstrap.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const SECURE = process.env.NODE_ENV === 'production';
@@ -63,6 +63,9 @@ const route = (method, pattern, handler, opts = {}) => routes.push({ ...opts, me
 const uuid = (v) => { if (!/^[0-9a-f-]{36}$/i.test(v)) throw new HttpError(404, 'Not found.'); return v; };
 const manage = (u) => { auth.requireRole(u, auth.MANAGE); };
 const adminOnly = (u) => { auth.requireRole(u, auth.SUPER); };
+// Owner only, with a plain message for office staff that says what to do instead (anyone else gets the usual refusal).
+const ownerOr = (u, msg) => { if (u && auth.MANAGE.includes(u.role) && !auth.SUPER.includes(u.role)) throw new HttpError(403, msg); auth.requireRole(u, auth.SUPER); };
+const OWNER_PAYS = 'Only the owner records a payment directly. Use Request Payment to send it for approval.';
 
 route('POST', '/api/login', async ({ body, res }) => {
   const { token, user } = await auth.login(body.email, body.password);
@@ -84,9 +87,10 @@ route('GET', '/api/me', async ({ user }) => { if (!user) throw new HttpError(401
 route('GET', '/api/access/options', async ({ user }) => { auth.requireRole(user, auth.SUPER); return acc.options(db.widgetList()); });
 
 route('POST', '/api/me/password', async ({ user, body }) => { if (!user) throw new HttpError(401, 'Sign in required.'); return pw.changeOwn(user, body.current, body.next); });
-route('POST', '/api/password/forgot', async ({ body }) => pw.requestReset(body.email));
-route('GET', '/api/password/reset/:token', async ({ params }) => pw.checkReset(params.token));
-route('POST', '/api/password/reset', async ({ body }) => pw.finishReset(body.token, body.password));
+// Reset links by email are switched off. The three routes stay, and stay public, so an old page or an old link gets a clear answer.
+route('POST', '/api/password/forgot', async () => pw.requestReset());
+route('GET', '/api/password/reset/:token', async () => pw.checkReset());
+route('POST', '/api/password/reset', async () => pw.finishReset());
 
 // Admin: master records
 const seen = (user) => ({ rates: auth.SUPER.includes(user.role), approver: auth.APPROVERS.includes(user.role) });   // pay rates: the owner only; the W-9 file: approvers
@@ -99,15 +103,9 @@ for (const kind of Object.keys(admin.KINDS)) {
 }
 route('GET', '/api/admin/users', async ({ user }) => { adminOnly(user); return admin.listUsers(); });
 route('POST', '/api/admin/users', async ({ user, body }) => { adminOnly(user); return admin.createUser(body); });
-route('PUT', '/api/admin/users/:id', async ({ user, body, params }) => { adminOnly(user); return admin.updateUser(uuid(params.id), body, user.id); });
+route('PUT', '/api/admin/users/:id', async ({ user, body, params }) => { adminOnly(user); return admin.updateUser(uuid(params.id), body, user); });
+route('GET', '/api/admin/password-resets', async ({ user }) => { adminOnly(user); return pw.listResets(); });   // owner only: every reset link ever asked for, read-only
 // Login time (Admin, Company): who is signed in and active now, and today's active hours per person. Super Admin and Sub Admin.
-// finished 2026 jobs, added from QuickBooks for revenue tracking (owner only)
-route('GET', '/api/admin/jobs-2026', async ({ user }) => { adminOnly(user); return (await import('./jobs2026.js')).list(); });
-route('POST', '/api/admin/jobs-2026/:key/add', async ({ user, params }) => { adminOnly(user); return (await import('./jobs2026.js')).add(String(params.key)); });
-route('GET', '/api/admin/vendor-bills-2026', async ({ user }) => { adminOnly(user); return (await import('./vendors2026.js')).list(); });
-route('POST', '/api/admin/vendor-bills-2026/:key/add', async ({ user, params }) => { adminOnly(user); return (await import('./vendors2026.js')).add(String(params.key)); });
-route('POST', '/api/admin/vendor-bills-2026/:key/place', async ({ user, params }) => { adminOnly(user); return (await import('./vendors2026.js')).place(String(params.key)); });
-route('PUT', '/api/admin/vendor-bills-2026/jobs/:key', async ({ user, params, body }) => { adminOnly(user); return (await import('./vendors2026.js')).pickJob(String(params.key), body?.projectId === 'general' ? 'general' : body?.projectId ? uuid(body.projectId) : null); });
 route('GET', '/api/admin/login-time', async ({ user }) => { auth.requireRole(user, auth.APPROVERS); return lt.today(); });
 
 // People who can be assigned estimating work: the owner, Sub Admins, and Estimators
@@ -170,11 +168,11 @@ route('DELETE', '/api/projects/:id/commitments/:cid', async ({ user, params }) =
 route('POST', '/api/projects/:id/commitments/:cid/bills', async ({ user, params, body }) => bl.addSubBill(write(user, params), uuid(params.cid), body));
 route('PUT', '/api/projects/:id/commitments/:cid/bills/:bid', async ({ user, params, body }) => bl.updateSubBill(write(user, params), uuid(params.cid), uuid(params.bid), body));
 route('DELETE', '/api/projects/:id/commitments/:cid/bills/:bid', async ({ user, params }) => { await bl.deleteSubBill(write(user, params), uuid(params.cid), uuid(params.bid), { approver: auth.APPROVERS.includes(user.role) }); return { ok: true }; });
-route('POST', '/api/projects/:id/sub-bills/:bid/payments', async ({ user, params, body }) => { auth.requireRole(user, auth.APPROVERS); await bl.addSubPayment(write(user, params), uuid(params.bid), body, { allowUnverified: user.role === 'Super Admin' && body?.confirmUnverified === true }); return { ok: true }; });
-route('POST', '/api/projects/:id/commitments/:cid/pay-without-invoice', async ({ user, params, body }) => { auth.requireRole(user, auth.APPROVERS); return bl.addPaymentWithoutInvoice(write(user, params), uuid(params.cid), body, { allowUnverified: user.role === 'Super Admin' && body?.confirmUnverified === true }); });
+route('POST', '/api/projects/:id/sub-bills/:bid/payments', async ({ user, params, body }) => { ownerOr(user, OWNER_PAYS); await bl.addSubPayment(write(user, params), uuid(params.bid), body, { allowUnverified: user.role === 'Super Admin' && body?.confirmUnverified === true }); return { ok: true }; });
+route('POST', '/api/projects/:id/commitments/:cid/pay-without-invoice', async ({ user, params, body }) => { ownerOr(user, OWNER_PAYS); return bl.addPaymentWithoutInvoice(write(user, params), uuid(params.cid), body, { allowUnverified: user.role === 'Super Admin' && body?.confirmUnverified === true }); });
 route('POST', '/api/projects/:id/commitments/:cid/request-without-invoice', async ({ user, params, body }) => ap.requestPaymentWithoutInvoice(user, write(user, params), uuid(params.cid), body));
 route('POST', '/api/projects/:id/sub-bills/:bid/payment-requests', async ({ user, params, body }) => ap.requestPayment(user, write(user, params), uuid(params.bid), body));
-route('PUT', '/api/projects/:id/sub-payments/:pid', async ({ user, params, body }) => { auth.requireRole(user, auth.APPROVERS); return bl.updateSubPayment(write(user, params), uuid(params.pid), body); });
+route('PUT', '/api/projects/:id/sub-payments/:pid', async ({ user, params, body }) => { auth.requireRole(user, auth.APPROVERS); return bl.updateSubPayment(write(user, params), uuid(params.pid), body, { owner: auth.SUPER.includes(user.role) }); });   // a Sub Admin corrects the date; only the owner changes the amount
 route('DELETE', '/api/projects/:id/sub-payments/:pid', async ({ user, params }) => { auth.requireRole(user, auth.APPROVERS); await bl.deleteSubPayment(write(user, params), uuid(params.pid)); return { ok: true }; });
 route('POST', '/api/supplier-invoices', async ({ user, body }) => { manage(user); const r = await bl.addSupplierInvoice(body); await va.creditAfter({ invoiceId: r.id }); return r; });
 route('GET', '/api/supplier-invoices/:id', async ({ user, params }) => { manage(user); return rc.getSupplierInvoice(uuid(params.id)); });
@@ -194,7 +192,8 @@ route('POST', '/api/supplier-invoices/:id/payments', async ({ user, params, body
 // Time clock. Employees sign in with a PIN (separate from office logins); the office sees and corrects entries.
 const emp = (u) => { if (!u || u.role !== 'Employee') throw new HttpError(401, 'Sign in with your PIN.'); return u.employeeId; };
 route('GET', '/api/clock/roster', async () => tc.roster());
-route('POST', '/api/clock/login', async ({ body, res }) => { const r = await tc.clockLogin(body.employeeId, body.pin); send(res, 200, { employee: r.employee }, { 'set-cookie': auth.sessionCookie(r.token, SECURE) }); return 'sent'; });
+// A starter PIN gives no sign-in and no cookie: the page shows Choose Your PIN and calls again with newPin. The message is for a page left open from before, which only shows the text.
+route('POST', '/api/clock/login', async ({ body, res }) => { const r = await tc.clockLogin(body.employeeId, body.pin, body.newPin); if (r.choosePin) { send(res, 409, { error: 'Close the Time Clock and open it again to choose your own PIN.', choosePin: true }); return 'sent'; } send(res, 200, { employee: r.employee }, { 'set-cookie': auth.sessionCookie(r.token, SECURE) }); return 'sent'; });
 // The same clock, from inside the platform, for a login that is linked to an employee (Admin → Company → Users & access).
 const myClock = (u) => { if (!u?.id) throw new HttpError(401, 'Sign in required.'); if (!u.linkedEmployeeId) throw new HttpError(403, 'Your login is not linked to a time clock employee. Ask the owner to link it.'); return u.linkedEmployeeId; };
 route('GET', '/api/me/clock/home', async ({ user }) => tc.clockHome(myClock(user)));
@@ -250,8 +249,8 @@ route('POST', '/api/admin/subcontractors/:id/folder', async ({ user, params }) =
 route('DELETE', '/api/admin/subcontractors/:id/documents/:cat', async ({ user, params }) => { manage(user); await cp.clearVendorDoc(uuid(params.id), decodeURIComponent(params.cat)); return { ok: true }; });
 route('POST', '/api/compliance/scan', async ({ user }) => { manage(user); const a = await cp.scan(), b = await cp.scanNtos(); return { ...a, ntos: b, ...(await cp.sendQueued()) }; });
 route('GET', '/api/payment-requests', async ({ req, user }) => { manage(user); const u = new URL(req.url, 'http://x').searchParams; return ap.listRequests({ status: u.get('status'), projectId: u.get('projectId') }); });
-route('POST', '/api/payment-requests/:id/approve', async ({ user, params, body }) => { auth.requireRole(user, auth.APPROVERS); await ap.approve(user, uuid(params.id), body); return { ok: true }; });
-route('POST', '/api/payment-requests/:id/reject', async ({ user, params, body }) => { auth.requireRole(user, auth.APPROVERS); await ap.reject(user, uuid(params.id), body.reason); return { ok: true }; });
+route('POST', '/api/payment-requests/:id/approve', async ({ user, params, body }) => { ownerOr(user, ap.OWNER_DECIDES); await ap.approve(user, uuid(params.id), body); return { ok: true }; });
+route('POST', '/api/payment-requests/:id/reject', async ({ user, params, body }) => { ownerOr(user, ap.OWNER_DECIDES); await ap.reject(user, uuid(params.id), body.reason); return { ok: true }; });
 route('POST', '/api/payment-requests/:id/pay', async ({ user, params, body }) => { manage(user); await ap.pay(user, uuid(params.id), body); return { ok: true }; });
 route('DELETE', '/api/payment-requests/:id', async ({ user, params }) => { manage(user); await ap.cancel(user, uuid(params.id)); return { ok: true }; });
 route('GET', '/api/notifications', async ({ user }) => { if (!user?.id) throw new HttpError(401, 'Sign in required.'); return cp.listNotifications(user.id); });
@@ -646,8 +645,8 @@ export const server = http.createServer(async (req, res) => {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
   if (!process.env.DATABASE_URL) { console.error('DATABASE_URL is not set.'); process.exit(1); }
-  bootstrapOwner().then((r) => console.log(r.created ? `Created the owner login for ${r.email}. Remove ADMIN_PASSWORD from the host settings now.` : r.reason.startsWith('Set ') ? r.reason : 'Owner login already set up.')).catch((e) => console.error('bootstrap failed', e.message));
-  server.listen(port, () => { console.log(`by Other Desk Platform on port ${port}`); bd.startScheduler(); sms.startScheduler(); setTimeout(() => import('./subVerify.js').then((m) => m.fileComplianceDocs()).then((r) => r.filed && console.log(`Filed ${r.filed} compliance document(s) in the Subcontractors folders.`)).catch((e) => console.error('compliance filing', e.message)), 30000); track.startScheduler(); esign.startScheduler(); bd.retierOnce().catch((e) => console.error('retier', e.message)); dc.backfillHashes().then((n) => n && console.log(`Fingerprinted ${n} saved file${n === 1 ? '' : 's'}.`)).catch((e) => console.error('fingerprint', e.message)); tc.ensureDefaultPins().then((n) => n && console.log(`Gave ${n} employee${n === 1 ? '' : 's'} the automatic time clock PIN (last 4 of the phone, else 0000).`)).catch((e) => console.error('default PINs', e.message)); setTimeout(() => folders.syncGcs(), 20000); setInterval(() => folders.syncGcs(), 3600000); setInterval(() => { qbo.status().then((st) => st.connected && st.connectedEnvironment === st.environment ? qbi.sync().then(() => qbc.sync()) : null).catch((e) => console.error('QuickBooks sync', e.message)); }, 3600000); setInterval(() => fu.closeDueCases().catch((e) => console.error('follow-up sweep', e.message)), 3600000); });
+  bootstrapOwner().then((r) => console.log(r.created ? `Created the owner login for ${r.email}. Remove ADMIN_PASSWORD from the host settings now.` : r.reason.startsWith('Set ') ? r.reason : 'Owner login already set up.')).then(() => recoverOwner()).then((r) => r.log && console.log(r.log)).catch((e) => console.error('bootstrap failed', e.message));
+  server.listen(port, () => { console.log(`by Other Desk Platform on port ${port}`); bd.startScheduler(); sms.startScheduler(); setTimeout(() => import('./subVerify.js').then((m) => m.fileComplianceDocs()).then((r) => r.filed && console.log(`Filed ${r.filed} compliance document(s) in the Subcontractors folders.`)).catch((e) => console.error('compliance filing', e.message)), 30000); track.startScheduler(); esign.startScheduler(); bd.retierOnce().catch((e) => console.error('retier', e.message)); dc.backfillHashes().then((n) => n && console.log(`Fingerprinted ${n} saved file${n === 1 ? '' : 's'}.`)).catch((e) => console.error('fingerprint', e.message)); tc.ensureDefaultPins().then((n) => n && console.log(`Gave ${n} employee${n === 1 ? '' : 's'} a starter time clock PIN (last 4 of the phone).`)).catch((e) => console.error('default PINs', e.message)); setTimeout(() => folders.syncGcs(), 20000); setInterval(() => folders.syncGcs(), 3600000); setInterval(() => { qbo.status().then((st) => st.connected && st.connectedEnvironment === st.environment ? qbi.sync().then(() => qbc.sync()) : null).catch((e) => console.error('QuickBooks sync', e.message)); }, 3600000); setInterval(() => fu.closeDueCases().catch((e) => console.error('follow-up sweep', e.message)), 3600000); });
   const watch = () => cp.scan().then(() => cp.scanNtos()).then(() => va.statementReminders()).then(() => cp.retryAlerts()).then(() => cp.sendQueued()).then(() => cp.purgeOld()).catch((e) => console.error('compliance scan failed', e.message));
   setTimeout(watch, 15_000); setInterval(watch, 6 * 3600_000);
   setTimeout(() => avs.compareMissing().then((r) => r.compared && console.log(`Compared ${r.compared} earlier submissions with the AI's proposals.`)).catch((e) => console.error('AI vs submitted backfill failed', e.message)), 20_000);

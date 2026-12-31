@@ -45,7 +45,7 @@ test('a time-clock session can use only the clock routes', async () => {
 });
 
 test('office-only areas stay closed to an estimator and a project manager who is on no project', async () => {
-  const mustBlock = /^(GET|POST|PUT|DELETE) \/api\/(admin\/(users|access)|quickbooks|access|ai|google|microsoft|sharepoint\/test)/;
+  const mustBlock = /^(GET|POST|PUT|DELETE) \/api\/(admin\/(users|access|password-resets)|quickbooks|access|ai|google|microsoft|sharepoint\/test)/;
   const leaks = [];
   for (const r of _routes) { if (!mustBlock.test(label(r)) || PUBLIC.has(label(r))) continue; for (const [who, c] of [['estimator', estCookie], ['project manager', pmCookie]]) { const s = await hit(r, c); if (![401, 403].includes(s)) leaks.push(`${who} ${s} ${label(r)}`); } }
   assert.deepEqual(leaks, [], leaks.join('\n'));

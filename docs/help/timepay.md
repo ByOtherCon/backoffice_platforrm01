@@ -70,7 +70,7 @@ The crew can change today and yesterday themselves on the Time Clock. For an old
 - **Jobsite**: an active project, or **Other jobsite…** for a site that is not a project.
 - **Jobsite Name**: only for Other. The name of the site, at least 2 characters.
 - **Where Is It?**: only for Other. The street and city, at least 5 characters.
-- **Date**: the day worked. It cannot be in the future.
+- **Date**: the day worked. It cannot be in the future. There is no limit on how far back it can be.
 - **Total Hours**: the hours for the day, more than 0 and up to 16.
 - **Hours By Trade (the last trade can take the rest)**: one row per trade. Pick the trade and type its hours. Leave the hours blank on the last row and it takes the rest of the day. Click **+ Another Trade** to add a row and **Remove** to take one off. For a project, the list shows that project's trades. For Other, it shows all trades. You may leave the trade empty; the hours then go to the project with no trade.
 - **Notes**: optional. Up to 1,000 characters.
@@ -84,7 +84,7 @@ The crew can change today and yesterday themselves on the Time Clock. For an old
 
 - **Employee**: shown, cannot be changed.
 - **Jobsite**: you can move the day to another project. A day at an Other site stays at that site.
-- **Date**: only for a day added by hand. A clocked day takes its date from **Clock In**.
+- **Date**: only for a day added by hand. It cannot be moved to a future date. A clocked day takes its date from **Clock In**.
 - **Clock In** and **Clock Out**: only for a clocked day. Clock Out must be after Clock In.
 - **Lunch (Hours)**: only for a clocked day. The unpaid lunch taken off the day.
 - **Total Hours**: only for a day added by hand. More than 0 and up to 24.
@@ -114,7 +114,8 @@ The crew can change today and yesterday themselves on the Time Clock. For an old
 - Daily-rate pay: a day at or over the full-day hours (6 unless changed) earns the full day rate; a shorter day earns half. Daily-rate people get no overtime. Why: that is how day-rate crew are paid.
 - Hours at Other sites count toward the week's hours, overtime and pay, but are not charged to any project. Why: the person was paid for that time even though it was not on a project.
 - Each week's pay is spread over the days and trades in proportion to the hours, to the cent. Why: every project and trade carries its fair share of the labor cost, and the rows add up to the pay exactly.
-- A day added by the office is more than 0 and up to 16 hours, and never in the future. Why: it must be a real day already worked.
+- A day added by the office is more than 0 and up to 16 hours, and never in the future. It can be as far back as needed. Changing the **Date** of a day added by hand follows the same rule: never a future date. Why: it must be a real day already worked.
+- A crew member can add a day by hand on the Time Clock only for today or the 14 days before it. An older day is added here by the office with **+ Add A Day**. This goes for office staff on their own **Time Clock** tab too. Why: older days may already be counted in pay, so the office adds those and the change is on record as made by the office.
 - When a crew member adds a day by hand on the Time Clock, the office gets an alert, **Day added by hand**, with the name, the date and the hours. The crew member cannot bring one date over 24 hours; the office can still enter what is needed. Why: a typed day goes straight to pay and job cost without a clock time behind it, so the office looks at each one.
 - The trades on a day must add up to the day's total, and only one trade can take "the rest". Why: labor cost is posted by trade, so every hour must go to one.
 - A changed day must total more than 0 and no more than 24 hours. Why: anything else is a mistake.

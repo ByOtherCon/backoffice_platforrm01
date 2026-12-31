@@ -15,22 +15,27 @@ The page is titled **Compliance & Approvals**. It has these cards, top to bottom
 
 ### Who Can Do What
 
-- **Super Admin** (the owner) and **Sub Admin** can approve and decline payment requests, send queued emails and retry failed ones.
-- **Exec Assistant** can record payments, cancel requests, add documents, update Notices to Owner and run the expiry check. An Exec Assistant cannot approve or decline.
+- **Super Admin** (the owner) is the only one who can approve and decline payment requests, whoever asked for them.
+- **Sub Admin** can record payments, cancel requests, send queued emails and retry failed ones. A Sub Admin cannot approve or decline, and asks for a payment the same way an Exec Assistant does.
+- **Exec Assistant** can record payments, cancel their own requests, add documents, update Notices to Owner and run the expiry check. An Exec Assistant cannot approve or decline.
 - A person who has Compliance turned on by the owner, but whose role does not normally have it, works here as an Exec Assistant does.
 - Only the owner sees crew pay in **1099 Information**.
 
 ### Payment Requests
 
-A payment to a subcontractor goes through three steps.
+Every subcontractor payment entered by anyone but the owner waits for the owner's approval. It goes through three steps.
 
-1. Someone asks for it from the project's **Costs & Payables** tab. The approvers get an alert.
-2. An approver clicks **Approve** or **Decline**. The person who asked gets an alert either way.
+1. Someone asks for it from the project's **Costs & Payables** tab. The owner gets an alert under **Alerts** and an email at the address the owner signs in with. Nobody else is alerted.
+2. The owner clicks **Approve** or **Decline**. The person who asked gets an alert either way.
 3. Once it is paid, someone clicks **Record Payment** and enters the date and check number.
 
-Each request shows the **Project**, **Subcontractor**, **Trade**, **Bill**, **Amount**, **Requested By** and **Status**. Requests waiting for approval are at the top, then approved ones, then the rest, newest first.
+The owner's own payments do not go through these steps: the owner records them at once with **Pay Now** or **Pay Without Invoice** on the project.
 
-- **Requested**: waiting for an approver.
+Payments to vendors (suppliers) are not covered by an approval step. They are recorded by the office as before.
+
+Each request shows the **Project**, **Subcontractor**, **Trade**, **Bill**, **Amount**, **Requested By** and **Status**. Under the bill you see the **Note For The Approver** the person typed, or, for a payment without an invoice, how it was paid and the explanation. Requests waiting for approval are at the top, then approved ones, then the rest, newest first.
+
+- **Requested**: waiting for the owner. Everyone but the owner sees **Waiting For The Owner** where the owner sees **Approve** and **Decline**.
 - **Approved**: ready to pay.
 - **Rejected**: declined. The reason shows under the status.
 - **Paid**: recorded as paid. The check or reference number shows under the status.
@@ -95,6 +100,8 @@ A payee is **Ready** when all three are true:
 
 ### Approve Or Decline A Payment
 
+Only the owner sees **Approve** and **Decline**.
+
 1. Find the request with status **Requested** in **Subcontractor Payment Approvals**.
 2. Click **Approve**, or click **Decline** to turn it down.
 3. For **Decline**, fill in the form and click **Decline**.
@@ -109,7 +116,7 @@ If the subcontractor is unverified, approval stops with a message saying why. On
 2. Click **Record Payment**.
 3. Fill in the form and click **Mark Paid**.
 
-- **Payment Date**: the date the payment was made. Required. Today is filled in.
+- **Payment Date**: the date the payment was made. Required. Today is filled in. For a payment without an invoice, the **Payment Date** typed on the request is filled in. Change it if the payment was made on another day.
 - **Check / Reference #**: the check or ACH number. Optional, up to 100 characters.
 
 The amount cannot be more than is left on the bill, or more than is free while part of the subcontract is held.
@@ -119,7 +126,7 @@ The amount cannot be more than is left on the bill, or more than is free while p
 1. Find a request that is **Requested** or **Approved**.
 2. Click **Cancel**.
 
-The request is removed. Only the person who asked for it, the owner or a Sub Admin can cancel it.
+The request is removed. Only the person who asked for it, the owner or a Sub Admin can cancel it, so **Cancel** shows only to them.
 
 ### Add Or Replace A Subcontractor Document
 
@@ -195,6 +202,8 @@ The full detail is in Reports. The **Detailed Report** buttons at the top of the
 
 The payment pays the vendor's oldest open bills first. Anything left over stays as a credit on the vendor's account and pays the next bills entered for that vendor. In a bill's Edit form, the part paid by such a payment is shown but cannot be changed there; to change it, delete the payment (Super Admin or Sub Admin) and enter it again.
 
+When that payment later shows on **QuickBooks Costs** as a New cost, choose **Ignore** for it there. The bill is already in Job Costing, so importing the payment to a job would count the cost twice. This applies to the 2026 vendor bills from before the platform that were still open, and to any bill entered here by hand.
+
 #### Add A Receipt
 
 - **Upload Receipt** — choose the receipt or invoice file. The AI reads it and the receipt form opens with this vendor already picked. Check each line and put it on a project and trade, or General, then save.
@@ -226,8 +235,10 @@ Set **Statement day** on the vendor in Admin, Vendors: the day of the month the 
 
 - A subcontractor without a W-9 and current insurance or exemption cannot be paid. This is checked when a payment is requested, approved and recorded. Why: it protects the company from uninsured work and 1099 problems.
 - Only the owner can go ahead with an unverified subcontractor, after answering **Proceed anyway?**. The payment notes that it was made while unverified. Why: the owner carries the risk, so the owner decides.
-- A request must be approved by someone other than the person who asked. The owner may approve their own. Why: two people see every payment.
-- Only the owner and Sub Admins can approve or decline. Why: approving payments is kept to the people trusted with company money.
+- Every subcontractor payment entered by anyone but the owner waits for the owner's approval. Only the owner approves or declines, whoever asked, and the owner may approve their own. A Sub Admin can no longer approve or decline. Why: the owner asked to be the one approval for every payment that is not the owner's own. Before, a request had to be approved by someone other than the person who asked, so that two people saw every payment.
+- The owner's own payments are recorded directly, with no request. Why: the owner is the one who approves.
+- Only the owner is alerted and emailed when a request is waiting. Why: nobody else can approve it, and the owner must know without opening the platform.
+- Payments to vendors (suppliers) have no approval step. Why: the approval rule was made for subcontractors; vendor payments are mostly records of bills and card charges already paid.
 - Only an approved request can be recorded as paid. Why: no money goes out before it is approved.
 - A decline needs a reason. Why: the person who asked needs to know what to fix.
 - Only the person who asked, the owner or a Sub Admin can cancel a request, and only before it is paid. Why: a paid request is part of the job's costs.

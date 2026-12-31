@@ -5,7 +5,7 @@ process.env.DATABASE_URL ||= 'postgres://bo_test:bo_test_pw@localhost/byother_te
 const { pool, q } = await import('../server/db.js');
 const { server } = await import('../server/index.js');
 const { hashPassword } = await import('../server/auth.js');
-const { todayEastern } = await import('../src/lib/estimating.ts');
+const { todayEastern, shift } = await import('../src/lib/estimating.ts');
 
 let base, owner, silvia, juliana, ids = {}, empA, empB, pid, ptDemo;
 const call = async (method, path, body, cookie) => { const r = await fetch(base + path, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) }, body: body ? JSON.stringify(body) : undefined }); const t = await r.text(); let b = null; try { b = t ? JSON.parse(t) : null; } catch { b = t; } return { status: r.status, body: b }; };
@@ -39,6 +39,8 @@ test('clock in and out from inside the platform: the same clock, tied to project
   assert.equal((await call('POST', '/api/me/clock/out', {}, silvia)).status, 200); assert.equal((await call('GET', '/api/me/clock/home', null, silvia)).body.open, null);
   assert.equal((await call('POST', '/api/me/clock/in', { projectId: pid, projectTradeId: ptDemo }, juliana)).status, 403);   // not linked
   const m = await call('POST', '/api/me/clock/manual', { date: todayEastern(), projectId: pid, projectTradeId: ptDemo, hours: 6, notes: 'Forgot to clock' }, silvia); assert.equal(m.status, 200, JSON.stringify(m.body));
+  const tooOld = await call('POST', '/api/me/clock/manual', { date: shift(todayEastern(), -15), projectId: pid, projectTradeId: ptDemo, hours: 6 }, silvia); assert.equal(tooOld.status, 400); assert.match(tooOld.body.error, /only for the last 14 days/);   // the same limit as the crew
+  assert.equal((await call('GET', '/api/me/clock/home', null, silvia)).body.manualFrom, shift(todayEastern(), -14));
   const labor = await q(`SELECT hours::float8 AS hours, rate::float8 AS rate FROM labor_entries WHERE employee_id=$1 AND project_trade_id=$2`, [empA, ptDemo]); assert.ok(labor.length >= 1); assert.ok(labor.reduce((n, l) => n + l.hours, 0) >= 6);   // it reaches the project's labor cost
   assert.equal((await call('GET', '/api/me/clock/home')).status, 401);
 });

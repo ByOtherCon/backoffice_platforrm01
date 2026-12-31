@@ -137,7 +137,10 @@ A cost marked "Looks like a non-project cost" is only a hint. Nothing is hidden 
 - A cost from a subcontractor cannot be imported here. Enter it on the project's Costs tab and choose **Ignore** for this one. Why: subcontractor bills need payment approvals and compliance checks.
 - A cost with a credit line, a line with no amount, or lines that add up to more than the total cannot be imported. Enter it by hand in Receipts & Supplier Invoices. Why: the import only handles plain charges.
 - A refund or credit from a vendor comes in as Ignored. Enter it by hand if it should reduce a project cost. Why: a credit is not a new cost.
+- A bill that is already on the platform (for example a 2026 vendor bill from before the platform) and is paid later shows on **QuickBooks Costs** as a New cost when the payment reaches QuickBooks. Choose **Ignore** for it, then enter the payment with **Record Payment** on Compliance, **Vendor Balances**. Do not import it to a job. Why: the bill is already in Job Costing, so importing its payment would count the same cost twice.
 - An imported cost cannot be hidden. Why: it is already in Job Costing.
 - Payments are added automatically, even after the import. Why: a payment is a fact, not a judgement.
+- A balance that shows on a finished job the GC already paid is closed by recording the GC's payment in QuickBooks. It arrives here at the next sync. Type a payment by hand on the project only when QuickBooks will never have it. Why: a payment typed by hand blocks the real QuickBooks payment when it arrives later, and blocks **Update From QuickBooks**.
+- Some finished 2026 jobs that the GC paid in full carry a payout: the open amount recorded as paid in December 2026. When the real payment for such an invoice arrives from QuickBooks, it takes the payout's place and the rest stays paid. Why: the invoice must never show as paid twice.
 - The connection expires after about 100 days without use. The owner then reconnects QuickBooks in Admin. Why: Intuit stops allowing access.
 - The list shows up to 300 invoices or 500 costs. Use **Search** to narrow it. Why: long lists load slowly.

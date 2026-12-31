@@ -259,7 +259,7 @@ export const deleteSubBill = (projectId, commitmentId, id, { approver = true } =
   await assertValid(t, projectId);
 });
 // Records a vendor payment inside a transaction. Compliance (W-9 + valid insurance) and the held final payment are enforced here,
-// so every path that pays a vendor (direct entry by an approver, or an approved request) obeys the same rules.
+// so every path that pays a subcontractor (direct entry by the owner, or an approved request) obeys the same rules.
 export async function recordSubPayment(t, projectId, billId, amount, date, how = {}) {
   await lockProjects(t, [projectId]);   // take turns with anyone else paying or billing on this project
   const [bill] = await t(`SELECT si.amount, si.id, sc.subcontractor_id, sc.hold_amount, sc.hold_released,
@@ -269,7 +269,7 @@ export async function recordSubPayment(t, projectId, billId, amount, date, how =
     FROM sub_invoices si JOIN sub_commitments sc ON sc.id=si.commitment_id WHERE si.id=$1 AND sc.project_id=$2`, [billId, projectId]);
   if (!bill) throw new HttpError(404, 'Bill not found.');
   const bypass = await assertCanPay(t, bill.subcontractor_id, undefined, { allowUnverified: !!how.allowUnverified });
-  if (bypass) how = { ...how, memo: [how.memo, `Paid while unverified (${bypass.blockers.join('; ')}); the Super Admin chose to proceed.`].filter(Boolean).join(' | ') };
+  if (bypass && !how.correction) how = { ...how, memo: [how.memo, `Paid while unverified (${bypass.blockers.join('; ')}); the Super Admin chose to proceed.`].filter(Boolean).join(' | ') };
   if (toCents(bill.paid_bill) + toCents(amount) > toCents(bill.amount)) throw bad('That is more than is left on this bill.');
   const open = r2(Number(bill.invoiced) - Number(bill.paid_all));
   const available = r2(open - (bill.hold_released ? 0 : Math.min(Number(bill.hold_amount), open)));
@@ -404,18 +404,21 @@ export async function updateSubBill(projectId, commitmentId, id, b) {
 }
 // A payment to a subcontractor: date and amount. It is recorded again through the same rules as a new payment (the bill, the
 // contract, the held final payment), so an edit can never get around them. Correcting a past payment does not need the paperwork
-// check that gates new money going out.
-export async function updateSubPayment(projectId, payId, b) {
+// check that gates new money going out, and adds no "chose to proceed" note: nobody chose anything, a date or amount was put right.
+// Only the owner changes the amount (otherwise a small approved payment could be made a large one by one person); a Sub Admin corrects the date.
+export async function updateSubPayment(projectId, payId, b, { owner = false } = {}) {
   const amount = money(b.amount, 'Amount'); if (!(amount > 0)) throw bad('Amount must be greater than zero.');
   const date = dateStr(b.date, 'Payment date', true);
   return run(async (t) => {
     await lockProjects(t, [projectId]);
     const [p] = await t(`SELECT sp.* FROM sub_payments sp JOIN sub_invoices si ON si.id=sp.sub_invoice_id JOIN sub_commitments sc ON sc.id=si.commitment_id WHERE sp.id=$1 AND sc.project_id=$2`, [payId, projectId]);
     if (!p) throw new HttpError(404, 'Payment not found.');
+    const changed = toCents(amount) !== toCents(Number(p.amount));
+    if (changed && !owner) throw new HttpError(403, 'Only the owner changes the amount of a recorded payment. You can correct its date. To pay more, send a new request.');
     const asked = (await t('SELECT id FROM payment_requests WHERE sub_payment_id=$1', [payId])).map((r) => r.id);   // the request this payment paid: it follows the corrected payment
     await t('DELETE FROM sub_payments WHERE id=$1', [payId]);
-    const id = await recordSubPayment(t, projectId, p.sub_invoice_id, amount, date, { method: p.method, memo: p.memo, allowUnverified: true });
-    if (asked.length) await t('UPDATE payment_requests SET sub_payment_id=$2, paid_date=$3 WHERE id = ANY($1::uuid[])', [asked, id, date]);
+    const id = await recordSubPayment(t, projectId, p.sub_invoice_id, amount, date, { method: p.method, memo: p.memo, allowUnverified: true, correction: true });
+    if (asked.length) await t('UPDATE payment_requests SET sub_payment_id=$2, paid_date=$3, amount=$4 WHERE id = ANY($1::uuid[])', [asked, id, date, amount]);   // the request shows what was really paid
     if (p.qb_payment_id) await t('UPDATE sub_payments SET qb_payment_id=$2 WHERE id=$1', [id, p.qb_payment_id]);
     return { id };
   });

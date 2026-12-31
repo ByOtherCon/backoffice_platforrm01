@@ -201,6 +201,29 @@ test('review fixes: stuck and double-counted lines, payment shares in the bill e
   assert.ok((await balances()).balance < 0); assert.equal(vb.totalOwed, 0);
 });
 
+// These used to be checked only through the 2026 catch-up import, which is gone; the bills it added are still there, so the rules stay checked.
+test('Personal is its own line and not company overhead; an inactive project says so; a vendor paid in full this year stays listed', async () => {
+  const year = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric' }).format(new Date());
+  const [{ id: gc }] = await q('SELECT id FROM gcs LIMIT 1');
+  const [{ id: old }] = await q(`INSERT INTO projects(name,gc_id,client,address,active) VALUES ('Maple Court Fit-Out',$1,'C','A',false) RETURNING id`, [gc]);
+  const bill = async (supplier, ref, total, where, paid = 0) => {
+    const [{ id }] = await q(`INSERT INTO supplier_invoices(supplier_id,reference,invoice_date,total,source) VALUES ($1,$2,$3,$4,'Import') RETURNING id`, [supplier, ref, `${year}-02-10`, total]);
+    await q('INSERT INTO supplier_allocations(supplier_invoice_id,project_id,overhead_category,amount) VALUES ($1,$2,$3,$4)', [id, where.projectId ?? null, where.overhead ?? null, total]);
+    if (paid) await q('INSERT INTO supplier_payments(supplier_invoice_id,paid_date,amount) VALUES ($1,$2,$3)', [id, `${year}-03-01`, paid]);
+  };
+  const [{ id: depot }] = await q(`INSERT INTO suppliers(name,provider_type) VALUES ('Corner Hardware Co','Materials') RETURNING id`);
+  await bill(depot, 'CH-1', 120.5, { overhead: 'Personal' }); await bill(depot, 'CH-2', 80, { overhead: 'Other' }); await bill(depot, 'CH-3', 300, { projectId: old }, 100);
+  const [{ id: paidUp }] = await q(`INSERT INTO suppliers(name,provider_type) VALUES ('Paidup Drywall Supply','Materials') RETURNING id`);   // no limit, no statement day
+  await bill(paidUp, 'PD-1', 900, { projectId: old }, 900);
+  const vb = (await call('GET', '/api/compliance/vendor-balances', null, asst)).body, v = vb.vendors.find((x) => x.id === depot), done = vb.vendors.find((x) => x.id === paidUp);
+  assert.equal(v.owed, 400.5);
+  assert.deepEqual(v.byProject.map((w) => [w.name, w.state, w.billed, w.paid, w.owed]), [['Maple Court Fit-Out', 'Inactive', 300, 100, 200], ['Personal', null, 120.5, 0, 120.5], ['General', null, 80, 0, 80]]);   // most owed first
+  assert.ok(done, 'a vendor paid in full stays on Vendor Balances'); assert.deepEqual([done.owed, done.balance, done.creditLimit, done.paidThisYear], [0, 0, null, 900]);
+  assert.deepEqual(done.byProject.map((w) => [w.name, w.state, w.billed, w.paid, w.owed]), [['Maple Court Fit-Out', 'Inactive', 900, 900, 0]]);
+  const oh = (await call('GET', '/api/overhead', null, owner)).body;   // personal purchases are not company overhead
+  assert.ok(Array.isArray(oh.actualSpendThisYear) && !oh.actualSpendThisYear.some((x) => x.category === 'Personal'));
+  assert.ok(oh.actualSpendThisYear.find((x) => x.category === 'Other').amount >= 80);
+});
 test('Admin, Help: the how-to pages and the release notes are served to signed-in people', async () => {
   assert.equal((await call('GET', '/api/help')).status, 401);
   const d = (await call('GET', '/api/help', null, asst)).body;

@@ -244,7 +244,7 @@ export async function importInvoice(invoiceId, b) {
       }
     }
     await t(`UPDATE qb_invoices SET status='Imported', project_id=$2, imported_at=now(), imported_total=$3, imported_sig=$4, hold=false, message=NULL WHERE id=$1`, [invoiceId, projectId, inv.total, sigOf(inv)]);
-    if (inv.customer_id && b.rememberCustomer !== false) await t(`INSERT INTO qb_customer_map(qb_customer_id,customer_name,project_id) VALUES ($1,$2,$3) ON CONFLICT (qb_customer_id) DO UPDATE SET project_id=$3, customer_name=$2`, [inv.customer_id, inv.customer_name, projectId]);
+    if (inv.customer_id) await t(`INSERT INTO qb_customer_map(qb_customer_id,customer_name,project_id) VALUES ($1,$2,$3) ON CONFLICT (qb_customer_id) DO UPDATE SET project_id=$3, customer_name=$2`, [inv.customer_id, inv.customer_name, projectId]);
     // the contract's schedule: a tentative line for exactly this amount is now invoiced
     const [sch] = await t(`SELECT id FROM invoice_schedule WHERE project_id=$1 AND status='Tentative' AND amount IS NOT NULL AND abs(amount-$2)<0.005 ORDER BY seq LIMIT 1`, [projectId, inv.total]);
     if (sch) await t(`UPDATE invoice_schedule SET status='Invoiced', client_invoice_id=$2 WHERE id=$1`, [sch.id, rowIds[0].id]);
@@ -257,8 +257,8 @@ export async function importInvoice(invoiceId, b) {
 async function applyPayments(t, qbInvoiceId, rowIds) {
   let n = 0;
   const pays = await t(`SELECT * FROM qb_payments WHERE invoice_qb_id=$1 AND NOT imported ORDER BY paid_date FOR UPDATE`, [qbInvoiceId]);
-  // A finished job recorded as paid in full (Admin, 2026 Jobs From QuickBooks) gives way to the real QuickBooks payment; whatever is still
-  // open after it stays paid out.
+  // A payout (recorded in December 2026 for the finished jobs that were paid in full) gives way to the real QuickBooks payment; whatever is
+  // still open after it stays paid out. Nothing creates new payouts any more: this only serves the ones already there.
   const payout = pays.length && rowIds.length ? await t(`DELETE FROM client_payments WHERE client_invoice_id = ANY($1::uuid[]) AND qb_payment_id LIKE 'payout:%' RETURNING client_invoice_id, paid_date::text AS paid_date`, [rowIds.map((r) => r.id)]) : [];
   for (const p of pays) {
     const parts = spreadPayment(Number(p.amount), rowIds.map((r) => Number(r.amount)));

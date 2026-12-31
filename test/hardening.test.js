@@ -9,6 +9,7 @@ Object.assign(process.env, { PUBLIC_URL: 'https://desk.example.test', GOOGLE_CLI
 const { pool, q } = await import('../server/db.js');
 const { server } = await import('../server/index.js');
 const { hashPassword } = await import('../server/auth.js');
+const { todayEastern, shift } = await import('../src/lib/estimating.ts');
 const bd = await import('../server/bids.js');
 const qbo = await import('../server/quickbooks.js');
 const cal = await import('../server/calendar.js');
@@ -30,7 +31,7 @@ before(async () => {
   await new Promise((r) => server.listen(0, r)); base = `http://localhost:${server.address().port}`;
   owner = await login('owner@x.net'); asst = await login('asst@x.net'); est = await login('est@x.net'); pm = await login('pm@x.net');
   emp = (await call('POST', '/api/admin/employees', { name: 'Alex', hourly_rate: 22 }, owner)).body;
-  await call('PUT', `/api/admin/employees/${emp.id}/pin`, { pin: '4821' }, owner);
+  await call('PUT', `/api/admin/employees/${emp.id}/pin`, { pin: '9153' }, owner); await call('POST', '/api/clock/login', { employeeId: emp.id, pin: '9153', newPin: '4821' });   // the office gives a starter; the employee chooses their own PIN
 });
 after(async () => { server.close(); await pool.end(); });
 const setAccess = (who, access) => call('PUT', `/api/admin/users/${ids[who]}`, { access }, owner);
@@ -172,10 +173,13 @@ test('a connection is finished only by the person who started it, and only for t
 });
 
 test('a day an employee types in is capped at 24 hours for the date and the office is told', async () => {
-  const c = (await call('POST', '/api/clock/login', { employeeId: emp.id, pin: '4821' })).cookie, [pt] = await q('SELECT id FROM project_trades WHERE project_id=$1', [pid]), day = (h) => ({ date: '2026-11-03', hours: h, projectId: pid, projectTradeId: pt.id });
+  const c = (await call('POST', '/api/clock/login', { employeeId: emp.id, pin: '4821' })).cookie, [pt] = await q('SELECT id FROM project_trades WHERE project_id=$1', [pid]), recent = shift(todayEastern(), -3), day = (h) => ({ date: recent, hours: h, projectId: pid, projectTradeId: pt.id });
   const first = await call('POST', '/api/clock/manual', day(10), c); assert.equal(first.status, 200, JSON.stringify(first.body));
-  const [n] = await q(`SELECT title, body FROM notifications WHERE kind='time' AND user_id=$1 AND title LIKE 'Day added by hand:%'`, [ids.asst]); assert.match(n.title, /Alex, 2026-11-03/); assert.match(n.body, /10 hours, on a project/);
+  const [n] = await q(`SELECT title, body FROM notifications WHERE kind='time' AND user_id=$1 AND title LIKE 'Day added by hand:%'`, [ids.asst]); assert.equal(n.title, `Day added by hand: Alex, ${recent}`); assert.match(n.body, /10 hours, on a project/);
   assert.equal((await call('POST', '/api/clock/manual', day(10), c)).status, 200);
   const third = await call('POST', '/api/clock/manual', day(5), c); assert.equal(third.status, 400); assert.match(third.body.error, /more than 24 hours/);
   assert.equal((await call('POST', '/api/time/entries', { employeeId: emp.id, ...day(5) }, owner)).status, 200);   // the office can still enter what it needs to
+  // an employee adds a day only for the last 14 days; an older one is refused, and the office adds it instead
+  const older = { ...day(8), date: shift(todayEastern(), -15) }, refused = await call('POST', '/api/clock/manual', older, c); assert.equal(refused.status, 400); assert.match(refused.body.error, /only for the last 14 days/);
+  assert.equal((await call('POST', '/api/time/entries', { employeeId: emp.id, ...older }, owner)).status, 200);
 });

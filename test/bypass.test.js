@@ -26,7 +26,7 @@ after(async () => { server.close(); await pool.end(); });
 test('an unverified subcontractor cannot be paid by anyone, until the Super Admin confirms; then it goes through and is noted', async () => {
   const pay = (body, who) => call('POST', `/api/projects/${pid}/sub-bills/${bill}/payments`, { date: '2026-11-10', amount: 1000, ...body }, who);
   const stop = await pay({}, owner); assert.equal(stop.status, 409); assert.match(stop.body.error, /unverified subcontractor and cannot be paid/);   // the form shows this and asks "Proceed anyway?"
-  assert.equal((await pay({ confirmUnverified: true }, subadmin)).status, 409);   // a Sub Admin cannot bypass it, whatever the request says
+  assert.equal((await pay({ confirmUnverified: true }, subadmin)).status, 403);   // a Sub Admin cannot pay directly at all, so cannot bypass it, whatever the request says
   assert.equal((await pay({ confirmUnverified: true }, office)).status, 403);
   assert.equal((await pay({ confirmUnverified: 'yes' }, owner)).status, 409);       // only a real true counts
   const ok = await pay({ confirmUnverified: true }, owner); assert.equal(ok.status, 200, JSON.stringify(ok.body));
@@ -36,7 +36,7 @@ test('an unverified subcontractor cannot be paid by anyone, until the Super Admi
 test('the same applies to paying with no invoice and to approving or paying a request', async () => {
   const body = { method: 'Cash', date: '2026-11-10', amount: 500, explanation: 'Cash on site' };
   assert.equal((await call('POST', `/api/projects/${pid}/commitments/${cid}/pay-without-invoice`, body, owner)).status, 409);
-  assert.equal((await call('POST', `/api/projects/${pid}/commitments/${cid}/pay-without-invoice`, { ...body, confirmUnverified: true }, subadmin)).status, 409);
+  assert.equal((await call('POST', `/api/projects/${pid}/commitments/${cid}/pay-without-invoice`, { ...body, confirmUnverified: true }, subadmin)).status, 403);
   assert.equal((await call('POST', `/api/projects/${pid}/commitments/${cid}/pay-without-invoice`, { ...body, confirmUnverified: true }, owner)).status, 200);
   // an assistant's request for an unverified subcontractor is refused outright; once they are verified a request goes through and the owner approves it
   assert.equal((await call('POST', `/api/projects/${pid}/sub-bills/${bill}/payment-requests`, { amount: 100 }, office)).status, 409);
@@ -44,7 +44,7 @@ test('the same applies to paying with no invoice and to approving or paying a re
   const r = await call('POST', `/api/projects/${pid}/sub-bills/${bill}/payment-requests`, { amount: 100 }, office); assert.equal(r.status, 200);
   await q(`UPDATE subcontractors SET verified_override=false`);   // verification lapses before it is approved
   assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/approve`, {}, owner)).status, 409);
-  assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/approve`, { confirmUnverified: true }, subadmin)).status, 409);
+  assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/approve`, { confirmUnverified: true }, subadmin)).status, 403);   // only the owner approves
   assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/approve`, { confirmUnverified: true }, owner)).status, 200);
   assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/pay`, { date: '2026-11-11' }, office)).status, 409);   // the assistant records it: still blocked
   assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/pay`, { date: '2026-11-11', confirmUnverified: true }, owner)).status, 200);

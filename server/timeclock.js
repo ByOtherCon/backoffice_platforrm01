@@ -36,38 +36,73 @@ const miles = (a, b, c, d) => { const R = 3958.8, rad = (x) => (x * Math.PI) / 1
 
 // ------------------------------------------------------------------ PIN sign-in
 export const roster = () => q('SELECT id, name FROM employees WHERE active AND pin_hash IS NOT NULL ORDER BY name');
+// A PIN the office or the platform gives is a starter: it only leads to Choose Your PIN, and the PIN chosen there is never seen by the office.
+// Refused everywhere: one digit repeated (0000, 777777) and digits in a row up or down (1234, 4321, 7890, 0987).
+const digits = (v) => String(v || '').replace(/\D/g, '');
+export const weakPin = (pin) => { const d = [...String(pin)].map(Number), step = (n) => d.every((x, i) => !i || (x - d[i - 1] + 10) % 10 === n); return step(0) || step(1) || step(9); };
+const WEAK = 'Choose a different PIN: not one digit repeated, not digits in a row like 1234, not the end of your phone number, and not the starter PIN you just used.';
+const endClockSessions = (employeeId) => q('DELETE FROM sessions WHERE employee_id=$1', [employeeId]);
+// The office types a starter (new person, forgotten PIN, a name someone else took). A reset also ends that employee's open Time Clock sign-ins.
 export async function setPin(employeeId, pin) {
-  if (!/^\d{4,8}$/.test(String(pin || ''))) throw bad('A PIN is 4 to 8 digits.');
-  const r = await q('UPDATE employees SET pin_hash=$2, pin_default=false, pin_failed=0, pin_locked_until=NULL WHERE id=$1 RETURNING id', [employeeId, await hashPassword(String(pin))]);
+  if (typeof pin !== 'string' || !/^\d{4,8}$/.test(pin)) throw bad('A PIN is 4 to 8 digits.');
+  if (weakPin(pin)) throw bad('Choose a different starter PIN: not one digit repeated and not digits in a row like 1234.');
+  const r = await q('UPDATE employees SET pin_hash=$2, pin_starter=true, pin_default=false, pin_failed=0, pin_locked_until=NULL WHERE id=$1 RETURNING id', [employeeId, await hashPassword(pin)]);
   if (!r.length) throw new HttpError(404, 'Employee not found.');
+  await endClockSessions(employeeId);
 }
-// Until the office sets one, a PIN is the last 4 digits of the employee's phone number, or 0000 when there is no number.
-export const defaultPin = (phone) => { const d = String(phone || '').replace(/\D/g, ''); return d.length >= 4 ? d.slice(-4) : '0000'; };
+// The automatic starter is the last 4 digits of the phone number. No usable phone (fewer than 4 digits, or the last 4 are a refused PIN) = no starter: 0000 is never given.
+export const defaultPin = (phone) => { const d = digits(phone).slice(-4); return d.length === 4 && !weakPin(d) ? d : ''; };
+// force = the office pressed Use The Last 4 Of The Phone (a reset). Without it this runs on every Add and Edit save, and must never take a PIN away.
 export async function applyDefaultPin(employeeId, { force = false } = {}) {
   const [e] = await q('SELECT id, phone, pin_hash, pin_default FROM employees WHERE id=$1', [employeeId]); if (!e) throw new HttpError(404, 'Employee not found.');
-  if (!force && e.pin_hash && !e.pin_default) return false;   // someone chose a PIN: never replaced by the automatic one
-  await q('UPDATE employees SET pin_hash=$2, pin_default=true, pin_failed=0, pin_locked_until=NULL WHERE id=$1', [e.id, await hashPassword(defaultPin(e.phone))]); return true;
+  if (!force && e.pin_hash && !e.pin_default) return false;   // a typed starter or the person's own PIN: never replaced by the automatic one
+  const pin = defaultPin(e.phone);
+  if (!pin) {
+    if (force) throw bad('There is no phone number on file. Type a starter PIN, or add the phone number first.');
+    // The phone was taken off: the starter in use stays. Unless it is the old 0000 it no longer follows a phone, so the Employees card stops calling it Starter 0000.
+    if (e.pin_hash && e.pin_default && digits(e.phone).length < 4 && !(await verifyPassword('0000', e.pin_hash))) await q('UPDATE employees SET pin_default=false, pin_starter=true WHERE id=$1', [e.id]);
+    return false;
+  }
+  await q('UPDATE employees SET pin_hash=$2, pin_starter=true, pin_default=true, pin_failed=0, pin_locked_until=NULL WHERE id=$1', [e.id, await hashPassword(pin)]);
+  if (force) await endClockSessions(e.id);
+  return true;
 }
 export async function ensureDefaultPins() { let n = 0; for (const e of await q('SELECT id FROM employees WHERE pin_hash IS NULL')) if (await applyDefaultPin(e.id)) n++; return n; }
-export async function clockLogin(employeeId, pin) {
+// One sign-in, used twice by a person on a starter: first with the starter alone (answer: choose a PIN, no sign-in), then with the starter
+// and the PIN they chose. A person who already has their own PIN signs in as always, and a new PIN sent with it is ignored.
+export async function clockLogin(employeeId, pin, newPin) {
   const wrong = () => new HttpError(401, 'That name or PIN is not right.');
   if (!/^[0-9a-f-]{36}$/i.test(String(employeeId))) throw wrong();
   // The try is counted before the PIN is checked, in one statement: guesses sent at the same moment each take a turn, so they cannot all
   // be checked before the lock is written. A count left from an earlier lock starts again at 1 once that lock has run out.
   const [e] = await q(`UPDATE employees SET pin_failed = CASE WHEN pin_failed >= 5 THEN 1 ELSE pin_failed + 1 END,
       pin_locked_until = CASE WHEN pin_failed = 4 THEN now() + interval '15 minutes' ELSE NULL END
-    WHERE id=$1 AND active AND pin_hash IS NOT NULL AND (pin_locked_until IS NULL OR pin_locked_until <= now()) RETURNING id, name, pin_hash, pin_failed`, [employeeId]);
+    WHERE id=$1 AND active AND pin_hash IS NOT NULL AND (pin_locked_until IS NULL OR pin_locked_until <= now()) RETURNING id, name, phone, pin_hash, pin_failed, pin_starter, pin_default`, [employeeId]);
   if (!e) {
     if ((await q('SELECT 1 FROM employees WHERE id=$1 AND active AND pin_hash IS NOT NULL', [employeeId])).length) throw new HttpError(429, 'Too many wrong PINs. Ask the office to reset it, or try again in 15 minutes.');
     throw wrong();
   }
+  pin = typeof pin === 'string' ? pin : '';
   let ok;
-  try { ok = await oneAtATime(() => verifyPassword(String(pin || ''), e.pin_hash)); }
+  try { ok = await oneAtATime(() => verifyPassword(pin, e.pin_hash)); }
   catch (err) { if (err instanceof HttpError && err.status === 429) await q('UPDATE employees SET pin_failed=GREATEST(pin_failed-1,0), pin_locked_until=NULL WHERE id=$1', [e.id]); throw err; }   // busy: the PIN was not looked at, so the try is given back
   if (!ok) throw wrong();
   await q('UPDATE employees SET pin_failed=0, pin_locked_until=NULL WHERE id=$1', [e.id]);
+  let hash = e.pin_hash;
+  // Either flag makes it a starter: a program from before this change (still running for a minute during an update) only knows pin_default.
+  if (e.pin_starter || e.pin_default) {
+    if (newPin === undefined || newPin === null || newPin === '') return { choosePin: true };   // right starter: no sign-in yet
+    if (typeof newPin !== 'string' || !/^\d{4,8}$/.test(newPin)) throw bad('A PIN is 4 to 8 digits.');
+    if (weakPin(newPin) || newPin === pin || digits(e.phone).endsWith(newPin)) throw bad(WEAK);   // not a wrong try: the count was cleared above
+    // Saved only if the starter is still the one just checked: two phones choosing at the same second leave one winner.
+    const saved = await q('UPDATE employees SET pin_hash=$3, pin_starter=false, pin_default=false WHERE id=$1 AND pin_hash=$2 AND (pin_starter OR pin_default) RETURNING pin_hash', [e.id, e.pin_hash, await hashPassword(newPin)]);
+    if (!saved.length) throw wrong();
+    hash = saved[0].pin_hash;
+  }
   const token = crypto.randomBytes(32).toString('base64url');
-  await q(`INSERT INTO sessions(token_hash,employee_id,expires_at) VALUES ($1,$2, now() + interval '14 hours')`, [crypto.createHash('sha256').update(token).digest('hex'), e.id]);
+  // Signed in only while the PIN is still the one that was checked: a reset by the office in the same second waits for this, then ends the sign-in.
+  await tx(async (t) => { const [still] = await t('SELECT 1 FROM employees WHERE id=$1 AND active AND pin_hash=$2 FOR UPDATE', [e.id, hash]); if (!still) throw wrong();
+    await t(`INSERT INTO sessions(token_hash,employee_id,expires_at) VALUES ($1,$2, now() + interval '14 hours')`, [crypto.createHash('sha256').update(token).digest('hex'), e.id]); });
   return { token, employee: { id: e.id, name: e.name } };
 }
 
@@ -95,6 +130,9 @@ export async function rebuildLabor(t, employeeId, anyDate) {
 const SITE = `COALESCE(p.name, 'Other: ' || te.other_name)`;
 const hmStr = (d) => (d ? new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }).format(new Date(d)) : null);
 const editableFrom = () => shift(todayEastern(), -1);   // an employee can change today and yesterday; older days go to the office
+const MANUAL_BACK_DAYS = 14;   // an employee can add a day by hand for today or this many days before it; older days may already be counted in pay, so the office adds those
+const manualFrom = () => shift(todayEastern(), -MANUAL_BACK_DAYS);
+const dayName = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });   // "Thu, Dec 17"
 const tradeNames = async (t, ids) => new Map((ids.length ? await t('SELECT id, name FROM trades WHERE id = ANY($1::uuid[])', [ids]) : []).map((x) => [x.id, x.name]));
 export async function clockHome(employeeId) {
   const [emp] = await q('SELECT id, name, pay_type, hourly_rate, position FROM employees WHERE id=$1', [employeeId]);
@@ -117,7 +155,7 @@ export async function clockHome(employeeId) {
   });
   const wp = weeks[0];
   return {
-    employee: { id: emp.id, name: emp.name, wholeJob: emp.position === 'Supervisor' }, today,
+    employee: { id: emp.id, name: emp.name, wholeJob: emp.position === 'Supervisor' }, today, manualFrom: shift(today, -MANUAL_BACK_DAYS),
     open: open ? { id: open.id, project: open.project, trade: open.trade, projectId: open.project_id, other: !open.project_id, since: open.clock_in, workDate: open.work_date, stale: open.work_date < today, primaryTradeId: open.primary_trade_id } : null,
     projects: projects.map((p) => ({ id: p.id, name: p.name, address: [p.address, p.city, [p.state, p.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '), trades: trades.filter((t) => t.project_id === p.id).map((t) => ({ id: t.id, name: t.name })) })),
     allTrades: allTrades.map((t) => ({ id: t.id, name: t.name })), weeks,
@@ -204,9 +242,11 @@ export async function clockOut(employeeId, b) {
     return { totalHours: total };
   });
 }
-// A day entered after the fact. An employee adds their own (never a future day, never while an old day is still open); the office can add one for anyone.
+// A day entered after the fact. An employee adds their own (never a future day, never older than MANUAL_BACK_DAYS, never while an old day is still open);
+// the office can add one for anyone, however far back.
 export async function manualEntry(employeeId, b, { office = false, userId = null } = {}) {
   const date = dateStr(b.date, 'Date', true); if (date > easternDate(new Date())) throw bad('The date cannot be in the future.');
+  if (!office) { const from = manualFrom(); if (date < from) throw bad(`You can add a day yourself only for the last ${MANUAL_BACK_DAYS} days (back to ${dayName(from)}). For an older day, ask the office to add it for you.`); }
   const hours = money(b.hours, 'Hours'); if (!(hours > 0 && hours <= 16)) throw bad('Hours must be between 0 and 16.');
   const site = siteFrom(b);
   const out = await tx(async (t) => {
@@ -258,6 +298,7 @@ export async function editEntry(id, b, userId) {
     else if (cout) { if (cout <= cin) throw bad('Clock-out must be after clock-in.'); gross = roundHours((cout - cin) / 3600000, s.roundMinutes); total = r2(Math.max(0, gross - lunch)); }
     if (e.status === 'complete' && !(total > 0 && total <= 24)) throw bad('Total hours must be between 0 and 24.');
     const workDate = e.method === 'Manual' ? (b.date ? dateStr(b.date, 'Date', true) : e.work_date) : easternDate(cin);
+    if (b.date && e.method === 'Manual' && workDate !== e.work_date && workDate > todayEastern()) throw bad('The date cannot be in the future.');   // the form's calendar stops at today; so does the server
     await t(`UPDATE time_entries SET project_id=$2, clock_in=$3, clock_out=$4, gross_hours=$5, lunch_hours=$6, total_hours=$7, work_date=$8, notes=$9, injured=$10, injury_note=$11, modified_by=$12, modified_at=now() WHERE id=$1`,
       [id, projectId, cin, cout, gross, lunch, total, workDate, b.notes !== undefined ? text(b.notes, 'Notes', { max: 1000, required: false }) || null : e.notes, b.injured !== undefined ? !!b.injured : e.injured, b.injuryNote !== undefined ? text(b.injuryNote, 'Injury note', { max: 1000, required: false }) || null : e.injury_note, userId || null]);
     if (e.status === 'complete') {

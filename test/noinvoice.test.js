@@ -30,7 +30,7 @@ test('an approver pays a subcontractor with no invoice: how and why are required
   assert.equal((await call('POST', `/api/projects/${pid}/commitments/${cid}/pay-without-invoice`, { ...body, explanation: '' }, owner)).status, 400);   // the reason is required
   assert.equal((await call('POST', `/api/projects/${pid}/commitments/${cid}/pay-without-invoice`, { ...body, method: 'Bitcoin' }, owner)).status, 400);
   assert.equal((await call('POST', `/api/projects/${pid}/commitments/${cid}/pay-without-invoice`, { ...body, amount: 10001 }, owner)).status, 400);    // more than the subcontract
-  assert.equal((await call('POST', `/api/projects/${pid}/commitments/${cid}/pay-without-invoice`, body, office)).status, 403);                         // only an approver pays directly
+  assert.equal((await call('POST', `/api/projects/${pid}/commitments/${cid}/pay-without-invoice`, body, office)).status, 403);                         // only the owner pays directly
   const ok = await call('POST', `/api/projects/${pid}/commitments/${cid}/pay-without-invoice`, body, owner); assert.equal(ok.status, 200, JSON.stringify(ok.body));
   const v = await row(); assert.deepEqual([v.invoiced, v.paid, v.balance, v.remaining], [500, 500, 0, 9500]);
   assert.deepEqual([v.bills[0].noInvoice, v.bills[0].number, v.bills[0].payments[0].method], [true, 'NO-INV-1', 'Cash']); assert.match(v.bills[0].memo, /Cash: Paid cash on site/);

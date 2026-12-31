@@ -6,7 +6,7 @@ The Time Clock is where crew members clock in and out of a jobsite, pick the tra
 
 The clock is the same in both places. Only the way in differs.
 
-- **The Time Clock page**: on the first screen of the platform, choose **Time Clock**. Pick your name, type your PIN and click **Sign In**. The office can copy the page's address from Admin and send it to the crew.
+- **The Time Clock page**: on the first screen of the platform, choose **Time Clock**. Pick your name, type your PIN and click **Sign In**. The first time, you choose your own PIN (see **Choose Your PIN** below). The office can copy the page's address from Admin and send it to the crew.
 - **The Time Clock tab**: for an office login linked to an employee in Admin, Company, **Users & Access**. No PIN is needed; you are already signed in.
 
 Your hours go straight to the project's labor, by project and trade. A supervisor (an employee whose **Position** is Supervisor) never picks trades: their days go to the whole job. Overtime is worked out across the whole week, Monday to Sunday.
@@ -47,8 +47,24 @@ Each day shows the jobsite, the trades with their hours, and the day's total.
 1. Choose **Time Clock** on the first screen (or open the link the office sent).
 2. Fill in the form and click **Sign In**.
 
-- **Name**: pick your name from the list.
-- **PIN**: your PIN, 4 to 8 digits. Until the office sets one for you, it is the last 4 digits of your phone number, or 0000 if the office has no number for you.
+- **Name**: pick your name from the list. If your name is not on the list, you have no starter PIN yet (no phone number on file, or its last 4 digits cannot be used as a PIN). Call or text the office: they add your phone number or give you a starter PIN.
+- **PIN**: your own PIN, 4 to 8 digits. The first time (and after the office resets your PIN) type your starter PIN: the last 4 digits of your phone number, or the starter PIN the office gave you.
+
+### Choose Your PIN
+
+A starter PIN does not sign you in. It opens **Choose Your PIN**, where you pick a PIN only you know. You do this once, and again only after the office resets your PIN.
+
+1. Sign in with your name and your starter PIN. The page shows **Choose Your PIN**.
+2. Fill in the form and click **Save PIN And Sign In**.
+
+- **New PIN**: 4 to 8 digits. Not one digit repeated (such as 0000 or 7777), not digits in a row up or down (such as 1234, 4321 or 7890), not the end of your phone number, and not the starter PIN you just used.
+- **Type It Again**: the same PIN once more, so a slip of the finger is caught.
+
+If the PIN is refused, the page says why. Choose another one; it does not count as a wrong PIN. After saving you are signed in, and from then on only your own PIN works. The starter PIN stops working.
+
+If the page says **Close the Time Clock and open it again to choose your own PIN**, do that: your phone still had the earlier Time Clock page open.
+
+Forgot your PIN? Call or text the office. They give you a starter PIN, and you choose a new PIN the same way.
 
 ### Clock In
 
@@ -86,7 +102,7 @@ You do not pick trades now. You pick them at the end of the day.
 1. On the **Clock** tab, click **Forgot To Clock? Add A Day**. (It shows only when you are not clocked in.)
 2. Fill in the form and click **Add The Day**.
 
-- **Date**: the day you worked. It cannot be in the future.
+- **Date**: the day you worked: today or one of the 14 days before it. It cannot be in the future. For an older day, ask the office to add it for you.
 - **Jobsite**: the project, or Other with its name and where it is.
 - **Total Hours For The Day**: between 0.5 and 16.
 - **Trades**: the trades and hours, the same way as at clock-out.
@@ -121,11 +137,17 @@ You do not pick trades now. You pick them at the end of the day.
 - Some projects need your location to clock in. If the project has a map point, you must be within its distance (3 miles unless the office changed it). Why: it confirms crews clock in on site.
 - A clocked shift must be more than a minute and no more than 24 hours. Ask the office to fix one outside that. Why: such a shift is almost always a mistake.
 - A day added by hand is 0.5 to 16 hours and never in the future. Why: it must be a real day already worked.
+- You can add a day by hand only for today or the 14 days before it. An older day is refused and nothing is saved: call or text the office, and they add it in Time & Pay. Why: older days may already be counted in pay, so the office adds those. Every day you can add yourself still shows in **My Week**.
 - All your days on one date cannot add up to more than 24 hours. Why: a day has 24 hours, so more is a wrong date or a day entered twice.
 - The office gets an alert for each day you add by hand. Why: a typed day goes straight to pay and job cost, so someone in the office looks at each one.
 - You can change today and yesterday yourself. Older days go to the office as a request, one open request per day. Why: recent mistakes are quick to fix, while older days may already be counted in pay.
 - The office gets an alert for each change request. Why: they decide on it in Time & Pay.
 - The injury question is part of every day. Why: the company needs a record, every day, that each person was or was not hurt at work.
+- A PIN from the office, or the last 4 digits of your phone number, is only a starter PIN: it lets you choose your own PIN and nothing else. Why: a phone number is easy for other people to know, so it must not stay a way into your hours and pay.
+- The office never sees the PIN you choose. Why: only you can sign in as you; when you forget it, the office gives you a new starter PIN instead of telling you the old one.
+- A PIN cannot be one digit repeated, digits in a row up or down, the end of your phone number, or the starter PIN you just used. Why: those are the first PINs anyone would guess.
+- With no usable phone number on file (none, or one whose last 4 digits cannot be a PIN) and no starter PIN from the office, your name is not on the Time Clock list. Why: the platform no longer gives 0000 to people with no phone number, because anyone could use it.
+- When the office resets your PIN, you are signed out of the Time Clock on every phone. Why: a reset is for a forgotten PIN, a lost phone or a name someone else used, so an open sign-in on another phone must end.
 - Five wrong PINs lock your name for 15 minutes. Every try is counted, also tries sent at the same moment, and the count starts again when the 15 minutes are over. Ask the office to reset your PIN if you forgot it. Why: anyone with the page address could otherwise keep guessing.
 - A PIN sign-in lasts 14 hours. Why: a shared or lost phone does not stay signed in to your clock for long.
 - If the office has set a lunch break, it is taken off days long enough to need one. Why: the company's pay rules say when lunch is unpaid.

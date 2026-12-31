@@ -204,9 +204,9 @@ The **Billing Matrix** shows each trade's contract and every invoice by trade, c
 Under each subcontractor:
 
 - **+ Bill** — enter their bill: **Bill #**, **Bill Date**, **Amount Billed**.
-- **Pay Now** — owner and Sub Admin only. Pick the **Bill**, **Payment Date** and **Amount**, then **Record Payment**.
-- **Request Payment** — pick the bill and amount and click **Send For Approval**. It is approved on the Compliance page.
-- **Pay Without Invoice** — for cash, Zelle, a check on site or a credit. Fill **How Was It Paid?**, **Payment Date**, **Amount** and **Explanation (Required)**. The owner and Sub Admin record it; anyone else sends it for approval.
+- **Pay Now** — the owner only. Pick the **Bill**, **Payment Date** and **Amount**, then **Record Payment**. It is recorded at once.
+- **Request Payment** — for everyone else, Sub Admins included. Pick the **Bill** and **Amount**, type a **Note For The Approver** if the owner should know something (optional, up to 500 characters), and click **Send For Approval**. The owner approves it on the Compliance page, where the note shows under the bill.
+- **Pay Without Invoice** — for cash, Zelle, a check on site or a credit. Fill **How Was It Paid?**, **Payment Date**, **Amount** and **Explanation (Required)**. The owner records it at once. For anyone else, Sub Admins included, the form opens as **Request A Payment Without An Invoice** and **Send For Approval** sends it to the owner. The **Payment Date** you typed is kept and filled in when the payment is recorded after approval.
 - **Release Hold** or **Re-Hold**, **Edit** and **Remove**.
 
 ### Vendor invoices
@@ -286,7 +286,9 @@ The **Labor** tab lists time clock entries. A supervisor's hours show as **Whole
 - Subcontractor bills cannot be more than the subcontract, and payments cannot be more than the bills. Why: raise the subcontract first, so the cost on the job is true.
 - A held final payment is not paid until you click **Release Hold**. Why: it keeps money back until inspection or punch list is done.
 - A subcontractor without a W-9 and valid insurance or exemption cannot be paid. Only the owner can go ahead, and the payment is marked as made while unverified. Why: it protects the company from uninsured work and 1099 problems.
-- Only the owner and Sub Admin pay subcontractors directly. A request must be approved by someone other than the person who asked; the owner may approve their own. Why: two people see every payment.
+- Only the owner pays subcontractors directly. Every subcontractor payment entered by anyone but the owner waits for the owner's approval; only the owner approves or declines. Why: the owner asked to be the one approval for every payment that is not the owner's own. Before, the owner and Sub Admin both paid directly and a request needed someone other than the person who asked, so that two people saw every payment.
+- Only the owner changes the amount of a recorded subcontractor payment. A Sub Admin can correct its date; in **Edit** on a bill the amount is shown but cannot be typed over. To pay more, send a new request. Why: otherwise a small approved payment could be changed into a large one by one person.
+- Payments to vendors (suppliers) are not covered by an approval step. Why: the approval rule was made for subcontractors.
 - Only the owner and Sub Admin delete a subcontractor payment, or a bill or subcontract that has a payment recorded under it. Deleting a payment that came from an approved request puts the request back to **Approved**, ready to be paid again; correcting a payment's date or amount keeps it tied to its request. Why: deleting a payment is as serious as making one, and a request must not stay Paid with no payment behind it.
 - **Choose From SharePoint** starts in the company's own folder and shows nothing outside it. Why: the same SharePoint library can hold other files, and the platform's access must not be a way to open them.
 - A bid set added to the job folder in SharePoint shows under **Bid Set Plans** within a minute. Why: the project page asks SharePoint once a minute at most, so the page opens faster.

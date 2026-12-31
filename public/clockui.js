@@ -71,10 +71,10 @@ export function makeClockUi({ api, base, reload }) {
   // A whole day entered after the fact, with as many trades as the day had.
   function manualCard(home) {
     return h('button', { onclick: () => {
-      const date = h('input', { type: 'date', value: todayStr(), max: todayStr() }), site = sitePicker(home), notes = h('input'); let rows = null; const holder = h('div'), total = h('input', { type: 'number', step: '0.5', min: '0.5', max: '16', placeholder: 'Total hours' });
+      const date = h('input', { type: 'date', value: todayStr(), min: home.manualFrom, max: todayStr() }), site = sitePicker(home), notes = h('input'); let rows = null; const holder = h('div'), total = h('input', { type: 'number', step: '0.5', min: '0.5', max: '16', placeholder: 'Total hours' });
       const setRows = () => { rows = pickRows(home, { options: site.isOther() ? home.allTrades : (home.projects.find((p) => p.id === site.projectId())?.trades || []), key: site.isOther() ? 'tradeId' : 'projectTradeId', getTotal: () => Number(total.value) || 0 }); holder.replaceChildren(rows.el); };
       site.el.querySelector('select').addEventListener('change', setRows); total.oninput = () => rows && rows.refresh(); setRows(); const end = dayEndFields();
-      formModal('Add A Day I Forgot To Clock', [field('Date', date), field('Jobsite', site.el), field('Total Hours For The Day', total), field(home.employee?.wholeJob ? 'Your Day' : 'Trades', holder, 'wide'), h('div', { class: 'wide' }, end.el)],
+      formModal('Add A Day I Forgot To Clock', [h('p', { class: 'muted wide' }, 'You can add a day for today or the last 14 days. For an older day, ask the office to add it for you.'), field('Date', date), field('Jobsite', site.el), field('Total Hours For The Day', total), field(home.employee?.wholeJob ? 'Your Day' : 'Trades', holder, 'wide'), h('div', { class: 'wide' }, end.el)],
         async () => { const where = site.get(); if (!(Number(total.value) > 0)) throw new Error('Enter the total hours for the day.'); rows.check(); await api('POST', `${base}/manual`, { date: date.value, ...where, hours: Number(total.value), lines: rows.get(), ...end.get() }); load(); }, 'Add The Day');
     } }, 'Forgot To Clock? Add A Day');
   }

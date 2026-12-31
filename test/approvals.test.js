@@ -38,41 +38,48 @@ test('setup: project, a vendor with a $10,000 bill and no paperwork', async () =
 });
 
 test('a vendor with no W-9 or insurance cannot be paid, by any route', async () => {
-  const r = await pay(sub, 100); assert.equal(r.status, 409); assert.match(r.body.error, /No W-9/); assert.match(r.body.error, /certificate of insurance/);
+  const r = await pay(owner, 100); assert.equal(r.status, 409); assert.match(r.body.error, /No W-9/); assert.match(r.body.error, /certificate of insurance/);
   assert.equal((await request(asst, 100)).status, 409);
   const v = (await call('GET', '/api/compliance/vendors', null, asst)).body.find((x) => x.id === vendorId);
   assert.deepEqual([v.status, v.canPay], ['Missing', false]);
 });
 
 test('W-9 alone, then an expired COI, still block payment; a current COI unlocks it', async () => {
-  assert.equal((await doc('W-9')).status, 200); assert.equal((await pay(sub, 100)).status, 409);
+  assert.equal((await doc('W-9')).status, 200); assert.equal((await pay(owner, 100)).status, 409);
   assert.equal((await doc('COI')).status, 400);                                                    // COI needs an expiration date
   assert.equal((await doc('COI', { expiresOn: '2026-10-01' })).status, 200);
-  const r = await pay(sub, 100); assert.equal(r.status, 409); assert.match(r.body.error, /expired 2026-10-01/);
+  const r = await pay(owner, 100); assert.equal(r.status, 409); assert.match(r.body.error, /expired 2026-10-01/);
   assert.equal((await call('POST', `/api/admin/subcontractors/${vendorId}/documents`, { category: 'COI', url: 'http://not-secure.example', expiresOn: '2027-01-01' }, asst)).status, 400);
   assert.equal((await doc('COI', { expiresOn: '2099-06-30' })).status, 200);
-  assert.equal((await pay(sub, 100)).status, 200);                                                 // current COI: approver can pay directly
+  assert.equal((await pay(owner, 100)).status, 200);                                                 // current COI: the owner can pay directly
 });
 
 test('an exemption can replace the COI, and clearing documents blocks payment again', async () => {
   await call('DELETE', `/api/admin/subcontractors/${vendorId}/documents/COI`, null, asst);
-  assert.equal((await pay(sub, 100)).status, 409);
-  assert.equal((await doc('Exemption')).status, 200); assert.equal((await pay(sub, 100)).status, 200);
+  assert.equal((await pay(owner, 100)).status, 409);
+  assert.equal((await doc('Exemption')).status, 200); assert.equal((await pay(owner, 100)).status, 200);
   await call('DELETE', `/api/admin/subcontractors/${vendorId}/documents/W-9`, null, asst);
-  assert.equal((await pay(sub, 100)).status, 409);
+  assert.equal((await pay(owner, 100)).status, 409);
   assert.equal((await doc('W-9')).status, 200); assert.equal((await doc('COI', { expiresOn: '2099-06-30' })).status, 200);
   await call('DELETE', `/api/admin/subcontractors/${vendorId}/documents/Exemption`, null, asst); // back to W-9 + COI only
 });
 
-test('checks and balances: the assistant requests, a different approver approves, then it is paid', async () => {
+test('checks and balances: the assistant requests, the owner approves, then it is paid', async () => {
   assert.equal((await pay(asst, 100)).status, 403);                                                // Exec Assistant cannot pay directly
+  const direct = await pay(sub, 100); assert.equal(direct.status, 403); assert.match(direct.body.error, /Only the owner records a payment directly\. Use Request Payment/);   // nor can a Sub Admin, and the message says what to do
   assert.equal((await request(pm, 100)).status, 403);                                              // PM cannot request
   assert.equal((await request(asst, 99999)).status, 400);                                          // more than is owed
   const r = await request(asst, 2500); assert.equal(r.status, 200);
   assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/approve`, {}, asst)).status, 403); // assistant cannot approve
   assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/pay`, { date: '2026-10-30' }, asst)).status, 400); // not approved yet
-  const note = (await call('GET', '/api/notifications', null, sub)).body; assert.ok(note.some((n) => n.title.includes('needs approval')));
-  assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/approve`, {}, sub)).status, 200);
+  assert.ok((await call('GET', '/api/notifications', null, owner)).body.some((n) => n.title.includes('needs approval')));   // the owner is told
+  assert.ok(!(await call('GET', '/api/notifications', null, sub)).body.some((n) => n.title.includes('needs approval')));     // a Sub Admin is not: they cannot approve it
+  const mail = await q(`SELECT to_email, subject, body FROM email_outbox WHERE kind='user_alert' AND dedupe_key LIKE $1`, [`alert:req:${r.body.id}:%`]);   // and the owner gets an email
+  assert.equal(mail.length, 1); assert.equal(mail[0].to_email, 'owner@x.net'); assert.match(mail[0].subject, /needs approval/); assert.match(mail[0].body, /requested 2500\.00/);
+  assert.equal((await call('GET', '/api/payment-requests', null, owner)).body.find((x) => x.id === r.body.id).note, 'progress');   // the note for the approver is kept and shown
+  const no = await call('POST', `/api/payment-requests/${r.body.id}/approve`, {}, sub); assert.equal(no.status, 403); assert.match(no.body.error, /Only the owner approves or declines/);   // a Sub Admin cannot approve another person's request
+  assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/reject`, { reason: 'no' }, sub)).status, 403);                // or decline it
+  assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/approve`, {}, owner)).status, 200);
   assert.ok((await call('GET', '/api/notifications', null, asst)).body.some((n) => n.title.includes('approved')));
   assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/pay`, { date: '2026-10-30', reference: 'CHK 1042' }, asst)).status, 200);
   assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/pay`, { date: '2026-10-30' }, asst)).status, 400); // no double pay
@@ -80,9 +87,10 @@ test('checks and balances: the assistant requests, a different approver approves
   const costs = (await call('GET', `/api/projects/${pid}/costs`, null, asst)).body.vendors[0]; assert.equal(costs.paid, 2700);
 });
 
-test('an approver cannot approve their own request, but the Super Admin can', async () => {
+test('a Sub Admin asks like anyone else and cannot approve; only the owner approves, their own included', async () => {
   const r = await request(sub, 1000); assert.equal(r.status, 200);
   assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/approve`, {}, sub)).status, 403);
+  assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/reject`, { reason: 'x' }, sub)).status, 403);
   assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/approve`, {}, owner)).status, 200);
   const r2 = await request(owner, 500);
   assert.equal((await call('POST', `/api/payment-requests/${r2.body.id}/approve`, {}, owner)).status, 200);
@@ -94,10 +102,43 @@ test('requests reserve the amount; rejecting needs a reason; cancelling frees it
   const avail = before.availableToPay - 1500; // 1000 + 500 are approved but unpaid
   assert.equal((await request(asst, avail + 1)).status, 400);
   const r = await request(asst, avail); assert.equal(r.status, 200);
-  assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/reject`, {}, sub)).status, 400);
-  assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/reject`, { reason: 'Waiting on lien waiver' }, sub)).status, 200);
+  assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/reject`, {}, owner)).status, 400);
+  assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/reject`, { reason: 'Waiting on lien waiver' }, owner)).status, 200);
   assert.equal((await call('GET', '/api/payment-requests?status=Rejected', null, asst)).body[0].rejectReason, 'Waiting on lien waiver');
   const r3 = await request(asst, 10); assert.equal((await call('DELETE', `/api/payment-requests/${r3.body.id}`, null, asst)).status, 200);
+});
+
+test('a Sub Admin pays with no invoice by request; the payment date typed is kept for Record Payment', async () => {
+  const b = { method: 'Zelle', date: '2026-10-21', amount: 300, explanation: 'Paid on site for haul-off, no invoice' };
+  const [c2] = await q('INSERT INTO sub_commitments(project_id,project_trade_id,subcontractor_id,contract_amount) VALUES ($1,$2,$3,2000) RETURNING id', [pid, demo, (await q(`INSERT INTO subcontractors(name,verified_override) VALUES ('Birch Hauling', true) RETURNING id`))[0].id]);
+  const d = await call('POST', `/api/projects/${pid}/commitments/${c2.id}/pay-without-invoice`, b, sub); assert.equal(d.status, 403); assert.match(d.body.error, /Only the owner records a payment directly/);
+  assert.equal((await q('SELECT count(*)::int AS n FROM sub_invoices WHERE commitment_id=$1', [c2.id]))[0].n, 0);   // nothing was recorded
+  const r = await call('POST', `/api/projects/${pid}/commitments/${c2.id}/request-without-invoice`, b, sub); assert.equal(r.status, 200, JSON.stringify(r.body));
+  const row = (await call('GET', '/api/payment-requests', null, sub)).body.find((x) => x.id === r.body.id); assert.deepEqual([row.noInvoice, String(row.payDate).slice(0, 10), row.status], [true, '2026-10-21', 'Requested']);
+  assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/approve`, {}, sub)).status, 403);
+  assert.equal((await call('DELETE', `/api/payment-requests/${r.body.id}`, null, asst)).status, 403);   // someone else's request: the assistant cannot cancel it
+  assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/approve`, {}, owner)).status, 200);
+  assert.equal((await call('POST', `/api/payment-requests/${r.body.id}/pay`, { date: row.payDate.slice(0, 10) }, sub)).status, 200);   // anyone in the office records it, with the date that was offered
+  assert.equal((await q(`SELECT to_char(sp.paid_date,'YYYY-MM-DD') AS d FROM sub_payments sp JOIN sub_invoices si ON si.id=sp.sub_invoice_id WHERE si.commitment_id=$1`, [c2.id]))[0].d, '2026-10-21');
+  assert.equal((await call('POST', `/api/projects/${pid}/commitments/${c2.id}/pay-without-invoice`, { ...b, amount: 50 }, owner)).status, 200);   // the owner still records one at once
+});
+
+test('a recorded payment: a Sub Admin corrects the date, only the owner changes the amount, and the request follows', async () => {
+  const paid = (await call('GET', '/api/payment-requests?status=Paid', null, asst)).body.find((x) => x.amount == 2500);
+  const [p] = await q('SELECT sub_payment_id AS id FROM payment_requests WHERE id=$1', [paid.id]);
+  const more = await call('PUT', `/api/projects/${pid}/sub-payments/${p.id}`, { date: '2026-10-30', amount: 2600 }, sub); assert.equal(more.status, 403); assert.match(more.body.error, /Only the owner changes the amount/);
+  assert.equal((await call('PUT', `/api/projects/${pid}/sub-payments/${p.id}`, { date: '2026-10-30', amount: 2600 }, asst)).status, 403);
+  const d = await call('PUT', `/api/projects/${pid}/sub-payments/${p.id}`, { date: '2026-10-29', amount: 2500 }, sub); assert.equal(d.status, 200, JSON.stringify(d.body));
+  let [rq] = await q(`SELECT amount::float8 AS amount, to_char(paid_date,'YYYY-MM-DD') AS d, sub_payment_id FROM payment_requests WHERE id=$1`, [paid.id]); assert.deepEqual([rq.amount, rq.d, rq.sub_payment_id], [2500, '2026-10-29', d.body.id]);
+  const o = await call('PUT', `/api/projects/${pid}/sub-payments/${d.body.id}`, { date: '2026-10-29', amount: 2400 }, owner); assert.equal(o.status, 200, JSON.stringify(o.body));
+  [rq] = await q('SELECT amount::float8 AS amount, sub_payment_id FROM payment_requests WHERE id=$1', [paid.id]); assert.deepEqual([rq.amount, rq.sub_payment_id], [2400, o.body.id]);   // the request shows what was really paid
+  // a correction for a subcontractor who is unverified today adds no "chose to proceed" note: nobody chose anything
+  await q(`UPDATE documents SET expires_on='2026-01-01' WHERE category='COI'`);
+  const c = await call('PUT', `/api/projects/${pid}/sub-payments/${o.body.id}`, { date: '2026-10-28', amount: 2400 }, sub); assert.equal(c.status, 200, JSON.stringify(c.body));
+  assert.equal((await q('SELECT memo FROM sub_payments WHERE id=$1', [c.body.id]))[0].memo, null);
+  await q(`UPDATE documents SET expires_on='2099-06-30' WHERE category='COI'`);
+  assert.equal((await call('PUT', `/api/projects/${pid}/sub-payments/${c.body.id}`, { date: '2026-10-30', amount: 2500 }, owner)).status, 200);   // back to what it was
+  assert.equal((await call('DELETE', `/api/projects/${pid}/sub-payments/00000000-0000-4000-8000-000000000000`, null, sub)).status, 404);   // deleting stays with the owner and a Sub Admin
 });
 
 test('insurance that lapses after approval blocks the payment', async () => {

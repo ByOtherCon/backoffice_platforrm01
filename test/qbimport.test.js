@@ -237,3 +237,21 @@ test('Update From QuickBooks is refused while the invoice has a payment entered 
   const r = await call('POST', `/api/quickbooks/invoices/${inv.id}/reopen`, {}, asst); invoices = keep; assert.equal(r.status, 200); assert.equal(r.body.refreshed, false);
   assert.match((await staged('1457')).message, /QuickBooks could not be reached/);
 });
+
+// Payouts were recorded in December 2026 for finished jobs paid in full; nothing creates one any more, so this one is put in directly.
+test('a payout gives way to the real QuickBooks payment: the rest stays paid out and the invoice is never overpaid', async () => {
+  const [{ id: g }] = await q(`INSERT INTO gcs(name) VALUES ('Larkspur Builders') RETURNING id`);
+  const [{ id: p2 }] = await q(`INSERT INTO projects(name,gc_id,client,address,active,retainage_pct) VALUES ('Pinecrest Shoe Store',$1,'Pinecrest','12 Example Way',false,0) RETURNING id`, [g]);
+  const [{ id: pt }] = await q('INSERT INTO project_trades(project_id,trade_id,original_amount) VALUES ($1,$2,50000) RETURNING id', [p2, tDemo]);
+  const [{ id: staged2 }] = await q(`INSERT INTO qb_invoices(qb_id,doc_number,txn_date,total,balance,customer_id,customer_name,lines,status,project_id) VALUES ('7001','PO-7001','2026-04-27',40000,40000,'901','Larkspur Builders','[]','Imported',$1) RETURNING id`, [p2]);
+  const [{ id: ci }] = await q(`INSERT INTO client_invoices(project_id,project_trade_id,number,invoice_date,amount,retainage_held,qb_invoice_id,net_basis) VALUES ($1,$2,'PO-7001','2026-04-27',40000,0,'7001',true) RETURNING id`, [p2, pt]);
+  await q(`INSERT INTO client_payments(client_invoice_id,paid_date,amount,kind,qb_payment_id) VALUES ($1,'2026-10-19',40000,'Payment','payout:' || gen_random_uuid())`, [ci]);
+  const on = () => q(`SELECT amount::float8 AS amount, paid_date::text AS date, qb_payment_id LIKE 'payout:%' AS payout FROM client_payments WHERE client_invoice_id=$1 ORDER BY amount DESC`, [ci]);
+  assert.equal(await qbi.importPayments(staged2), 0); assert.deepEqual(await on(), [{ amount: 40000, date: '2026-10-19', payout: true }]);   // no real payment yet: the payout stays as it is
+  await q(`INSERT INTO qb_payments(qb_id,invoice_qb_id,paid_date,amount) VALUES ('p7001','7001','2026-11-02',25000)`);
+  assert.equal(await qbi.importPayments(staged2), 1);
+  assert.deepEqual(await on(), [{ amount: 25000, date: '2026-11-02', payout: false }, { amount: 15000, date: '2026-10-19', payout: true }]);   // still paid in full, not 65,000
+  await q(`INSERT INTO qb_payments(qb_id,invoice_qb_id,paid_date,amount) VALUES ('p7002','7001','2026-11-20',15000)`);
+  assert.equal(await qbi.importPayments(staged2), 1);
+  assert.deepEqual(await on(), [{ amount: 25000, date: '2026-11-02', payout: false }, { amount: 15000, date: '2026-11-20', payout: false }]);   // fully paid by real payments: no payout left
+});

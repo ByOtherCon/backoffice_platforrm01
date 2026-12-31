@@ -17,6 +17,9 @@ async function call(method, path, body, cookie) {
 }
 const login = async (email) => (await call('POST', '/api/login', { email, password: 'correct horse battery' })).cookie;
 const pin = async (e, p) => { const r = await call('POST', '/api/clock/login', { employeeId: e.id, pin: p }); return r.status === 200 ? r.cookie : null; };
+const tryPin = async (e, p, newPin) => (await call('POST', '/api/clock/login', { employeeId: e.id, pin: p, ...(newPin ? { newPin } : {}) })).status;   // 409 = a starter: choose your own PIN first
+// The office types a starter, the employee signs in with it and chooses their own PIN: the cookie of that sign-in.
+const give = async (e, own) => { assert.equal((await call('PUT', `/api/admin/employees/${e.id}/pin`, { pin: '9153' }, office)).status, 200); const r = await call('POST', '/api/clock/login', { employeeId: e.id, pin: '9153', newPin: own }); assert.equal(r.status, 200); return r.cookie; };
 const home = async (c) => (await call('GET', '/api/clock/home', null, c)).body;
 
 before(async () => {
@@ -35,20 +38,28 @@ before(async () => {
 });
 after(async () => { server.close(); await pool.end(); });
 
-test('every employee starts with an automatic PIN: last 4 of the phone, else 0000; a chosen PIN is never replaced; the office can go back to automatic', async () => {
-  assert.equal(tc.defaultPin('(407) 555-1234'), '1234'); assert.equal(tc.defaultPin(''), '0000'); assert.equal(tc.defaultPin('99'), '0000');
-  assert.ok(await pin(ann, '1234')); assert.ok(await pin(bob, '0000')); assert.ok(await pin(cy, '0000')); assert.equal(await pin(ann, '0000'), null);
-  assert.equal((await call('PUT', `/api/admin/employees/${ann.id}`, { phone: '321-555-9876' }, office)).status, 200); assert.ok(await pin(ann, '9876'));   // the automatic PIN follows the phone
-  assert.equal((await call('PUT', `/api/admin/employees/${ann.id}/pin`, { pin: '4455' }, office)).status, 200); assert.equal((await call('PUT', `/api/admin/employees/${ann.id}`, { phone: '111-111-2222' }, office)).status, 200);
-  assert.ok(await pin(ann, '4455')); assert.equal(await pin(ann, '2222'), null);   // a PIN the office chose stays
-  assert.equal((await call('PUT', `/api/admin/employees/${ann.id}/pin`, { default: true }, office)).status, 200); assert.ok(await pin(ann, '2222'));
+test('the starter PIN is the last 4 of the phone and follows it; no usable phone = no PIN; a typed starter or the person\'s own PIN is never replaced', async () => {
+  assert.equal(tc.defaultPin('(407) 555-2468'), '2468'); for (const none of ['', '99', '(407) 555-1234', '407-555-7777', '407-555-9876', '407-555-8901']) assert.equal(tc.defaultPin(none), '', none);   // 0000 is never given
+  for (const e of [ann, bob, cy]) { assert.equal(e.has_pin, false); assert.equal(e.pin_starter, false); } assert.deepEqual((await call('GET', '/api/clock/roster')).body, []);   // Ann's phone ends in 1234: refused, so no starter
+  assert.equal(await tryPin(ann, '1234'), 401); assert.equal(await tryPin(bob, '0000'), 401);
+  assert.equal((await call('PUT', `/api/admin/employees/${ann.id}`, { phone: '321-555-9076' }, office)).status, 200); assert.equal(await tryPin(ann, '9076'), 409);   // a usable phone gives the starter
+  assert.equal((await call('PUT', `/api/admin/employees/${ann.id}`, { phone: '321-555-4410' }, office)).status, 200); assert.equal(await tryPin(ann, '4410'), 409); assert.equal(await tryPin(ann, '9076'), 401);   // and the starter follows the phone
+  assert.equal((await call('PUT', `/api/admin/employees/${ann.id}/pin`, { pin: '4455' }, office)).status, 200); assert.equal((await call('PUT', `/api/admin/employees/${ann.id}`, { phone: '111-111-2662' }, office)).status, 200);
+  assert.equal(await tryPin(ann, '4455'), 409); assert.equal(await tryPin(ann, '2662'), 401);   // a starter the office typed stays
+  assert.equal((await call('PUT', `/api/admin/employees/${ann.id}/pin`, { default: true }, office)).status, 200); assert.equal(await tryPin(ann, '2662'), 409); assert.equal(await tryPin(ann, '4455'), 401);
   assert.equal((await call('PUT', `/api/admin/employees/${ann.id}/pin`, { default: true }, pm)).status, 403);
-  assert.equal((await call('GET', '/api/admin/employees', null, office)).body.find((e) => e.name === 'Ann').pin_default, true);
-  await q(`UPDATE employees SET pin_hash=NULL, pin_default=false WHERE id=$1`, [bob.id]); assert.equal(await tc.ensureDefaultPins(), 1); assert.ok(await pin(bob, '0000'));   // anyone left without one is given it at start-up
+  let a = (await call('GET', '/api/admin/employees', null, office)).body.find((e) => e.name === 'Ann'); assert.equal(a.pin_default, true); assert.equal(a.pin_starter, true);
+  assert.equal(await tryPin(ann, '2662', '2580'), 200); assert.equal((await call('PUT', `/api/admin/employees/${ann.id}`, { phone: '111-111-3883' }, office)).status, 200);
+  assert.ok(await pin(ann, '2580')); assert.equal(await tryPin(ann, '3883'), 401);   // her own PIN never changes with the phone
+  a = (await call('GET', '/api/admin/employees', null, office)).body.find((e) => e.name === 'Ann'); assert.equal(a.pin_default, false); assert.equal(a.pin_starter, false); assert.equal(a.has_pin, true);
+  assert.equal(await tc.ensureDefaultPins(), 0); assert.equal((await q('SELECT count(*)::int n FROM employees WHERE pin_hash IS NULL'))[0].n, 2);   // start-up gives nothing to people with no usable phone
+  await q(`UPDATE employees SET phone='555-010-6677' WHERE id=$1`, [bob.id]); assert.equal(await tc.ensureDefaultPins(), 1); assert.equal(await tryPin(bob, '6677'), 409);   // anyone with a phone and no PIN is given the starter at start-up
+  await q(`UPDATE employees SET phone=NULL WHERE id=$1`, [bob.id]); assert.equal(await tryPin(bob, '6677', '6021'), 200); await give(cy, '7302');
+  assert.deepEqual((await call('GET', '/api/clock/roster')).body.map((e) => e.name), ['Ann', 'Bob', 'Cy']);
 });
 
 test('a day at an "Other" jobsite: name and place needed, no project, trades from the trade list, and it counts toward the week\'s pay', async () => {
-  const b = await pin(bob, '0000'); assert.equal((await call('POST', '/api/clock/in', { other: { name: 'X', address: '' } }, b)).status, 400);
+  const b = await pin(bob, '6021'); assert.equal((await call('POST', '/api/clock/in', { other: { name: 'X', address: '' } }, b)).status, 400);
   assert.equal((await call('POST', '/api/clock/in', { other: { name: 'Dr. Smith office', address: '12 Palm Ave, Tampa FL' } }, b)).status, 200);
   assert.equal((await home(b)).open.other, true); assert.equal((await home(b)).open.project, 'Other: Dr. Smith office');
   await q(`UPDATE time_entries SET clock_in = now() - interval '5 hours' WHERE employee_id=$1 AND status='open'`, [bob.id]);
@@ -60,7 +71,7 @@ test('a day at an "Other" jobsite: name and place needed, no project, trades fro
 });
 
 test('trades are chosen at the end of the day, several per day; a project day needs the project\'s own trades', async () => {
-  const a = await pin(ann, '2222'); assert.equal((await call('POST', '/api/clock/in', { projectId: pid }, a)).status, 200);   // no trade at clock-in
+  const a = await pin(ann, '2580'); assert.equal((await call('POST', '/api/clock/in', { projectId: pid }, a)).status, 200);   // no trade at clock-in
   await q(`UPDATE time_entries SET clock_in = now() - interval '8 hours' WHERE employee_id=$1 AND status='open'`, [ann.id]);
   assert.equal((await call('POST', '/api/clock/out', {}, a)).status, 400);   // a trade must be named
   assert.equal((await call('POST', '/api/clock/out', { lines: [{ projectTradeId: demo, hours: 2 }, { projectTradeId: dry, hours: 5 }] }, a)).status, 400);   // 7 of 8 hours
@@ -70,7 +81,7 @@ test('trades are chosen at the end of the day, several per day; a project day ne
 });
 
 test('a day left open overnight must be finished first: nothing else works until the stop time and trades are entered', async () => {
-  const c = await pin(cy, '0000'); await call('POST', '/api/clock/in', { projectId: pid }, c);
+  const c = await pin(cy, '7302'); await call('POST', '/api/clock/in', { projectId: pid }, c);
   await q(`UPDATE time_entries SET work_date=$2, clock_in=($2::date + time '07:00') AT TIME ZONE 'America/New_York' WHERE employee_id=$1 AND status='open'`, [cy.id, yesterday]);
   const h = await home(c); assert.equal(h.open.stale, true); assert.equal(h.open.workDate, yesterday);
   assert.equal((await call('POST', '/api/clock/in', { projectId: pid2 }, c)).status, 409); assert.match((await call('POST', '/api/clock/manual', { date: yesterday, projectId: pid, hours: 2, lines: [{ projectTradeId: demo, hours: 2 }] }, c)).body.error, /did not clock out/);
@@ -82,8 +93,10 @@ test('a day left open overnight must be finished first: nothing else works until
 });
 
 test('three weeks of history, Monday to Sunday, each person sees only their own hours and pay', async () => {
-  const a = await pin(ann, '2222'), b = await pin(bob, '0000');
-  for (const [date, hrs] of [[yesterday, 6], [shift(weekStart(today), -3), 8], [shift(weekStart(today), -10), 7], [shift(weekStart(today), -20), 5]]) await call('POST', '/api/clock/manual', { date, projectId: pid, hours: hrs, lines: [{ projectTradeId: dry, hours: hrs }] }, a);
+  const a = await pin(ann, '2580'), b = await pin(bob, '6021');
+  for (const [date, hrs] of [[yesterday, 6], [shift(weekStart(today), -3), 8]]) assert.equal((await call('POST', '/api/clock/manual', { date, projectId: pid, hours: hrs, lines: [{ projectTradeId: dry, hours: hrs }] }, a)).status, 200);
+  // the two older days can be past the 14 days an employee may add themselves, so the office adds them
+  for (const [date, hrs] of [[shift(weekStart(today), -10), 7], [shift(weekStart(today), -20), 5]]) assert.equal((await call('POST', '/api/time/entries', { employeeId: ann.id, date, projectId: pid, hours: hrs, lines: [{ projectTradeId: dry, hours: hrs }] }, owner)).status, 200);
   const h = await home(a); assert.equal(h.weeks.length, 3); assert.deepEqual(h.weeks.map((w) => w.start), [weekStart(today), shift(weekStart(today), -7), shift(weekStart(today), -14)]);
   const all = h.weeks.flatMap((w) => w.entries); assert.ok(!all.some((e) => e.date === shift(weekStart(today), -20)));   // older than two weeks back is not shown
   assert.ok(h.weeks[1].entries.some((e) => e.hours === 8) && h.weeks[2].entries.some((e) => e.hours === 7));
@@ -92,7 +105,7 @@ test('three weeks of history, Monday to Sunday, each person sees only their own 
 });
 
 test('an employee can change today and yesterday; older days go to the office as a request that is applied or declined', async () => {
-  const a = await pin(ann, '2222'); const h = await home(a); const yest = h.weeks.flatMap((w) => w.entries).find((e) => e.date === yesterday), older = h.weeks[1].entries.find((e) => e.hours === 8);
+  const a = await pin(ann, '2580'); const h = await home(a); const yest = h.weeks.flatMap((w) => w.entries).find((e) => e.date === yesterday), older = h.weeks[1].entries.find((e) => e.hours === 8);
   assert.equal(yest.editable, true); assert.equal(older.editable, false);
   assert.equal((await call('PUT', `/api/clock/entries/${yest.id}`, { totalHours: 7, lines: [{ projectTradeId: demo, hours: 3 }, { projectTradeId: dry, hours: 4 }], notes: 'Corrected' }, a)).status, 200);
   const after = (await home(a)).weeks.flatMap((w) => w.entries).find((e) => e.id === yest.id); assert.deepEqual([after.hours, after.lines.length, after.notes], [7, 2, 'Corrected']);
@@ -136,7 +149,7 @@ test('a jobsite is put on the map from its checked address, fenced to 3 miles by
   const v = (await call('POST', '/api/address/verify', { street: '400 S Orange Ave', city: 'Orlando', state: 'FL', zip: '32801', kind: 'project' }, office)).body;
   const id = (await call('POST', '/api/projects', { name: 'Fenced', gcId: (await q('SELECT id FROM gcs LIMIT 1'))[0].id, client: 'C', addr: { ...v.address, token: v.token }, trades: [{ tradeId: tDemo, amount: 1000 }] }, office)).body.id;
   const p = (await call('GET', `/api/projects/${id}`, null, office)).body.project; assert.deepEqual([p.lat, p.lng, p.geofenceRequired, p.geofenceMiles], [28.5383, -81.3792, true, 3]);
-  const a = await pin(ann, '2222'); assert.match((await call('POST', '/api/clock/in', { projectId: id, gps: { lat: 28.7, lng: -81.3792 } }, a)).body.error, /miles from this jobsite/);   // about 11 miles away
+  const a = await pin(ann, '2580'); assert.match((await call('POST', '/api/clock/in', { projectId: id, gps: { lat: 28.7, lng: -81.3792 } }, a)).body.error, /miles from this jobsite/);   // about 11 miles away
   assert.equal((await call('POST', '/api/clock/in', { projectId: id }, a)).status, 403);   // no location, no clock-in
   assert.equal((await call('POST', '/api/clock/in', { projectId: id, gps: { lat: 28.5400, lng: -81.3790 } }, a)).status, 200);
   await q(`UPDATE projects SET lat=NULL, lng=NULL, geofence_required=false WHERE id=$1`, [id]); const g = await call('POST', `/api/projects/${id}/locate`, {}, office); assert.equal(g.status, 200); assert.equal(g.body.lat, 28.5383);
@@ -147,7 +160,7 @@ test('a jobsite is put on the map from its checked address, fenced to 3 miles by
 
 test('a supervisor never chooses a trade: the day goes to the whole job, does not show as cost missing a trade, and a changed day stays whole', async () => {
   const sue = (await call('POST', '/api/admin/employees', { name: 'Sue', hourly_rate: 40, position: 'Supervisor' }, owner)).body;
-  const s = await pin(sue, '0000'); assert.equal((await home(s)).employee.wholeJob, true); assert.equal((await home(await pin(cy, '0000'))).employee.wholeJob, false);
+  const s = await give(sue, '8413'); assert.equal((await home(s)).employee.wholeJob, true); assert.equal((await home(await pin(cy, '7302'))).employee.wholeJob, false);
   assert.equal((await call('POST', '/api/clock/in', { projectId: pid2 }, s)).status, 200);
   await q(`UPDATE time_entries SET clock_in = now() - interval '6 hours' WHERE employee_id=$1 AND status='open'`, [sue.id]);
   const out = await call('POST', '/api/clock/out', {}, s); assert.equal(out.status, 200, JSON.stringify(out.body));
@@ -179,7 +192,7 @@ test('a supervisor never chooses a trade: the day goes to the whole job, does no
   assert.equal((await q('SELECT whole_job FROM time_entries WHERE id=$1', [day.id]))[0].whole_job, false);
   assert.deepEqual((await q('SELECT whole_job, project_trade_id FROM labor_entries WHERE employee_id=$1 AND work_date=$2', [sue.id, yesterday])).map((l) => [l.whole_job, l.project_trade_id]), [[false, demo2]]);
   // anyone else still names a trade
-  const c2 = await pin(cy, '0000'); assert.equal((await call('POST', '/api/clock/in', { projectId: pid2 }, c2)).status, 200);
+  const c2 = await pin(cy, '7302'); assert.equal((await call('POST', '/api/clock/in', { projectId: pid2 }, c2)).status, 200);
   await q(`UPDATE time_entries SET clock_in = now() - interval '3 hours' WHERE employee_id=$1 AND status='open'`, [cy.id]);
   assert.equal((await call('POST', '/api/clock/out', {}, c2)).status, 400);
 });

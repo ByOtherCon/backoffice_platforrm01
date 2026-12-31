@@ -6,12 +6,12 @@ const { pool, q } = await import('../server/db.js');
 const { server } = await import('../server/index.js');
 const { hashPassword } = await import('../server/auth.js');
 
-let base, office, pm, pm2, pid, demo, dry, other, vendorId, supplierId;
+let base, office, owner, pm, pm2, pid, demo, dry, other, vendorId, supplierId;
 before(async () => {
   await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await applyAll(pool);
   const h = await hashPassword('correct horse battery');
-  for (const [e, r] of [['office@x.net', 'Sub Admin'], ['pm@x.net', 'Project Manager'], ['pm2@x.net', 'Project Manager']]) await q('INSERT INTO app_users(email,name,role,password_hash) VALUES ($1,$1,$2,$3)', [e, r, h]);
+  for (const [e, r] of [['owner@x.net', 'Super Admin'], ['office@x.net', 'Sub Admin'], ['pm@x.net', 'Project Manager'], ['pm2@x.net', 'Project Manager']]) await q('INSERT INTO app_users(email,name,role,password_hash) VALUES ($1,$1,$2,$3)', [e, r, h]);
   await new Promise((r) => server.listen(0, r)); base = `http://localhost:${server.address().port}`;
 });
 after(async () => { server.close(); await pool.end(); });
@@ -24,7 +24,7 @@ const P = (s = '') => `/api/projects/${pid}${s}`;
 const trades = async () => (await call('GET', P(), null, office)).body;
 
 test('setup: project with two trades, one vendor, one supplier', async () => {
-  office = await login('office@x.net'); pm = await login('pm@x.net'); pm2 = await login('pm2@x.net');
+  office = await login('office@x.net'); owner = await login('owner@x.net'); pm = await login('pm@x.net'); pm2 = await login('pm2@x.net');   // owner: only the owner pays a subcontractor directly or changes a payment's amount
   const t1 = (await call('POST', '/api/admin/trades', { name: 'Demolition' }, office)).body.id, t2 = (await call('POST', '/api/admin/trades', { name: 'Drywall' }, office)).body.id;
   const gc = (await call('POST', '/api/admin/gcs', { name: 'GC' }, office)).body.id;
   vendorId = (await call('POST', '/api/admin/subcontractors', { name: 'Atlas Interiors' }, office)).body.id;
@@ -84,16 +84,16 @@ test('vendor: $10,000 bill with $1,000 final-payment hold; hold stays in the pay
   const b = await call('POST', P(`/commitments/${com}/bills`), { number: 'A-1', date: '2026-10-10', amount: 10000 }, office); assert.equal(b.status, 200); bill = b.body.id;
   let v = (await call('GET', P('/costs'), null, office)).body.vendors[0];
   assert.deepEqual([v.invoiced, v.balance, v.held, v.availableToPay], [10000, 10000, 1000, 9000]);
-  assert.equal((await call('POST', P(`/sub-bills/${bill}/payments`), { date: '2026-10-20', amount: 9000.01 }, office)).status, 400);
-  assert.equal((await call('POST', P(`/sub-bills/${bill}/payments`), { date: '2026-10-20', amount: 9000 }, office)).status, 200);
+  assert.equal((await call('POST', P(`/sub-bills/${bill}/payments`), { date: '2026-10-20', amount: 9000.01 }, owner)).status, 400);
+  assert.equal((await call('POST', P(`/sub-bills/${bill}/payments`), { date: '2026-10-20', amount: 9000 }, owner)).status, 200);
   v = (await call('GET', P('/costs'), null, office)).body.vendors[0];
   assert.deepEqual([v.balance, v.held, v.availableToPay], [1000, 1000, 0]);
-  assert.equal((await call('POST', P(`/sub-bills/${bill}/payments`), { date: '2026-10-21', amount: 1 }, office)).status, 400);
+  assert.equal((await call('POST', P(`/sub-bills/${bill}/payments`), { date: '2026-10-21', amount: 1 }, owner)).status, 400);
   const d = (await trades()).trades.find((t) => t.id === demo);
   assert.equal(d.actualCost, 10000); // expense is the bill, not the payments
   assert.equal(d.projectedProfit, 15000 - 0); // 25000 - 10000
   assert.equal((await call('PUT', P(`/commitments/${com}`), { holdReleased: true }, office)).status, 200);
-  assert.equal((await call('POST', P(`/sub-bills/${bill}/payments`), { date: '2026-10-22', amount: 1000 }, office)).status, 200);
+  assert.equal((await call('POST', P(`/sub-bills/${bill}/payments`), { date: '2026-10-22', amount: 1000 }, owner)).status, 200);
   assert.equal((await call('GET', P('/costs'), null, office)).body.vendors[0].balance, 0);
   assert.equal((await call('PUT', P(`/commitments/${com}`), { holdAmount: 20000 }, office)).status, 400);
 });
@@ -165,12 +165,12 @@ test('entries are edited in place: a GC payment, a subcontractor bill and its pa
   // a subcontractor's bill and the payment on it
   const com = (await call('POST', P('/commitments'), { projectTradeId: dry, subcontractorId: vendorId, contractAmount: 20000 }, office)).body.id;
   const bid = (await call('POST', P(`/commitments/${com}/bills`), { number: 'B-1', date: '2026-11-02', amount: 8000 }, office)).body.id;
-  assert.equal((await call('POST', P(`/sub-bills/${bid}/payments`), { date: '2026-11-10', amount: 5000 }, office)).status, 200);
+  assert.equal((await call('POST', P(`/sub-bills/${bid}/payments`), { date: '2026-11-10', amount: 5000 }, owner)).status, 200);
   assert.equal((await call('PUT', P(`/commitments/${com}/bills/${bid}`), { number: 'B-1', date: '2026-11-02', amount: 4000 }, office)).status, 400);   // less than paid
   assert.equal((await call('PUT', P(`/commitments/${com}/bills/${bid}`), { number: 'B-1A', date: '2026-11-03', amount: 9000 }, office)).status, 200);
   const sp = (await q('SELECT id FROM sub_payments WHERE sub_invoice_id=$1', [bid]))[0].id;
-  assert.equal((await call('PUT', P(`/sub-payments/${sp}`), { date: '2026-11-11', amount: 9500 }, office)).status, 400);   // more than the bill
-  const ed = await call('PUT', P(`/sub-payments/${sp}`), { date: '2026-11-11', amount: 6000 }, office); assert.equal(ed.status, 200, JSON.stringify(ed.body));
+  assert.equal((await call('PUT', P(`/sub-payments/${sp}`), { date: '2026-11-11', amount: 9500 }, owner)).status, 400);   // more than the bill
+  const ed = await call('PUT', P(`/sub-payments/${sp}`), { date: '2026-11-11', amount: 6000 }, owner); assert.equal(ed.status, 200, JSON.stringify(ed.body));
   assert.deepEqual(await q('SELECT number, amount::float AS a FROM sub_invoices WHERE id=$1', [bid]), [{ number: 'B-1A', a: 9000 }]);
   assert.deepEqual(await q('SELECT paid_date::text AS d, amount::float AS a FROM sub_payments WHERE sub_invoice_id=$1', [bid]), [{ d: '2026-11-11', a: 6000 }]);
   // a vendor invoice: lines, number and payments

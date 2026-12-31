@@ -29,8 +29,8 @@ test('setup and team directory (inactive users and field employees are not liste
   pid = (await call('POST', '/api/projects', { name: 'Wingstop - St Cloud', gcId: gc, client: 'C', address: 'A', trades: [{ tradeId: t1, amount: 1000 }] }, owner)).body.id;
   const dir = (await call('GET', '/api/team/directory', null, silvia)).body; assert.deepEqual(dir.map((u) => u.email).sort(), ['juliana@x.net', 'owner@x.net', 'pm@x.net', 'silvia@x.net']);
   assert.equal((await call('GET', '/api/team/directory')).status, 401);
-  const e = (await call('POST', '/api/admin/employees', { name: 'Field Guy' }, owner)).body; await call('PUT', `/api/admin/employees/${e.id}/pin`, { pin: '1234' }, owner);
-  const r = await fetch(base + '/api/clock/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ employeeId: e.id, pin: '1234' }) }); const field = r.headers.get('set-cookie').split(';')[0];
+  const e = (await call('POST', '/api/admin/employees', { name: 'Field Guy' }, owner)).body; await call('PUT', `/api/admin/employees/${e.id}/pin`, { pin: '4821' }, owner);
+  const r = await fetch(base + '/api/clock/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ employeeId: e.id, pin: '4821', newPin: '5390' }) }); const field = r.headers.get('set-cookie').split(';')[0];
   assert.equal((await call('GET', '/api/threads', null, field)).status, 403); assert.equal((await call('GET', '/api/todos', null, field)).status, 403);
 });
 

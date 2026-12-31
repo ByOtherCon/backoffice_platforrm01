@@ -7,7 +7,7 @@ import { parseAccess } from './access.js';
 import { WIDGETS } from './dashboard.js';
 import { addressColumns, legacyAddressColumns } from './address.js';
 import { applyDefaultPin } from './timeclock.js';
-import { vendorCompliance, employeeTax } from './compliance.js';
+import { vendorCompliance, employeeTax, notifyUser } from './compliance.js';
 import { tryEnsureSubFolder } from './subVerify.js';
 
 const bool = (v, l) => { if (typeof v !== 'boolean') throw bad(`${l} must be true or false.`); return v; };
@@ -57,7 +57,7 @@ export const touchesPay = (kind, body) => kind === 'employees' && PAY_FIELDS.som
 export async function create(kind, body) {
   const v = parse(kind, body, true), keys = Object.keys(v);
   let row; try { row = (await q(`INSERT INTO ${KINDS[kind].table} (${keys.join(',')}) VALUES (${keys.map((_, i) => '$' + (i + 1)).join(',')}) RETURNING *`, keys.map((k) => v[k])))[0]; } catch (e) { throw dbError(e); }
-  if (kind === 'employees') { await applyDefaultPin(row.id); return strip((await q('SELECT * FROM employees WHERE id=$1', [row.id]))[0]); }   // every employee can sign in to the time clock from day one
+  if (kind === 'employees') { await applyDefaultPin(row.id); return strip((await q('SELECT * FROM employees WHERE id=$1', [row.id]))[0]); }   // with a phone number on file the starter PIN is its last 4 digits, so the crew can sign in from day one; no usable phone = no PIN
   if (kind === 'subcontractors') await tryEnsureSubFolder(row.id);   // saved to SharePoint: ByOther / Subcontractors / <name>
   return strip(row);
 }
@@ -68,7 +68,7 @@ export async function update(kind, id, body) {
     const r = await q(`UPDATE ${KINDS[kind].table} SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(',')} WHERE id=$1 RETURNING *`, [id, ...keys.map((k) => v[k])]);
     if (!r.length) throw new HttpError(404, 'Not found.');
     if (kind === 'subcontractors' && body.name !== undefined) await tryEnsureSubFolder(id);   // a renamed subcontractor's folder is renamed
-    if (kind === 'employees' && body.phone !== undefined) { await applyDefaultPin(id); return strip((await q('SELECT * FROM employees WHERE id=$1', [id]))[0]); }   // an automatic PIN follows the phone number; a chosen one never changes
+    if (kind === 'employees' && body.phone !== undefined) { await applyDefaultPin(id); return strip((await q('SELECT * FROM employees WHERE id=$1', [id]))[0]); }   // an automatic starter follows the phone number; a typed starter or the person's own PIN never changes, and a save never removes a PIN
     return strip(r[0]);
   } catch (e) { throw dbError(e); }
 }
@@ -77,6 +77,7 @@ export async function remove(kind, id) {
 }
 
 // ---- users (Admin only) ----
+const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
 export const ROLES = ['Super Admin', 'Sub Admin', 'Exec Assistant', 'Estimator', 'Project Manager', 'Employee'];
 const ASSIGNABLE = ROLES.filter((r) => r !== 'Super Admin'); // there is exactly one Super Admin, set when the system is seeded
 export const listUsers = () => q('SELECT u.id,u.email,u.name,u.title,u.phone,u.role,u.active,u.employee_id,e.name AS employee,u.access FROM app_users u LEFT JOIN employees e ON e.id=u.employee_id ORDER BY u.email');
@@ -84,7 +85,7 @@ export async function createUser(b) {
   const email = text(b.email, 'Email', { max: 200 }).toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('Enter a valid email.');
   if (!ASSIGNABLE.includes(b.role)) throw bad('Choose a valid role. There is only one Super Admin.');
-  // With Google sign-in set up, a new person needs no password: an unusable random one is stored so the account can only be reached through Google.
+  // With Google sign-in set up, a new person needs no password: unless the owner types one (for someone who cannot use Google), an unusable random one is stored so the account can only be reached through Google.
   if (!b.password && signInOptions().google) b = { ...b, password: crypto.randomBytes(24).toString('base64url') };
   if (String(b.password || '').length < MIN_PASSWORD) throw bad(`Password must be at least ${MIN_PASSWORD} characters.`);
   try {
@@ -94,13 +95,14 @@ export async function createUser(b) {
     return u;
   } catch (e) { throw dbError(e); }
 }
-export async function updateUser(id, b, actingId) {
+// acting: the signed-in owner making the change (their session is kept when they set their own password).
+export async function updateUser(id, b, acting) {
   const sets = [], vals = [id];
   const add = (c, v) => { vals.push(v); sets.push(`${c}=$${vals.length}`); };
   if (b.name !== undefined) add('name', text(b.name, 'Name', { required: false }));
   if (b.title !== undefined) add('title', text(b.title, 'Title', { max: 80, required: false }) || null);
   if (b.phone !== undefined) add('phone', text(b.phone, 'Phone', { max: 40, required: false }) || null);
-  const [cur] = await q('SELECT role FROM app_users WHERE id=$1', [id]);
+  const [cur] = await q('SELECT role FROM app_users WHERE id=$1', [id]), own = !!acting?.id && acting.id === id;
   if (!cur) throw new HttpError(404, 'Not found.');
   if (b.role !== undefined) { if (!ASSIGNABLE.includes(b.role)) throw bad('Choose a valid role. There is only one Super Admin.'); add('role', b.role); }
   if (b.active !== undefined) { bool(b.active, 'Active'); add('active', b.active); }
@@ -112,11 +114,20 @@ export async function updateUser(id, b, actingId) {
     }
     add('employee_id', b.employeeId || null);
   }
-  if (b.password !== undefined) { if (String(b.password).length < MIN_PASSWORD) throw bad(`Password must be at least ${MIN_PASSWORD} characters.`); add('password_hash', await hashPassword(b.password)); }
+  if (b.password !== undefined) { if (String(b.password).length < MIN_PASSWORD) throw bad(`Password must be at least ${MIN_PASSWORD} characters.`); 
+    if (own && b.password !== b.passwordAgain) throw bad('The two passwords do not match.');   // on your own row a typing mistake would lock you out, so it is typed twice
+    add('password_hash', await hashPassword(b.password)); }
   if (!sets.length) throw bad('Nothing to save.');
   if (cur.role === 'Super Admin' && (b.active === false || b.role !== undefined)) throw bad('The Super Admin cannot be demoted or deactivated.');
   const r = await q(`UPDATE app_users SET ${sets.join(',')} WHERE id=$1 RETURNING id,email,name,title,phone,role,active,employee_id,access`, vals);
   if (!r.length) throw new HttpError(404, 'Not found.');
-  if (b.active === false || b.password !== undefined) await q('DELETE FROM sessions WHERE user_id=$1', [id]);
+  // A new password signs that person out everywhere. The owner changing their own stays signed in on the device in use only.
+  if (b.active === false || b.password !== undefined) await q('DELETE FROM sessions WHERE user_id=$1 AND token_hash IS DISTINCT FROM $2', [id, own && b.password !== undefined && acting.token ? sha(acting.token) : null]);
+  if (b.password !== undefined) {
+    await q('DELETE FROM login_attempts WHERE email=$1', [r[0].email]);   // a too-many-wrong-tries lock would keep them out of the new password
+    // Never silent: the person sees it at their next sign-in, so a password change nobody expected is noticed. In the app only; an email would sit in a shared mailbox.
+    await notifyUser(id, own ? { kind: 'security', title: 'Your password was changed', body: 'It was changed on your own row in Admin, Users & Access. Your other devices were signed out. If that was not you, set a new one now.', link: '#/admin/users' }
+      : { kind: 'security', title: 'Your password was set by the owner', body: 'Your password was set by the owner. If you did not expect this, tell the owner.', link: '#/dashboard' }).catch(() => {});
+  }
   return r[0];
 }

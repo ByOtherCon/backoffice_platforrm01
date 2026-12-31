@@ -39,7 +39,7 @@ test('setup: two projects, billing history, costs, a clocked-in employee', async
   await call('POST', `/api/projects/${pid}/commitments/${com}/bills`, { number: 'A1', date: ago(0), amount: 8000 }, owner);
   const s = (await call('POST', '/api/admin/suppliers', { name: 'Supply Co' }, owner)).body.id; await call('POST', '/api/supplier-invoices', { supplierId: s, reference: 'S1', date: ago(0), total: 2000, allocations: [{ projectId: pid, projectTradeId: ptA, amount: 2000 }] }, owner);
   const e = (await call('POST', '/api/admin/employees', { name: 'Alex', hourly_rate: 20 }, owner)).body; await call('PUT', `/api/admin/employees/${e.id}/pin`, { pin: '4821' }, owner);
-  const r = await fetch(base + '/api/clock/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ employeeId: e.id, pin: '4821' }) }); field = r.headers.get('set-cookie').split(';')[0];
+  const r = await fetch(base + '/api/clock/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ employeeId: e.id, pin: '4821', newPin: '5390' }) }); field = r.headers.get('set-cookie').split(';')[0];
   assert.equal((await call('POST', '/api/clock/in', { projectId: pid, projectTradeId: ptA }, field)).status, 200);
   // billing history: 3 completed months at 30k/60k/90k plus this month 10k; the 90k invoice is about a month past due and unpaid
   for (const [n, date, due, amt] of [['I1', mid(3), null, 30000], ['I2', mid(2), null, 60000], ['I3', FIRST_PREV, I3_DUE, 90000], ['I4', ago(0), null, 10000]]) await q(`INSERT INTO client_invoices(project_id,project_trade_id,number,invoice_date,due_date,amount,retainage_held) VALUES ($1,$2,$3,$4,$5,$6,0)`, [pid, ptA, n, date, due, amt]);

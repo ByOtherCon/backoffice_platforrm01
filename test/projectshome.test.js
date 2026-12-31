@@ -20,7 +20,9 @@ before(async () => {
   for (const [e, r] of [['owner@x.net', 'Super Admin'], ['pm@x.net', 'Project Manager']]) { const [u] = await q('INSERT INTO app_users(email,name,role,password_hash) VALUES ($1,$2,$3,$4) RETURNING id', [e, e.split('@')[0], r, h]); if (e === 'pm@x.net') pmId = u.id; }
   [{ id: gc }] = await q(`INSERT INTO gcs(name) VALUES ('Sachse') RETURNING id`); [{ id: trade }] = await q(`INSERT INTO trades(name,sort) VALUES ('Demo',1) RETURNING id`);
   await new Promise((r) => server.listen(0, r)); base = `http://localhost:${server.address().port}`; owner = await login('owner@x.net'); pm = await login('pm@x.net');
-  A = await mk('Alpha', { startDate: shift(today, -60) }); B = await mk('Bravo', { startDate: shift(today, -10) }); C = await mk('Charlie', { startDate: shift(today, 5) }); D = await mk('Delta');
+  // start dates near today, kept inside this year (in the first and last days of a year, today plus or minus some days is another year)
+  const inYear = (d) => (d.slice(0, 4) === String(year) ? d : d < today ? `${year}-01-01` : today);
+  A = await mk('Alpha', { startDate: inYear(shift(today, -60)) }); B = await mk('Bravo', { startDate: inYear(shift(today, -10)) }); C = await mk('Charlie', { startDate: inYear(shift(today, 5)) }); D = await mk('Delta');
   await q('UPDATE projects SET active=false WHERE id=$1', [B]); await q(`UPDATE projects SET start_date='${year - 1}-03-01', logged_date='${year - 1}-03-01' WHERE id=$1`, [D]);
   assert.equal((await call('PUT', `/api/projects/${A}/nto`, { firstFurnished: shift(today, -60) }, owner)).status, 200);   // work began 60 days ago: the 45-day notice is overdue
   await q('INSERT INTO project_members(project_id,user_id) VALUES ($1,$2)', [A, pmId]);

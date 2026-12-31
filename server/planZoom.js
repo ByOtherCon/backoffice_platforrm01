@@ -197,7 +197,10 @@ export function zoomSession(opportunityId, docs, { used = 0, onStep = () => {} }
       const d = pickDoc(docs, input?.file, want); if (!d) throw no(`No plan file here is called "${String(input?.file ?? '').slice(0, 200)}". The plan files are: ${docs.map((x) => `"${x.name}"`).join('; ')}.`);
       // A mechanical or electrical sheet left out of what the AI was given (plans.js) is asked for by its number: the page of the file is known.
       // The list is kept on the document, or for a large set on its first part. A number on several left-out pages: "page" picks the page of the file.
-      const sameFile = (y) => y.src === d.src && (y.entry ?? '') === (d.entry ?? ''), outs = d.out || (d.part ? docs.find((y) => sameFile(y) && y.part && y.out)?.out : null) || [];
+      const sameFile = (y) => y.src === d.src && (y.entry ?? '') === (d.entry ?? ''), listed = d.out || (d.part ? docs.find((y) => sameFile(y) && y.part && y.out)?.out : null) || [];
+      // A sheet of that list that was sent after all is not left out (the Plumbing sheets of a large set, when Plumbing is one of the lead's trades): it is in a part.
+      const sentAt = (p) => d.part && docs.some((y) => { const m = y.part && sameFile(y) ? PART_RE.exec(y.name) : null; return !!m && p >= Number(m[2]) && p <= Number(m[3]); });
+      const outs = listed.filter((o) => !sentAt(o.page)), sentHits = want ? listed.filter((o) => sameSheet(want, o.sheet) && sentAt(o.page)) : [];
       const outHits = want ? outs.filter((o) => sameSheet(want, o.sheet)) : [], leftOut = outHits.length === 1 ? outHits[0] : outHits.find((o) => o.page === pageNo) ?? null;
       if (outHits.length > 1 && !leftOut) throw no(`Sheet ${want} is on ${outHits.length} of the pages left out of what you were given: pages ${list(outHits.map((o) => o.page))} of the plan file. Call again with "sheet" ${want} and "page" as one of those numbers.`);
       if (d.ghost && !leftOut) { const nums = `${list([...new Set(outs.map((o) => o.sheet))].slice(0, 40))}${outs.length > 40 ? ' and more' : ''}`;
@@ -208,7 +211,9 @@ export function zoomSession(opportunityId, docs, { used = 0, onStep = () => {} }
       const src = await pdfFor(d);
       // the page of the file a page of the document is (a document with sheets left out, or a part of a large set, is not the whole file)
       const fileOf = (y) => (sameFile(y) ? (y.part ? PART_RE.exec(y.name) : null) : undefined);   // undefined: another file
-      const pageAt = leftOut ? leftOut.page : d.map ? d.map[pageNo - 1] : src.first + pageNo - 1;
+      // a sheet asked for by its number that is known to be on a page of another part: that page (the page given is where the AI happened to be)
+      const given = d.map ? d.map[pageNo - 1] : src.first + pageNo - 1, sentHit = leftOut || outHits.length ? null : sentHits.find((o) => o.page === given) ?? sentHits[0] ?? null;
+      const pageAt = leftOut ? leftOut.page : sentHit ? sentHit.page : given;
       // With more than one plan file (an original and a revised set, an addendum), every result and every close-up says which file it is from.
       const setOf = (x) => [x.src, x.entry ?? '', x.part ? PART_RE.exec(x.name)?.[1] ?? x.name : x.name, !!x.revision].join('|'), many = new Set(docs.map(setOf)).size > 1, rev = d.revision ? ' (revised plans)' : '';
       // where a page of the file is, in the words the AI knows: the page of the document it has; for a part of a large set, the page of the whole set too
@@ -254,6 +259,7 @@ export function zoomSession(opportunityId, docs, { used = 0, onStep = () => {} }
           r.textMissing ? 'Some text on this sheet could not be drawn (its font is not in the file): read that text from the page as attached.' : '',
           unread ? `${unread} close-up${unread === 1 ? '' : 's'} could not be read by the AI service before and ${unread === 1 ? 'is' : 'are'} not sent.` : '',
           leftOut ? `Sheet ${leftOut.sheet} is one of the sheets left out of what you were given: it is shown here from the plan file.${!d.ghost && pageNo > 1 && pageNo <= (d.pages || 0) ? ` If you meant page ${pageNo} of ${d.name} as attached, call again without "sheet".` : ''}${outHits.length > 1 ? ` Sheet ${leftOut.sheet} is also on page${outHits.length > 2 ? 's' : ''} ${list(outHits.filter((o) => o !== leftOut).map((o) => o.page))} of the plan file, left out too: to see ${outHits.length > 2 ? 'one of those' : 'that one'}, call again with "sheet" ${leftOut.sheet} and that page.` : ''}`
+            : sentHit && sentHit.page !== given && sameSheet(want, r.sheet) ? `Sheet ${r.sheet} is on ${here}, and that is what is shown (not the page you gave). If you meant page ${pageNo} of ${d.name} as attached, call again without "sheet".`
             : r.moved ? `The page you gave (page ${pageNo}) ${askedIs}; sheet ${r.sheet} was found on ${here} and that is what is shown.`
             : input?.sheet && !want ? `Note: "${String(input.sheet).slice(0, 40)}" is not a sheet number that can be checked here, so the page you gave is shown as it is: check it is the sheet you meant.`
             : want && !leftOut && !sameSheet(want, r.sheet) ? `Note: you expected sheet ${want}, but this page ${r.sheet ? `reads as sheet ${r.sheet}` : 'has no sheet number that can be read'}, and ${r.searched === 'part' ? 'that number was not found on the pages nearest to it (the search was cut short)' : 'no other page reads as that number'}: check you have the right page.` : '',

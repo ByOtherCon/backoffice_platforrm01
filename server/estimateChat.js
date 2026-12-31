@@ -325,7 +325,7 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
     const sheet = await estimatingSheet({ fresh: true });   // the estimating sheet as it is in SharePoint right now
     const already = new Set((chat.docs || []).map((d) => d.sha256)), prep = await preparePlans(o.id, (s) => note(s), new Map((chat.docs || []).map((d) => [d.sha256, d.name]))), fresh = prep.docs.filter((d) => !already.has(d.sha256));
     // plan files of which nothing was sent (plans.js): the AI is told once. What is said about a file (sheets left out) is said when the file is new to the conversation.
-    const ghosts = prep.ghosts || [], newGhosts = ghosts.filter((g) => !already.has('ghost:' + g.srcSha)), newSrc = new Set([...fresh, ...newGhosts].map((d) => d.src));
+    const ghosts = prep.ghosts || [], newGhosts = ghosts.filter((g) => !already.has('ghost:' + g.srcSha)), newSrc = new Set([...fresh.filter((d) => !d.pl), ...newGhosts].map((d) => d.src));   // pl: the Plumbing sheets of a large set, added when Plumbing becomes one of the trades (the set itself is not new then)
     const history = await q(`SELECT role, blocks, system_note FROM estimate_messages WHERE chat_id=$1 AND status='done' AND blocks IS NOT NULL AND id <> $2 ORDER BY seq`, [chatId, userMessageId]);
     const first = !history.length, parts = [], label = (d) => `${d.name}${d.revision ? ` (revised plans${d.at ? ', added ' + todayEastern(new Date(d.at)) : ''})` : ''}`;
     for (const d of fresh) parts.push({ type: 'document', source: { type: 'file', file_id: d.fileId }, title: label(d).slice(0, 250) });
@@ -333,14 +333,15 @@ export async function runTurn(user, o, { chatId, userMessageId, assistantMessage
     const atts = await q('SELECT * FROM estimate_attachments WHERE message_id=$1 ORDER BY created_at', [userMessageId]), attText = [];
     for (const a of atts) { note(`Reading ${a.name}…`); const blk = await attachmentBlock(a); parts.push(blk); attText.push(`${PURPOSE[a.purpose].label}: ${a.name}`); }
     const told = await q(`UPDATE estimate_drafts SET final_told=true WHERE chat_id=$1 AND final_version > 0 AND NOT final_told RETURNING seq, final_version, final_files`, [chatId]);
-    const revised = fresh.filter((d) => d.revision), purposes = new Set(atts.map((a) => a.purpose));
+    const added = fresh.filter((d) => !d.pl || newSrc.has(d.src));   // the Plumbing sheets added to a set the conversation has are not new plan files: their own note says what they are
+    const revised = added.filter((d) => d.revision), purposes = new Set(atts.map((a) => a.purpose));
     const pre = [first ? await leadFacts(o) : null, tradesLine(await chosenTrades(o.id)),
       first && prep.docs.length ? `[Plan files attached: ${prep.docs.map(label).join('; ')}]` : null,
-      fresh.length && !first ? `[New plan files were added to the lead and are attached: ${fresh.map(label).join('; ')}]` : null,
+      added.length && !first ? `[New plan files were added to the lead and are attached: ${added.map(label).join('; ')}]` : null,
       first && prep.docs.some((d) => d.revision) ? '[Files marked revised plans are a newer set. When the estimator asks, compare them with the earlier set sheet by sheet and list what changed.]' : null,
       revised.length && !first ? '[These are revised plans. Before anything else, compare them with the earlier set sheet by sheet and list what changed, then ask whether to revise the proposal.]' : null,
       first && !prep.docs.length && !ghosts.length ? '[No plan PDFs are on this lead yet.]' : null,
-      ((said) => (said.length ? `[About the plan files: ${said.join(' ')} Mention this to the estimator once.]` : null))([...prep.docs, ...ghosts].filter((d) => d.note && (first || newSrc.has(d.src))).map((d) => d.note)), prep.problems.length ? `[Plan files that could not be attached: ${prep.problems.join(' ')}]` : null,
+      ((said) => (said.length ? `[About the plan files: ${said.join(' ')} Mention this to the estimator once.]` : null))([...prep.docs, ...ghosts].filter((d) => d.note && (first || (d.pl ? fresh.includes(d) : newSrc.has(d.src)))).map((d) => d.note)), prep.problems.length ? `[Plan files that could not be attached: ${prep.problems.join(' ')}]` : null,
       sheet.problems.length ? `[Estimating sheet in SharePoint: ${sheet.problems.join(' ')} Tell the estimator.]` : null,
       attText.length ? `[Files the estimator attached to this message: ${attText.join('; ')}]` : null,
       purposes.has('takeoff') ? '[Use the PlanSwift quantities for pricing; they come before anything read off the plans. Say which quantities you used.]' : null,

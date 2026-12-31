@@ -199,13 +199,15 @@ export function zoomSession(opportunityId, docs, { used = 0, onStep = () => {} }
       // The list is kept on the document, or for a large set on its first part. A number on several left-out pages: "page" picks the page of the file.
       const sameFile = (y) => y.src === d.src && (y.entry ?? '') === (d.entry ?? ''), listed = d.out || (d.part ? docs.find((y) => sameFile(y) && y.part && y.out)?.out : null) || [];
       // A sheet of that list that was sent after all is not left out (the Plumbing sheets of a large set, when Plumbing is one of the lead's trades): it is in a part.
-      const sentAt = (p) => d.part && docs.some((y) => { const m = y.part && sameFile(y) ? PART_RE.exec(y.name) : null; return !!m && p >= Number(m[2]) && p <= Number(m[3]); });
+      // The same for a set of ordinary size: its Plumbing sheets are in a file of their own while Plumbing is one of the lead's trades.
+      const twinOf = (p) => (d.part ? null : docs.find((y) => y !== d && !y.part && !y.ghost && sameFile(y) && (y.srcSha ?? y.sha256) === (d.srcSha ?? d.sha256) && Array.isArray(y.map) && y.map.includes(p)) ?? null);
+      const sentAt = (p) => (d.part ? docs.some((y) => { const m = y.part && sameFile(y) ? PART_RE.exec(y.name) : null; return !!m && p >= Number(m[2]) && p <= Number(m[3]); }) : !!twinOf(p));
       const outs = listed.filter((o) => !sentAt(o.page)), sentHits = want ? listed.filter((o) => sameSheet(want, o.sheet) && sentAt(o.page)) : [];
       const outHits = want ? outs.filter((o) => sameSheet(want, o.sheet)) : [], leftOut = outHits.length === 1 ? outHits[0] : outHits.find((o) => o.page === pageNo) ?? null;
       if (outHits.length > 1 && !leftOut) throw no(`Sheet ${want} is on ${outHits.length} of the pages left out of what you were given: pages ${list(outHits.map((o) => o.page))} of the plan file. Call again with "sheet" ${want} and "page" as one of those numbers.`);
       if (d.ghost && !leftOut) { const nums = `${list([...new Set(outs.map((o) => o.sheet))].slice(0, 40))}${outs.length > 40 ? ' and more' : ''}`;
         throw no(d.same ? `${d.name} was not sent to you: apart from its mechanical and electrical sheets it is the same as ${d.same}. For its other sheets, zoom ${d.same}. To look at one of its mechanical or electrical sheets, give "sheet" as its number: ${nums}.`
-          : `${d.name} was not sent to you: all its pages are mechanical and electrical sheets. To look at one, give "sheet" as its number: ${nums}.`); }
+          : `${d.name} was not sent to you: all its pages are ${d.what ?? 'mechanical and electrical sheets'}. To look at one, give "sheet" as its number: ${nums}.`); }
       if (!leftOut && d.pages && pageNo > d.pages) throw no(`${d.name} has ${d.pages} page${d.pages === 1 ? '' : 's'}. Give a page from 1 to ${d.pages}.`);
       await sweep();
       const src = await pdfFor(d);
@@ -218,7 +220,7 @@ export function zoomSession(opportunityId, docs, { used = 0, onStep = () => {} }
       const setOf = (x) => [x.src, x.entry ?? '', x.part ? PART_RE.exec(x.name)?.[1] ?? x.name : x.name, !!x.revision].join('|'), many = new Set(docs.map(setOf)).size > 1, rev = d.revision ? ' (revised plans)' : '';
       // where a page of the file is, in the words the AI knows: the page of the document it has; for a part of a large set, the page of the whole set too
       const where = (p) => {
-        if (src.whole) { const i = d.map ? d.map.indexOf(p) : p - 1; return i >= 0 ? `page ${i + 1} of ${d.name}${rev}` : `page ${p} of the file ${src.name}${rev}, a sheet that was left out of what you were given`; }
+        if (src.whole) { const i = d.map ? d.map.indexOf(p) : p - 1, y = i >= 0 ? null : twinOf(p); return i >= 0 ? `page ${i + 1} of ${d.name}${rev}` : y ? `page ${y.map.indexOf(p) + 1} of ${y.name}${rev}` : `page ${p} of the file ${src.name}${rev}, a sheet that was left out of what you were given`; }
         for (const y of docs) { const m = fileOf(y); if (!m || m[1] !== src.stem || Number(m[4]) !== src.total) continue;
           const i = y.map ? y.map.indexOf(p) : p >= Number(m[2]) && p <= Number(m[3]) ? p - Number(m[2]) : -1; if (i >= 0) return `page ${i + 1} of ${y.name}${rev} (page ${p} of the whole set)`; }
         return `page ${p} of the whole set ${src.name}${rev}, which is not among the pages you were given`; };

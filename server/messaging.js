@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { q, tx } from './db.js';
 import { bad, text, dateStr, HttpError } from './http.js';
-import { notifyUser, emailUser } from './compliance.js';
+import { notifyUser, emailUser, alertsCanSend, sendQueued } from './compliance.js';
 import { UPLOAD_DIR } from './documents.js';
 import { todayEastern } from '../src/lib/estimating.ts';
 
@@ -118,9 +118,10 @@ export async function removePhoto(user, id) {
     if (p.owner_kind && (p.owner_kind !== 'todo' || ![p.created_by, p.todo_by].includes(user.id) && !ADMINS.includes(user.role))) throw new HttpError(403, p.owner_kind === 'todo' ? 'Only the person who added the photo or the to-do, or an admin, can take it off.' : 'A photo that was sent cannot be taken off.');
     await t('DELETE FROM message_photos WHERE id=$1', [id]);
     if (p.owner_kind === 'todo') await note(t, p.owner_id, null, `A photo was taken off by ${user.name || user.email}.`);
-    return p.storage_key;
+    return { key: p.storage_key, todoId: p.owner_kind === 'todo' ? p.owner_id : null };
   });
-  await dropFiles([r]); return { ok: true };
+  if (r.todoId) await endChainSafe('todo', user.id, r.todoId, 'edited');
+  await dropFiles([r.key]); return { ok: true };
 }
 
 // ------------------------------------------------------------------ conversations
@@ -137,7 +138,7 @@ const mailMessage = (to, user, subject, body, threadId, messageId, photos = 0) =
   text: (base) => `${user.name || user.email} sent you a message.\n\nSubject: ${subject}${body ? `\n\n${clip(body, 2000)}` : ''}${photos ? `\n\n(${photoWords(photos)} attached. Open the message in the app to see ${photos === 1 ? 'it' : 'them'}.)` : ''}${base ? `\n\nOpen it and reply: ${base}/#/messages/${threadId}` : ''}` });
 // The short line on an alert: the start of the text, or that photos were sent.
 const alertLine = (body, photos) => (body ? body.slice(0, 140) : `Sent ${photoWords(photos)}.`);
-const mailTodo = (to, user, todo, id, fresh) => emailUser(to, { subject: `${fresh ? 'New to-do' : 'To-do assigned to you'} from ${user.name || user.email}: ${todo.title}`, dedupe: `alert:todo:${id}:${to}`,
+const mailTodo = (to, user, todo, id, fresh, round) => emailUser(to, { subject: `${fresh ? 'New to-do' : 'To-do assigned to you'} from ${user.name || user.email}: ${todo.title}`, dedupe: `alert:todo:${id}:${to}:r${round}`,   // one email each time it is given to this person
   text: (base) => `${user.name || user.email} assigned you a to-do.\n\n${todo.title}\nPriority: ${todo.priority || 'Normal'}${todo.due ? `\nDue: ${todo.due}` : ''}${todo.notes ? `\n\n${clip(todo.notes, 1500)}` : ''}${todo.photos ? `\n\n(${photoWords(todo.photos)} attached. Open the to-do in the app to see ${todo.photos === 1 ? 'it' : 'them'}.)` : ''}${base ? `\n\nOpen your to-dos: ${base}/#/messages/todos` : ''}` });
 export async function createThread(user, b, { copyPhotosFrom = null } = {}) {   // copyPhotosFrom: set only by sendAsMessage, never from the request
   const photoIds = photoIdsOf(b.photoIds), subject = text(b.subject, 'Subject', { max: 200 }), body = text(b.body, 'Message', { max: 5000, required: !photoIds.length });
@@ -153,7 +154,7 @@ export async function createThread(user, b, { copyPhotosFrom = null } = {}) {   
     const copied = copyPhotosFrom ? await copyPhotos(t, copyPhotosFrom, m.id, user) : 0;
     return { id: th.id, messageId: m.id, ids, photos: photoIds.length + copied };
   });
-  for (const id of r.ids.filter((x) => x !== user.id)) { await notifyUser(id, { kind: 'message', title: `${user.name || user.email}: ${subject}`, body: alertLine(body, r.photos), link: `#/messages/${r.id}`, dedupe: `msg:${r.messageId}` }); await mailMessage(id, user, subject, body, r.id, r.messageId, r.photos); }
+  for (const id of r.ids.filter((x) => x !== user.id)) { await notifyUser(id, { kind: 'message', title: `${user.name || user.email}: ${subject}`, body: alertLine(body, r.photos), link: `#/messages/${r.id}`, dedupe: `msg:${r.messageId}` }); await startChain('message', id, r.id, user.id); await mailMessage(id, user, subject, body, r.id, r.messageId, r.photos); }
   return { id: r.id };
 }
 export async function getThread(user, id) {
@@ -164,6 +165,7 @@ export async function getThread(user, id) {
   const members = await q('SELECT u.id, u.name, u.title FROM thread_members tm JOIN app_users u ON u.id=tm.user_id WHERE tm.thread_id=$1 ORDER BY u.name', [id]);
   const todos = await listTodos(user, { threadId: id });
   await q('UPDATE thread_members SET last_read_at=now() WHERE thread_id=$1 AND user_id=$2', [id, user.id]);
+  await endChainSafe('message', user.id, id, 'opened');   // opening the conversation is the answer the reminders wait for
   return { ...th, members, todos, messages: msgs.map((m) => ({ id: m.id, body: m.body, at: m.created_at, from: m.sender, mine: m.sender_id === user.id, links: links.filter((l) => l.ownerId === m.id), photos: photos.get(m.id) || [] })) };
 }
 export async function reply(user, id, b) {
@@ -175,11 +177,18 @@ export async function reply(user, id, b) {
     await t('UPDATE threads SET updated_at=now() WHERE id=$1', [id]); await t('UPDATE thread_members SET last_read_at=now() WHERE thread_id=$1 AND user_id=$2', [id, user.id]);
     return { mid: m.id, subject: (await t('SELECT subject FROM threads WHERE id=$1', [id]))[0].subject, others: (await t('SELECT user_id FROM thread_members WHERE thread_id=$1 AND user_id <> $2', [id, user.id])).map((x) => x.user_id) };
   });
-  for (const u of r.others) { await notifyUser(u, { kind: 'message', title: `${user.name || user.email}: ${r.subject}`, body: alertLine(body, photoIds.length), link: `#/messages/${id}`, dedupe: `msg:${r.mid}` }); await mailMessage(u, user, r.subject, body, id, r.mid, photoIds.length); }
+  await endChainSafe('message', user.id, id, 'replied');
+  for (const u of r.others) { await notifyUser(u, { kind: 'message', title: `${user.name || user.email}: ${r.subject}`, body: alertLine(body, photoIds.length), link: `#/messages/${id}`, dedupe: `msg:${r.mid}` }); await startChain('message', u, id, user.id); await mailMessage(u, user, r.subject, body, id, r.mid, photoIds.length); }
   return { id: r.mid };
 }
 export async function addMember(user, id, userId) {
-  await tx(async (t) => { await member(t, id, user.id); if (!(await t('SELECT 1 FROM app_users WHERE id=$1 AND active AND role = ANY($2::text[])', [userId, STAFF])).length) throw bad('Choose someone from the team list.'); await t('INSERT INTO thread_members(thread_id,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [id, userId]); });
+  const r = await tx(async (t) => { await member(t, id, user.id); if (!(await t('SELECT 1 FROM app_users WHERE id=$1 AND active AND role = ANY($2::text[])', [userId, STAFF])).length) throw bad('Choose someone from the team list.');
+    const added = (await t('INSERT INTO thread_members(thread_id,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING user_id', [id, userId])).length;
+    return added ? { subject: (await t('SELECT subject FROM threads WHERE id=$1', [id]))[0].subject, n: (await t('SELECT COUNT(*)::int AS n FROM messages WHERE thread_id=$1 AND sender_id <> $2', [id, userId]))[0].n } : null; });
+  // the person added has the whole conversation unread: they are told like anyone a message is sent to (once: adding them again does nothing)
+  if (r) { const who = user.name || user.email;
+    await notifyUser(userId, { kind: 'message', title: `${who} added you to a conversation: ${r.subject}`, body: `${r.n} message${r.n === 1 ? '' : 's'} to read.`, link: `#/messages/${id}`, dedupe: `msgadd:${id}` }); await startChain('message', userId, id, user.id);
+    await emailUser(userId, { subject: `New message from ${who}: ${r.subject}`, dedupe: `alert:msgadd:${id}:${userId}`, text: (base) => `${who} added you to a conversation.\n\nSubject: ${r.subject}\n${r.n} message${r.n === 1 ? '' : 's'} to read.${base ? `\n\nOpen it and reply: ${base}/#/messages/${id}` : ''}` }); }
 }
 
 // ------------------------------------------------------------------ to-dos
@@ -219,27 +228,34 @@ export async function createTodo(user, b) {
     await note(t, row.id, null, `Added by ${user.name || user.email}${v.assigned_to && v.assigned_to !== user.id ? ' and assigned to ' + ((await t('SELECT name FROM app_users WHERE id=$1', [v.assigned_to]))[0]?.name || 'a teammate') : ''}.`);
     await saveLinks(t, 'todo', row.id, links); await takePhotos(t, user, photoIds, 'todo', row.id); return row.id;
   }).catch((e) => { throw e.code === '23514' ? bad('The due date cannot be before the start date.') : e; });
-  if (v.assigned_to && v.assigned_to !== user.id) { await notifyUser(v.assigned_to, { kind: 'todo', title: `New to-do from ${user.name || user.email}`, body: v.title, link: '#/messages/todos', dedupe: `todo:${r}` }); await mailTodo(v.assigned_to, user, { title: v.title, priority: v.priority, due: v.due_date, notes: v.notes, photos: photoIds.length }, r, true); }
+  if (v.assigned_to && v.assigned_to !== user.id) { await notifyUser(v.assigned_to, { kind: 'todo', title: `New to-do from ${user.name || user.email}`, body: v.title, link: '#/messages/todos', dedupe: `todo:${r}` }); await mailTodo(v.assigned_to, user, { title: v.title, priority: v.priority, due: v.due_date, notes: v.notes, photos: photoIds.length }, r, true, await startChain('todo', v.assigned_to, r, user.id)); }
   return { id: r };
 }
 export async function updateTodo(user, id, b) {
   const photoIds = photoIdsOf(b.photoIds), v = todoFields(b, false);
   if (b.status !== undefined) { if (!['Open', 'Done'].includes(b.status)) throw bad('Choose Open or Done.'); v.status = b.status; v.done_at = b.status === 'Done' ? new Date() : null; v.done_by = b.status === 'Done' ? user.id : null; }
   const keys = Object.keys(v); if (!keys.length && !b.links && !photoIds.length) throw bad('Nothing to save.');
-  await tx(async (t) => {
+  const saved = await tx(async (t) => {
     const [cur] = await t('SELECT * FROM todos WHERE id=$1 FOR UPDATE', [id]); if (!cur) throw new HttpError(404, 'To-do not found.');
+    const moved = v.assigned_to !== undefined && v.assigned_to !== cur.assigned_to;
     const who = user.name || user.email, nameOf = async (uid) => (uid ? (await t('SELECT name FROM app_users WHERE id=$1', [uid]))[0]?.name || 'a teammate' : 'nobody');
     if (v.status && v.status !== cur.status) await note(t, id, null, v.status === 'Done' ? `Marked done by ${who}.` : `Reopened by ${who}.`);
-    if (v.assigned_to !== undefined && v.assigned_to !== cur.assigned_to) { await note(t, id, null, `Assigned to ${await nameOf(v.assigned_to)} by ${who}.`); v.seen_at = v.assigned_to === user.id ? new Date() : null; }
+    if (moved) { await note(t, id, null, `Assigned to ${await nameOf(v.assigned_to)} by ${who}.`); v.seen_at = v.assigned_to === user.id ? new Date() : null; }
     if (v.priority && v.priority !== cur.priority) await note(t, id, null, `Priority changed from ${cur.priority} to ${v.priority} by ${who}.`);
     if (v.due_date !== undefined && String(v.due_date ?? '') !== String(cur.due_date ? new Date(cur.due_date).toISOString().slice(0, 10) : '')) await note(t, id, null, `Due date ${v.due_date ? 'set to ' + v.due_date : 'cleared'} by ${who}.`);
     if (v.assigned_to && !(await t('SELECT 1 FROM app_users WHERE id=$1 AND active AND role = ANY($2::text[])', [v.assigned_to, STAFF])).length) throw bad('Choose someone from the team list.');
     if (keys.length) await t(`UPDATE todos SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(',')} WHERE id=$1`, [id, ...keys.map((k) => v[k])]);
     if (b.links) await saveLinks(t, 'todo', id, await resolveLinks(t, b.links));
     if (await takePhotos(t, user, photoIds, 'todo', id)) await note(t, id, null, `${photoWords(photoIds.length).replace(/^a/, 'A')} added by ${who}.`);
+    // the reminders stop when the person it is assigned to changes anything on it, when anyone marks it done, and when it goes to someone else
+    return { moved, end: cur.assigned_to && (moved || user.id === cur.assigned_to || (v.status === 'Done' && cur.status !== 'Done')) ? [cur.assigned_to, moved ? 'reassigned' : v.status === 'Done' && cur.status !== 'Done' ? 'done' : 'edited'] : null };
   }).catch((e) => { throw e.code === '23514' ? bad('The due date cannot be before the start date.') : e; });
-  if (v.assigned_to && v.assigned_to !== user.id) { await notifyUser(v.assigned_to, { kind: 'todo', title: `To-do assigned to you by ${user.name || user.email}`, link: '#/messages/todos', dedupe: `todo:${id}:${v.assigned_to}` });
-    const [td] = await q(`SELECT title, priority, notes, due_date::text AS due, (SELECT COUNT(*)::int FROM message_photos WHERE owner_kind='todo' AND owner_id=$1) AS photos FROM todos WHERE id=$1`, [id]); if (td) await mailTodo(v.assigned_to, user, td, id, false); }
+  if (saved.end) await endChainSafe('todo', saved.end[0], id, saved.end[1]);   // after the save, so a fault in the reminders never undoes it
+  const handed = saved.moved;
+  // told only when it really changed hands (saving it again with the same person tells nobody); the round keeps a to-do handed back to someone from being swallowed as a repeat
+  if (handed && v.assigned_to && v.assigned_to !== user.id) { const round = await startChain('todo', v.assigned_to, id, user.id);
+    await notifyUser(v.assigned_to, { kind: 'todo', title: `To-do assigned to you by ${user.name || user.email}`, link: '#/messages/todos', dedupe: `todo:${id}:${v.assigned_to}${round > 1 ? ':r' + round : ''}` });
+    const [td] = await q(`SELECT title, priority, notes, due_date::text AS due, (SELECT COUNT(*)::int FROM message_photos WHERE owner_kind='todo' AND owner_id=$1) AS photos FROM todos WHERE id=$1`, [id]); if (td) await mailTodo(v.assigned_to, user, td, id, false, round); }
 }
 export async function deleteTodo(user, id) {
   const [t] = await q('SELECT created_by FROM todos WHERE id=$1', [id]); if (!t) throw new HttpError(404, 'To-do not found.');
@@ -279,6 +295,7 @@ export async function listComments(user, todoId) {
 export async function addComment(user, todoId, b) {
   const photoIds = photoIdsOf(b.photoIds), body = text(b.body, 'Comment', { max: 2000, required: !photoIds.length }); const t = await canSee(user, todoId);
   await tx(async (c) => { const cid = await note(c, todoId, user.id, body); await takePhotos(c, user, photoIds, 'todo_comment', cid); });
+  await endChainSafe('todo', user.id, todoId, 'commented');   // a comment from the person it is assigned to is an answer
   const [row] = await q('SELECT title FROM todos WHERE id=$1', [todoId]);
   for (const uid of new Set([t.created_by, t.assigned_to].filter((x) => x && x !== user.id))) await notifyUser(uid, { kind: 'todo', title: `${user.name || user.email} commented on a to-do`, body: `${row.title}: ${body ? body.slice(0, 120) : `Sent ${photoWords(photoIds.length)}.`}`, link: '#/messages/todos', dedupe: `todocomment:${todoId}:${uid}:${Date.now()}` });
   return { ok: true };
@@ -305,7 +322,7 @@ export async function sendAsMessage(user, todoId, b) {
   const th = await createThread(user, { subject: `To-do: ${todo.title}`.slice(0, 200), body, memberIds: ids }, { copyPhotosFrom: n ? { kind: 'todo', id: todoId } : null });
   await q('UPDATE todos SET thread_id=$2 WHERE id=$1', [todoId, th.id]);
   const names = (await q('SELECT name FROM app_users WHERE id = ANY($1::uuid[])', [ids])).map((r) => r.name).join(', ');
-  await tx(async (c) => { await note(c, todoId, null, `Sent to ${names} as a message by ${user.name || user.email}.`); });
+  await note(q, todoId, null, `Sent to ${names} as a message by ${user.name || user.email}.`); await endChainSafe('todo', user.id, todoId, 'sent on');
   return { threadId: th.id };
 }
 // The bubble on the Messages tab: unread messages, plus to-dos that are new to you, due today or overdue.
@@ -317,3 +334,82 @@ export async function badge(user) {
   return { unread: m.n, newTodos: t.fresh, dueToday: t.today, overdue: t.overdue, total: m.n + t.alerts };
 }
 export const markSeen = (user) => q('UPDATE todos SET seen_at=now() WHERE assigned_to=$1 AND seen_at IS NULL', [user.id]);
+
+// ------------------------------------------------------------------ follow-up alert emails (the second and third alert)
+// The first alert email goes out when a message or a to-do reaches a person. If they do nothing, a second ("Reminder") goes 24 hours
+// later and a third and last ("Final Reminder") 3 days after the second was really sent; then nothing more.
+// A chain is one row in alert_followups: one per person and conversation, or per person and to-do. It is written when the first alert
+// goes out, so things sent before this was switched on have no row and get no reminders. A newer message in the same conversation, or
+// the to-do being given to the person again, starts the same row over (never two chains for one conversation and person).
+// What ends a chain. Message: the person opened the conversation (the only thing that marks it read; the list, the bubble and the
+// dashboard card do not) or replied in it. To-do: the person it is assigned to edited it, marked it done, commented on it, took a photo
+// off or sent it on as a message; or anyone marked it done, deleted it or gave it to someone else. Seeing it in the to-do list (seen_at,
+// which only takes the New mark off) is not an action.
+export const FOLLOW_UP_HOURS = { 1: 24, 2: 72 };   // hours after the alert of that stage before the next one
+const startChain = async (kind, userId, refId, fromId) => {
+  const col = kind === 'message' ? 'thread_id' : 'todo_id';
+  try {
+    return (await q(`INSERT INTO alert_followups(kind,user_id,${col},from_id) VALUES ($1,$2,$3,$4) ON CONFLICT (user_id, ${col}) DO UPDATE
+      SET from_id=EXCLUDED.from_id, round=alert_followups.round+1, stage=1, first_sent_at=now(), last_sent_at=now(), closed_at=NULL, closed_reason=NULL RETURNING round`, [kind, userId, refId, fromId]))[0].round;
+  } catch (e) { console.error('follow-up alerts', e.message); return 0; }   // the message or to-do is already saved: it only goes without reminders
+};
+// Always run after the message, to-do or comment is saved and never inside its transaction: a fault here is written to the log and the
+// save stands. The hourly check looks again at the unread messages, the to-do's status and who it is assigned to before it sends
+// anything, so a chain that was not ended here still sends no reminder for a conversation that was read or a to-do that is done or moved on.
+const endChainSafe = (kind, userId, refId, reason) => q(`UPDATE alert_followups SET closed_at=now(), closed_reason=$3 WHERE user_id=$1 AND ${kind === 'message' ? 'thread_id' : 'todo_id'}=$2 AND closed_at IS NULL`, [userId, refId, reason]).catch((e) => console.error('follow-up alerts', e.message));
+const easternTime = (d) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(d)) + ' Eastern';
+const listNames = (a) => (a.length < 3 ? a.join(' and ') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
+// Run every hour. `now` is passed in so a test does not wait for the clock.
+// Once only: the row moves to the next stage and the email is put in the outbox in one transaction (both or neither), and only if the row
+// is still open, in the same round and at the stage that was read. So two runs at once or a restart send a reminder once, and a stop
+// between the two steps loses nothing; the email carries its own key as well.
+// Never two together: nothing is claimed while mail cannot leave the platform, or while an earlier alert email to that person since
+// the chain started is still waiting to go out. The 24 hours count from when the first alert really left, and the 72 hours from when
+// the Reminder really left (the outbox's sent time), not from when it was put in the outbox. So after the server or the mail was off
+// for days, the first alert goes, the Reminder a day after it, and the Final Reminder 3 days after that.
+const FIRST_ALERT = `(SELECT max(o.sent_at) FROM email_outbox o WHERE o.kind='user_alert' AND o.related_id=f.user_id AND o.status='Sent' AND o.dedupe_key NOT LIKE 'alert:followup:%' AND o.created_at >= f.first_sent_at AND o.created_at < f.first_sent_at + interval '1 minute')`;
+export async function followUpAlerts(now = new Date()) {
+  if (!(await alertsCanSend())) return { sent: 0, closed: 0 };   // mail is not connected: reminders wait instead of piling up in the outbox
+  const due = await q(`SELECT f.id, f.kind, f.user_id, f.thread_id, f.todo_id, f.round, f.stage, f.first_sent_at, u.active, u.email, COALESCE(w.name, w.email) AS from_name
+    FROM alert_followups f JOIN app_users u ON u.id=f.user_id LEFT JOIN app_users w ON w.id=f.from_id
+    LEFT JOIN email_outbox r ON f.stage = 2 AND r.dedupe_key = 'alert:followup:' || f.id || ':r' || f.round || ':2' AND r.status='Sent'
+    WHERE f.closed_at IS NULL AND f.stage < 3 AND (f.stage = 1 OR r.sent_at IS NOT NULL)
+      AND GREATEST(f.last_sent_at, CASE f.stage WHEN 1 THEN ${FIRST_ALERT} ELSE r.sent_at END) <= $1::timestamptz - make_interval(hours => CASE f.stage WHEN 1 THEN $2::int ELSE $3::int END)
+      AND NOT EXISTS (SELECT 1 FROM email_outbox o WHERE o.kind='user_alert' AND o.related_id=f.user_id AND o.created_at >= f.first_sent_at AND (o.status='Queued' OR (o.status='Failed' AND o.created_at > now() - interval '2 days')))
+    ORDER BY f.last_sent_at LIMIT 500`, [now, FOLLOW_UP_HOURS[1], FOLLOW_UP_HOURS[2]]);
+  let sent = 0, closed = 0;
+  for (const f of due) {
+    try {
+      const stop = async (reason) => { closed += (await q('UPDATE alert_followups SET closed_at=$2, closed_reason=$3 WHERE id=$1 AND closed_at IS NULL AND round=$4 RETURNING id', [f.id, now, reason, f.round])).length; };
+      if (!f.active) { await stop('inactive'); continue; }
+      if (!f.email) { await stop('no email'); continue; }
+      const last = f.stage === 2, label = last ? 'Final Reminder' : 'Reminder', first = `The first alert about it was emailed to you on ${easternTime(f.first_sent_at)}.`;
+      let subject, text;
+      if (f.kind === 'message') {
+        const [th] = await q('SELECT th.subject FROM threads th JOIN thread_members tm ON tm.thread_id=th.id AND tm.user_id=$2 WHERE th.id=$1', [f.thread_id, f.user_id]);
+        if (!th) { await stop('removed'); continue; }   // no longer in the conversation
+        const unread = await q(`SELECT COALESCE(u.name, u.email) AS who FROM messages m JOIN app_users u ON u.id=m.sender_id JOIN thread_members tm ON tm.thread_id=m.thread_id AND tm.user_id=$2
+          WHERE m.thread_id=$1 AND m.sender_id <> $2 AND (tm.last_read_at IS NULL OR m.created_at > tm.last_read_at) ORDER BY m.created_at`, [f.thread_id, f.user_id]);
+        if (!unread.length) { await stop('read'); continue; }
+        const n = unread.length, who = listNames([...new Set(unread.map((x) => x.who))]);
+        subject = `${label}: ${n === 1 ? 'New message' : `${n} unread messages`} from ${who}: ${th.subject}`;
+        text = (base) => `You have ${n === 1 ? 'an unread message' : `${n} unread messages`} from ${who} that you have not opened.\n\nSubject: ${th.subject}\n${first}${last ? '\n\nThis is the final reminder. No more emails will be sent about this conversation unless a new message arrives in it.' : ''}${base ? `\n\nOpen it and reply: ${base}/#/messages/${f.thread_id}` : ''}`;
+      } else {
+        const [td] = await q('SELECT title, priority, due_date::text AS due, status, assigned_to FROM todos WHERE id=$1', [f.todo_id]);
+        if (!td || td.status !== 'Open' || td.assigned_to !== f.user_id) { await stop(td?.status === 'Done' ? 'done' : 'reassigned'); continue; }
+        const who = f.from_name || 'A teammate';
+        subject = `${label}: To-do from ${who}: ${td.title}`;
+        text = (base) => `${who} assigned you a to-do and nothing has been done on it yet.\n\n${td.title}\nPriority: ${td.priority}${td.due ? `\nDue: ${td.due}` : ''}\n${first}${last ? '\n\nThis is the final reminder. No more emails will be sent about this to-do.' : ''}\n\nTo stop the reminders, mark it done or add a comment on it.${base ? `\n\nOpen your to-dos: ${base}/#/messages/todos` : ''}`;
+      }
+      const key = `alert:followup:${f.id}:r${f.round}:${f.stage + 1}`;
+      sent += await tx(async (t) => {
+        if (!(await t('UPDATE alert_followups SET stage=stage+1, last_sent_at=$2 WHERE id=$1 AND closed_at IS NULL AND round=$3 AND stage=$4 RETURNING id', [f.id, now, f.round, f.stage])).length) return 0;   // another run has it, or the person just acted
+        // no email in the outbox for it (the person was just made inactive, say): the claim is undone with it and the next run looks again
+        if (!(await emailUser(f.user_id, { subject, text, dedupe: key }, t)) && !(await t('SELECT 1 FROM email_outbox WHERE dedupe_key=$1', [key])).length) throw new Error('a reminder email could not be put in the outbox');
+        return 1;
+      });
+    } catch (e) { console.error('follow-up alerts', e.message); }
+  }
+  if (sent) sendQueued({ only: 'user_alert' }).catch((e) => console.error('alert email not sent:', e.message));
+  return { sent, closed };
+}

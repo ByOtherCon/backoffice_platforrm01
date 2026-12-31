@@ -39,7 +39,7 @@ export async function workbookInUse(sheet = null) {
   const list = [...(sh.workbooks || [])].sort(newestFirst), wb = list.find((w) => w.sheets.some((s) => /^overall rules$/i.test(s.name.trim()))) || list.find((w) => /estimat/i.test(w.name)) || list[0];
   return { wb: wb ? new Workbook(wb.sheets, wb.name, wb.modified) : null, connected: !!sh.connected, problems: sh.problems || [], files: (sh.files || []).map((f) => f.name), chosen: sh.choice?.name ?? null };
 }
-const noBook = (chosen, connected) => (!connected ? 'SharePoint is not connected, so the estimating sheet cannot be read.' : chosen ? (/\.xlsx$/i.test(chosen) ? `The sheet chosen in Admin, AI Estimating (${chosen}) could not be read just now, so no rates can be read. Try again in a minute; the reason is in the problems listed for the sheet.` : `The sheet chosen in Admin, AI Estimating (${chosen}) is not an Excel workbook, so no rates can be read. Choose the Excel sheet there.`) : 'No Excel estimating sheet was found in the Estimating Sheet folder in SharePoint, so no rates can be read.');
+export const noBook = (chosen, connected) => (!connected ? 'SharePoint is not connected, so the estimating sheet cannot be read.' : chosen ? (/\.xlsx$/i.test(chosen) ? `The sheet chosen in Admin, AI Estimating (${chosen}) could not be read just now, so no rates can be read. Try again in a minute; the reason is in the problems listed for the sheet.` : `The sheet chosen in Admin, AI Estimating (${chosen}) is not an Excel workbook, so no rates can be read. Choose the Excel sheet there.`) : 'No Excel estimating sheet was found in the Estimating Sheet folder in SharePoint, so no rates can be read.');
 
 const label = (wb) => (wb ? wb.name.replace(/\.xlsx$/i, '') : 'the estimating sheet');
 
@@ -63,7 +63,7 @@ const cleanOne = (i, v) => {
 // The job-wide answers, cleaned: { mall (plan notes require night work), nightNote (the note), far, phased }.
 const jobOf = (j) => ({ mall: !!j?.mall, nightNote: String(j?.nightNote ?? '').trim().slice(0, 200), far: !!j?.far, phased: !!j?.phased });
 // Does the trade carry Overhead & Insurance? As OVERALL RULES says when it names the trades without it; otherwise as the trade file says.
-const overheadOf = (t, except) => (Array.isArray(except) ? !except.some((n) => named(t, n)) : t.overhead);
+export const overheadOf = (t, except) => (Array.isArray(except) ? !except.some((n) => named(t, n)) : t.overhead);
 // A lift line: marked lift, or a lift rental or add-on by its words (a boom lift for exterior work is its own thing, not the shared lift).
 const isLift = (l) => l.lift === true || (l.lift !== false && l.group !== 'Labor' && /\blift\b/i.test(l.description) && !/\bboom\b/i.test(l.description));
 // OVERALL RULES: one shared lift, carried by the trade it names (Framing), when several trades work high; a trade lift only when that trade

@@ -3,15 +3,16 @@
 //
 // Payments: a vendor payment is applied to that vendor's oldest open bills first. What is left over is a credit on the account, applied to
 // the next bills entered (applyCredit runs after every payment, receipt and statement bill).
-// Reminders: a vendor with a statement day (the day of the month its statement closes) gets a reminder to the Exec Assistant (the owner
-// when nobody holds that role) two days after the closing day, repeated weekly, until that cycle's statement is uploaded.
+// Reminders: a vendor with a statement day (the day of the month its statement closes) gets a reminder to the Exec Assistants and the Sub Admins who have Compliance (the person doing
+// the executive assistant's work holds the Sub Admin role; the owner when none of them has Compliance) two days after the closing day, repeated weekly, until that cycle's statement is uploaded.
 // Reconciling: each line read from the statement is matched to a bill (same number, or the same amount within 7 days) or a payment (the
 // same amount within 7 days). What does not match is added as a bill on a project and trade (or General), recorded as a payment, or explained.
 import { q, tx, lockProjects, lockVendor } from './db.js';
 import { bad, money, text, dateStr, HttpError } from './http.js';
 import { callClaude } from './ai.js';
 import { saveFile } from './documents.js';
-import { notifyRoles } from './compliance.js';
+import { notifyUser } from './compliance.js';
+import { can } from './access.js';
 import { assertValid } from './projectApi.js';
 
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -133,14 +134,16 @@ export async function statementsDue(asOf = today()) {
 }
 export async function statementReminders(asOf = today()) {
   const due = await statementsDue(asOf); if (!due.length) return { due: 0, sent: 0 };
-  const [{ n }] = await q(`SELECT COUNT(*)::int AS n FROM app_users WHERE active AND role='Exec Assistant'`);
-  const roles = n ? ['Exec Assistant'] : ['Super Admin'];
+  // The executive assistant's work is done by a Sub Admin: both roles are told, but not someone whose Compliance area was switched off
+  // (the alert opens Compliance). The owner is told when nobody else is left to tell, so the reminder always reaches someone.
+  const people = (await q(`SELECT id, role, access FROM app_users WHERE active AND role IN ('Super Admin','Sub Admin','Exec Assistant')`)).filter((u) => can(u, 'compliance'));
+  const office = people.filter((u) => u.role !== 'Super Admin'), tell = office.length ? office : people;
   let sent = 0;
   for (const v of due) {
     const week = Math.floor(daysBetween(v.dueSince, asOf) / 7);   // repeated each week until it is uploaded
-    sent += await notifyRoles(roles, { kind: 'statement', title: `Upload the ${v.name} statement`, link: '#/compliance',
+    for (const u of tell) sent += (await notifyUser(u.id, { kind: 'statement', title: `Upload the ${v.name} statement`, link: '#/compliance',
       body: `${v.name} closed its statement on ${v.closeDate}. Upload it in Compliance, Vendor Balances, ${v.name}, Upload Statement, then match each line: add missing charges to a project and trade, or explain them.`,
-      dedupe: `stmt:${v.id}:${v.closeDate}:${week}` });
+      dedupe: `stmt:${v.id}:${v.closeDate}:${week}` })).length;
   }
   return { due: due.length, sent };
 }

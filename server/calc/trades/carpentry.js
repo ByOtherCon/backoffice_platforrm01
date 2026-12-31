@@ -39,6 +39,9 @@ const INSTALL_ONLY = [
 ];
 export default {
   key: 'carpentry', title: 'CARPENTRY', matches: /carpent|millwork|finish carp/i, sheet: S, overhead: true,
+  // The tab's labor price by time, for pricing crew hours on an extra work ticket: the fixture-plan daily rate, with the label's own
+  // words, which give the crew's size ("Fixture plan Daily Rate (4-man crew)"). The hours in that day are used only when the sheet writes them.
+  crewDay: (wb) => { const s = wb.sheet(S), at = s?.findAfter([/^fi?xture plan da[iy]ly rate/i]), cell = s?.below(at); return cell ? { rate: num(cell.text), label: at.text, text: `${at.text} ${cell.text}` } : null; },
   inputs: [
     // the base words leave out wood base and any painted base or trim ("Base paint", "Painted base", "Base painting" are Paint's), and
     // the door words leave out painted and stained doors (but not stainless steel doors) and door hardware, so those takeoff lines are

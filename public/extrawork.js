@@ -1,13 +1,26 @@
 // Extra work tickets, shared by the field Time Clock (a supervisor on a phone) and the project's Change Orders tab (the office).
 // Only where the requests go differs: `root` is /clock/tickets on the Time Clock and /projects/<id>/extra-work in the office.
-// A ticket has no price anywhere on these screens. The office types the price on the change order it creates from the ticket.
-import { h, guard, notice, modal, formModal, field, todayStr, day } from '/ui.js';
+// A ticket has no price anywhere on the Time Clock or on its PDF. Only the office sees a price: the change order it creates from the
+// ticket starts with a suggested price from the estimating sheet, shown with its working (priceWorking below), which the office can change.
+import { h, usd, guard, notice, modal, formModal, field, todayStr, day } from '/ui.js';
 const hrs = (n) => (Math.round(Number(n) * 100) / 100).toString();
 const stamp = (ts) => (ts ? new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
 const PILL = { Signed: 'Approved', 'Not Signed': 'Pending', 'Change Order Created': 'Paid', Void: 'Rejected', Open: '' };
 export const statusPill = (t) => h('span', { class: 'pill ' + (PILL[t.status] || '') }, t.status);
 export const ageText = (t) => (t.ageDays === 0 ? 'Today' : `${t.ageDays} day${t.ageDays === 1 ? '' : 's'} old`);
 const MAX_PHOTOS = 8;
+// Office only: how the suggested price was worked out, line by line, as the server sends it (never sent to the Time Clock).
+// p: the pricing on a change order draft, or the basis kept with a ticket once its change order exists (then it also has entered and at).
+export function priceWorking(p) {
+  if (!p) return '';
+  const small = 'margin:.2rem 0;font-size:13px';
+  return h('div', { class: 'ew-state', style: 'margin:0' },
+    h('div', {}, h('b', {}, p.suggested === null ? 'No Suggested Price' : `Suggested Price: ${usd(p.suggested)}`), p.entered !== undefined && p.entered !== null ? ` (the change order was created at ${usd(p.entered)}${p.by ? ` by ${p.by}` : ''})` : ''),
+    p.sheetLine ? h('div', { class: 'muted', style: small }, `Estimating sheet: ${p.sheetLine}`) : '',
+    p.rows?.length ? h('table', { style: 'margin:.3rem 0' }, h('tbody', {}, p.rows.map((r) => h('tr', { class: r.total ? 'total' : '', title: r.source || '' }, h('td', { style: 'white-space:normal' }, r.text), h('td', { class: 'n' }, r.amount === null || r.amount === undefined ? '' : usd(r.amount)))))) : '',
+    (p.reasons || []).map((r) => h('p', { style: small }, h('b', {}, 'Not Priced: '), r)), (p.notes || []).map((n) => h('p', { style: small }, n)),
+    (p.notIncluded || []).map((n) => h('p', { style: small }, h('b', {}, 'Not In The Price: '), n)));
+}
 
 // A phone photo is several megabytes. It is made smaller in the browser before it is sent (the long side at most 1600 points), so it
 // goes up on a weak jobsite signal and the ticket's PDF stays small. If the browser cannot do that, the photo is sent as it is;
@@ -49,7 +62,7 @@ export function makeExtraWork({ api, root, office = null, projects = [], trades 
   // ---- what the ticket says, read-only: the same on the ticket window and on the screen the GC signs
   function summary(t) {
     const kv = (k, v) => [h('b', {}, k), h('span', {}, v)];
-    return h('div', { class: 'ew-sum' }, h('div', { class: 'kv' }, kv('Project', t.project), kv('Date Of The Work', day(t.date)), kv('Asked By', `${t.askedByName}, ${t.askedByCompany}`), t.madeBy ? kv('Written By', t.madeBy) : ''),
+    return h('div', { class: 'ew-sum' }, h('div', { class: 'kv' }, kv('Project', t.project), kv('Date Of The Work', day(t.date)), t.night ? kv('Night Or After Hours', 'Yes') : '', kv('Asked By', `${t.askedByName}, ${t.askedByCompany}`), t.madeBy ? kv('Written By', t.madeBy) : ''),
       h('h3', {}, 'What The GC Asked For'), h('p', { class: 'ask' }, t.request),
       h('h3', {}, 'Crew Hours By Trade'), h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Trade'), h('th', { class: 'n' }, 'People'), h('th', { class: 'n' }, 'Hours Each'), h('th', { class: 'n' }, 'Total Hours'))),
         h('tbody', {}, t.labor.map((l) => h('tr', {}, h('td', {}, l.trade), h('td', { class: 'n' }, l.people), h('td', { class: 'n' }, hrs(l.hours)), h('td', { class: 'n' }, hrs(l.totalHours))))), h('tfoot', {}, h('tr', { class: 'total' }, h('td', { colspan: 3 }, 'Total'), h('td', { class: 'n' }, hrs(t.totalHours))))),
@@ -65,6 +78,7 @@ export function makeExtraWork({ api, root, office = null, projects = [], trades 
     if (proj) proj.value = t?.projectId || defaultProjectId || '';
     const date = h('input', { type: 'date', value: t?.date || todayStr(), max: todayStr(), ...(minDate ? { min: minDate } : {}) }), ask = h('textarea', { rows: 3, placeholder: 'What did the GC ask for? Say what and where.', value: t?.request || '' });
     const who = h('input', { placeholder: 'Name', value: t?.askedByName || '' }), co = h('input', { placeholder: 'Company', value: t?.askedByCompany || '' });
+    const night = h('input', { type: 'checkbox' }); night.checked = !!t?.night;
     const laborBox = h('div'), matBox = h('div'), labor = [], mats = [], cap = (label, box) => h('div', {}, h('span', { class: 'ew-cap' }, label), box);   // a small name over each box: a filled box no longer shows its hint
     const addLabor = (l = {}) => { const tr = h('select', { 'aria-label': 'Trade' }, h('option', { value: '' }, 'Trade…'), trades.map((x) => h('option', { value: x.id }, x.name))); if (l.tradeId) tr.value = l.tradeId;
       const people = h('input', { type: 'number', min: '1', max: '50', step: '1', inputmode: 'numeric', placeholder: 'People', 'aria-label': 'Number of people', value: l.people ?? '' }), hours = h('input', { type: 'number', min: '0.25', max: '24', step: '0.25', inputmode: 'decimal', placeholder: 'Hours each', 'aria-label': 'Hours each', value: l.hours ?? '' });
@@ -75,12 +89,13 @@ export function makeExtraWork({ api, root, office = null, projects = [], trades 
     formModal(t ? `Change Extra Work Ticket ${t.number}` : 'New Extra Work Ticket', [
       h('p', { class: 'muted wide', style: 'margin:0' }, 'Write down work the GC asked for that is not in the contract. No price goes on a ticket: the office prices it on the change order.'),
       proj ? field('Job', proj) : '', field('Date Of The Work', date), field('What The GC Asked For', ask, 'wide'), field('Who Asked (Name)', who), field('Who Asked (Company)', co),
+      h('div', { class: 'wide' }, h('label', { style: 'display:flex;gap:.5rem;align-items:center;text-transform:none;letter-spacing:0;font-weight:400;font-size:14px' }, night, 'Night Or After-Hours Work'), h('p', { class: 'muted', style: 'margin:.1rem 0 0;font-size:13px' }, 'Tick it only when this work was done at night or after hours. It is written on the ticket the GC signs.')),
       h('div', { class: 'wide' }, h('label', {}, 'Crew Hours By Trade'), h('p', { class: 'muted', style: 'margin:.1rem 0 .4rem;font-size:13px' }, 'One line per trade: the trade, how many people, and the hours each person worked.'), laborBox, h('button', { class: 'small', type: 'button', onclick: () => addLabor() }, '+ Another Trade')),
       h('div', { class: 'wide' }, h('label', {}, 'Materials Used'), h('p', { class: 'muted', style: 'margin:.1rem 0 .4rem;font-size:13px' }, 'Leave empty when no materials were used. For each: what it is, how much, and the unit (sheets, boxes, feet).'), matBox, h('button', { class: 'small', type: 'button', onclick: () => addMat() }, '+ Material'))],
     async () => {
       if (proj && !proj.value) throw new Error('Choose the job.');
       const ls = labor.map((r) => r._get()); if (ls.some((l) => !l.tradeId)) throw new Error('Choose a trade for every line of crew hours.'); if (ls.some((l) => !(l.people >= 1) || !(l.hours > 0))) throw new Error('Enter the number of people and the hours each for every trade.');
-      const body = { ...(proj ? { projectId: proj.value } : {}), date: date.value, request: ask.value, askedByName: who.value, askedByCompany: co.value, labor: ls, materials: mats.map((r) => r._get()) };
+      const body = { ...(proj ? { projectId: proj.value } : {}), date: date.value, request: ask.value, askedByName: who.value, askedByCompany: co.value, night: night.checked, labor: ls, materials: mats.map((r) => r._get()) };
       const saved = t ? await api('PUT', url(t), body) : await api('POST', root, body); changed(); done?.(saved);
     }, t ? 'Save Changes' : 'Save Ticket');
   }
@@ -129,6 +144,7 @@ export function makeExtraWork({ api, root, office = null, projects = [], trades 
       t.printedName ? [h('h3', { style: 'font-size:14px;margin:.9rem 0 .25rem' }, 'Signature'), h('img', { class: 'ew-signed', src: `/api${url(t, '/signature')}`, alt: `Signature of ${t.printedName}` })] : '',
       h('p', { style: 'margin:.6rem 0' }, h('a', { href: `/api${url(t, '/pdf')}`, target: '_blank', rel: 'noopener' }, 'Open The Ticket As A PDF'), h('span', { class: 'muted' }, ' (no prices on it)')),
       field('Office Note', note), h('button', { class: 'small', type: 'button', style: 'margin-top:.4rem', onclick: guard(err, async () => { again(await api('PUT', url(t), { officeNote: note.value })); }) }, 'Save Note'),
+      t.priceBasis ? [h('h3', { style: 'font-size:14px;margin:.9rem 0 .25rem' }, 'How The Price Was Suggested'), priceWorking(t.priceBasis)] : '',
       t.canMakeChangeOrder || t.canVoid ? h('div', { class: 'row', style: 'gap:.5rem;flex-wrap:wrap;margin-top:.9rem' },
         t.canMakeChangeOrder ? h('button', { class: 'primary', onclick: guard(err, async () => { const full = await api('GET', url(t)); close(); office.createChangeOrder(full); }) }, 'Create Change Order') : '',
         t.canVoid ? h('button', { class: 'danger', onclick: voidIt }, 'Mark Void') : '') : '');

@@ -169,7 +169,7 @@ export async function deleteChase(user, id) {
 }
 
 // ------------------------------------------------------------------ reminders to chase
-// When an invoice passes 7, 30 and 60 days overdue, the owner and the Exec Assistant get an alert in the platform and one alert email for
+// When an invoice passes 7, 30 and 60 days overdue, the owner, the Sub Admins and the Exec Assistant get an alert in the platform and one alert email for
 // the check that found it. A step is written in invoice_overdue_alerts only after they were told, so a server that stops in between tells
 // them at the next check instead of never. Telling twice is still not possible: each alert carries its own key per person, invoice and
 // step, and the email one per person and list, so a repeat, a second server or a check that failed half way adds nothing. (The key
@@ -188,7 +188,7 @@ export async function overdueAlerts(asOf = today()) {
   if (!found.length) return { raised: 0 };
   try {
     const { notifyUser, emailUser } = await import('./compliance.js'), link = '#/compliance';
-    const people = (await q(`SELECT id, role, access FROM app_users WHERE active AND role IN ('Super Admin','Exec Assistant')`)).filter((u) => can(u, 'compliance'));   // not someone whose Compliance area was switched off
+    const people = (await q(`SELECT id, role, access FROM app_users WHERE active AND role IN ('Super Admin','Sub Admin','Exec Assistant')`)).filter((u) => can(u, 'compliance'));   // Sub Admin too: the person doing the executive assistant's work holds that role. Not someone whose Compliance area was switched off
     if (!people.length) return { raised: 0 };
     const say = ({ i, step }) => ({ title: `Invoice ${i.number} is ${step} days overdue: ${i.project}`,
       body: `${i.gc} owes ${usd(i.open)} on invoice ${i.number} of ${i.project} (invoice date ${longDay(i.invoiceDate)}, due ${longDay(i.dueDate)}, ${i.daysOverdue} days overdue). ${i.chases ? `Chased ${i.chases} time${i.chases === 1 ? '' : 's'}, last on ${longDay(i.lastChased)}.` : 'Not chased yet.'}` });

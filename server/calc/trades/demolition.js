@@ -35,6 +35,9 @@ const used = (...keys) => (x) => keys.some((k) => n0(x[k]) || x[k] === true);
 
 export default {
   key: 'demolition', title: 'DEMOLITION', matches: /demo/i, sheet: S, overhead: false, takeoffNeeds: /demo|remov|\bexist/i,   // a takeoff line is demolition only when it says so
+  // The tab's labor price by time, for pricing crew hours on an extra work ticket: the crew's day rate and the cell's own words, which
+  // say how many people and hours make that day ("$N/day (N men × N hrs × $N/hr)"). An older sheet gives only the day rate.
+  crewDay: (wb) => { const s = wb.sheet(S), at = s?.find(/^labor rate$/i), cell = s?.below(at); return cell ? { rate: num(cell.text), label: 'Labor Rate', text: cell.text } : null; },
   // in the order a takeoff line is matched: the narrower words first (wall tile before tile, carpet and residue before other floors,
   // storefront before walls, exterior signs before signs)
   inputs: [

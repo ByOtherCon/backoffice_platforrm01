@@ -71,21 +71,33 @@ test('a payment pays the oldest bills first, and what is left is a credit applie
   assert.deepEqual([await openOf('A-100'), await openOf('A-200')], [30, 50]);   // the 70 credit went to the oldest bill
 });
 
-test('statement reminder: the closing day sets the cycle; it goes to the Exec Assistant, weekly, until the statement is uploaded', async () => {
+test('statement reminder: the closing day sets the cycle; it goes to the Exec Assistant and the Sub Admin, weekly, until the statement is uploaded', async () => {
   assert.equal(va.lastClose(5, '2026-12-08'), '2026-12-05'); assert.equal(va.lastClose(5, '2026-12-04'), '2026-11-05');
   assert.equal(va.lastClose(31, '2027-02-28'), '2027-02-28'); assert.equal(va.lastClose(31, '2027-03-15'), '2027-02-28'); assert.equal(va.lastClose(20, '2027-01-10'), '2026-12-20');
   assert.deepEqual(await va.statementsDue('2026-12-06'), [{ id: acme, name: 'Acme Supply', closeDate: '2026-11-05', dueSince: '2026-11-07' }]);   // Dec 5 cycle not due until Dec 7; the Nov one is
   assert.equal((await va.statementsDue('2026-12-08'))[0].closeDate, '2026-12-05');
-  const r = await va.statementReminders('2026-12-08'); assert.deepEqual(r, { due: 1, sent: 1 });
-  const got = await q(`SELECT u.role, n.title, n.link FROM notifications n JOIN app_users u ON u.id=n.user_id WHERE n.kind='statement'`);
-  assert.deepEqual(got.map((x) => [x.role, x.title, x.link]), [['Exec Assistant', 'Upload the Acme Supply statement', '#/compliance']]);
+  // the person doing the executive assistant's work holds the Sub Admin role: both roles are reminded, the owner is not
+  await q(`INSERT INTO app_users(email,name,role,password_hash) VALUES ('subadmin@x.net','subadmin@x.net','Sub Admin','x')`);
+  const r = await va.statementReminders('2026-12-08'); assert.deepEqual(r, { due: 1, sent: 2 });
+  const got = await q(`SELECT u.role, n.title, n.link FROM notifications n JOIN app_users u ON u.id=n.user_id WHERE n.kind='statement' ORDER BY u.role`);
+  assert.deepEqual(got.map((x) => [x.role, x.title, x.link]), [['Exec Assistant', 'Upload the Acme Supply statement', '#/compliance'], ['Sub Admin', 'Upload the Acme Supply statement', '#/compliance']]);
   assert.equal((await va.statementReminders('2026-12-10')).sent, 0);   // same week: no repeat
-  assert.equal((await va.statementReminders('2026-12-14')).sent, 1);   // a week later: reminded again
-  // with nobody in the Exec Assistant role, the owner is reminded
+  assert.equal((await va.statementReminders('2026-12-14')).sent, 2);   // a week later: reminded again
+  // with no Exec Assistant, the Sub Admin alone is reminded (still not the owner)
   await q(`UPDATE app_users SET active=false WHERE role='Exec Assistant'`);
   assert.equal((await va.statementReminders('2026-12-21')).sent, 1);
+  assert.equal((await q(`SELECT 1 FROM notifications n JOIN app_users u ON u.id=n.user_id WHERE n.kind='statement' AND u.role='Super Admin'`)).length, 0);
+  // the only Sub Admin has Compliance switched off: that person is not told (the alert opens Compliance) and the owner is
+  await q(`UPDATE app_users SET access='{"areas":["projects","reports"]}' WHERE role='Sub Admin'`);
+  const subBefore = (await q(`SELECT 1 FROM notifications n JOIN app_users u ON u.id=n.user_id WHERE n.kind='statement' AND u.role='Sub Admin'`)).length;
+  assert.equal((await va.statementReminders('2026-12-28')).sent, 1);
+  assert.equal((await q(`SELECT 1 FROM notifications n JOIN app_users u ON u.id=n.user_id WHERE n.kind='statement' AND u.role='Sub Admin'`)).length, subBefore);
   assert.equal((await q(`SELECT 1 FROM notifications n JOIN app_users u ON u.id=n.user_id WHERE n.kind='statement' AND u.role='Super Admin'`)).length, 1);
-  await q(`UPDATE app_users SET active=true WHERE role='Exec Assistant'`);
+  // with nobody in either role, the owner is reminded
+  await q(`UPDATE app_users SET active=false WHERE role='Sub Admin'`);
+  assert.equal((await va.statementReminders('2027-01-04')).sent, 1);
+  assert.equal((await q(`SELECT 1 FROM notifications n JOIN app_users u ON u.id=n.user_id WHERE n.kind='statement' AND u.role='Super Admin'`)).length, 2);
+  await q(`UPDATE app_users SET active=true WHERE role='Exec Assistant'`); await q(`DELETE FROM notifications WHERE user_id IN (SELECT id FROM app_users WHERE role='Sub Admin')`); await q(`DELETE FROM app_users WHERE role='Sub Admin'`);   // the tests below run with the people they started with
   assert.ok((await balances()).statementDue);
 });
 

@@ -82,7 +82,7 @@ Suppliers, hotels, rental yards and stores. Receipts, supplier invoices and vend
 - **Name**: required. Up to 200 characters.
 - **Type**: Materials, Hotel / Lodging, Equipment or Other purchase.
 - **Credit Limit**: optional. The vendor's credit limit. Compliance shows a vendor whose balance is over it.
-- **Statement day (day of the month it closes)**: optional, 1 to 31. Fill it in for a vendor that sends a monthly statement. Two days after that day, the Exec Assistant (or the owner, when there is none) gets an alert to upload the statement, repeated each week until it is in.
+- **Statement day (day of the month it closes)**: optional, 1 to 31. Fill it in for a vendor that sends a monthly statement. Two days after that day, the Exec Assistants and the Sub Admins who have Compliance (or the owner, when there are none) get an alert to upload the statement, repeated each week until it is in.
 - **Website**: optional. Type it like www.example.com.
 - **Email**, **Phone** and **Address (Optional)**: optional.
 

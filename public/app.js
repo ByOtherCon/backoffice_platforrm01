@@ -6,7 +6,7 @@ import * as estadmin from '/estadmin.js';
 import { addressBlock } from '/address.js';
 import { pickFromSharePoint } from '/spPicker.js';
 import { makeClockUi } from '/clockui.js';
-import { makeExtraWork } from '/extrawork.js';
+import { makeExtraWork, priceWorking } from '/extrawork.js';
 import { payAppsCard } from '/payapps.js';
 import { laborBudgetCard } from '/laborbudget.js';
 import { askQuantities, quantitiesCard, productionRatesCard } from '/production.js';
@@ -417,8 +417,9 @@ function tradeOverview(p, canEdit, reload) {
 }
 
 // Add or edit one change order (the same window on Trade Overview and Change Orders). tradeId picks the trade for a new one.
-// ticket: the same window opened by Create Change Order on an extra work ticket, filled in from the ticket. The price is never filled in
-// (the platform holds no price for extra work), the change order is added as Pending, and the signed ticket goes on it as a PDF.
+// ticket: the same window opened by Create Change Order on an extra work ticket, filled in from the ticket. Revenue Change starts at the
+// price the server suggests from the estimating sheet for the crew hours, with its working shown (or empty with the reason when the sheet
+// gives none); the office can change it. The change order is added as Pending, and the signed ticket goes on it as a PDF.
 function coEditForm(p, reload, co, tradeId = '', ticket = null) {
   const d = ticket?.changeOrderDraft;
   const f = { number: h('input', { value: co?.number ?? d?.number ?? '' }), desc: d ? h('textarea', { rows: 5, maxlength: 1000, value: d.description }) : h('input', { value: co?.description ?? '' }), trade: h('select', {}, p.trades.map((t) => h('option', { value: t.id }, t.name + (t.description ? ` (${t.description.split('\n')[0].slice(0, 40)})` : '')))), status: h('select', {}, ['Pending', 'Approved', 'Rejected'].map((s) => h('option', { value: s }, s))), date: h('input', { type: 'date', value: co?.approvedDate ?? '' }), amount: h('input', { type: 'number', step: '0.01', value: co?.amount ?? d?.amount ?? '' }),
@@ -428,7 +429,7 @@ function coEditForm(p, reload, co, tradeId = '', ticket = null) {
   const noTrade = d && !d.projectTradeId; if (noTrade) { f.trade.prepend(h('option', { value: '' }, 'Choose the trade…')); f.trade.value = ''; }
   if (!p.trades.length) { alert('This project has no trades yet. Add a trade first (or read the change order From A Document to add it as a new trade).'); return; }
   if (d) return formModal('Add Change Order', [h('p', { class: 'muted wide', style: 'margin:0' }, `From extra work ticket ${ticket.number}. Change anything below. It is added as Pending, with the ticket attached as a PDF. ${d.priceNote}${noTrade ? ' The ticket\'s trade is not on this project: choose the trade.' : ''}`),
-    field('CO #', f.number), field('Trade', f.trade), field('Description', f.desc, 'wide'), field('Revenue change', f.amount)], async () => {
+    field('CO #', f.number), field('Trade', f.trade), field('Description', f.desc, 'wide'), h('div', { class: 'wide' }, h('label', {}, 'How The Suggested Price Was Worked Out'), priceWorking(d.pricing)), field('Revenue Change', f.amount)], async () => {
     if (!f.trade.value) throw new Error('Choose the trade.');
     await api('POST', `/projects/${p.project.id}/extra-work/${ticket.id}/change-order`, { number: f.number.value, description: f.desc.value, projectTradeId: f.trade.value, amount: f.amount.value }); reload();
   }, 'Create Change Order');

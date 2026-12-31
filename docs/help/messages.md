@@ -46,6 +46,26 @@ Every to-do keeps a log that writes itself: who added it, who it was given to, p
 - Photos are not put in the email. It says how many photos are attached; open the message or to-do in the app to see them.
 - Nothing is emailed for a to-do you give yourself, and you never get an email for your own message.
 
+### Reminder Emails
+
+If you do nothing about a message or a to-do that was emailed to you, the platform emails you again, twice at most.
+
+1. The first email goes out at once, as above.
+2. A second email, with a subject that starts with **Reminder:**, goes 24 hours later.
+3. A third and last email, with a subject that starts with **Final Reminder:**, goes 3 days after the second. It says it is the last one. After it, nothing more is sent.
+
+- A message reminder names who wrote, the subject and how many messages you have not read, with a link to the conversation.
+- A to-do reminder names who gave it to you, the to-do, its priority and due date, with a link to your to-dos.
+- Each reminder says when the first email was sent.
+- To stop the reminders for a message, open the conversation or reply in it. Seeing it in the list, on the Dashboard or in the number on the tab does not count.
+- To stop the reminders for a to-do, do something on it: mark it done, add a comment, or change it. They also stop when someone else marks it done, deletes it or gives it to another person. Seeing it in your list does not count, even though that takes the **New** mark off.
+- A new message in the same conversation starts over: you get the new message's email, then a reminder 24 hours after it if you still have not opened the conversation. You never get two sets of reminders for one conversation.
+- A to-do given to another person starts the reminders for that person and ends them for you.
+- The reminders are checked once an hour, so one can arrive up to an hour after the 24 hours or the 3 days.
+- The 24 hours and the 3 days are counted from the time the email before really left the platform. If the platform's mail was not working, nothing is lost and nothing piles up: the first email goes when mail is back, the reminder a day after that, and the final reminder 3 days after the reminder.
+- A reminder that was waiting to go out while mail was not working is not sent if you opened the conversation or acted on the to-do in the meantime.
+- There is nothing to switch on or off.
+
 ## How To Fill It Out
 
 ### Attach Photos
@@ -147,7 +167,12 @@ A new conversation opens with the to-do's name, priority, due date, notes and ph
 - Only the person who added a to-do, the Super Admin or a Sub Admin can delete it. Why: a task someone gave you should not disappear without them knowing.
 - You can only read conversations you are in. Why: messages are private to the people in them.
 - Emails are sent in the background through the company's connected Gmail. If Gmail is down, they are tried again for two days. Why: sending a message is never slowed down or blocked by email.
-- Each message or to-do is emailed once per person. Why: nobody gets the same email twice.
+- Each message or to-do is emailed once per person when it is sent. A to-do handed away and later given back to the same person is emailed to them again. Why: nobody gets the same email twice, and a to-do that comes back is new work.
+- A message or to-do nobody acted on is followed by a reminder email 24 hours after the first email and a final reminder 3 days after that reminder, then nothing more. Why: the owner asked for it, so that a message or a task is not missed because one email was overlooked, and three emails are enough.
+- Only opening or answering the conversation stops a message's reminders, and only doing something on the to-do (done, a comment, a change, handing it on) stops a to-do's. Why: a message shown in a list has not been read, and a to-do seen in a list has not been started.
+- Each reminder waits for the email before it: the reminder comes at least 24 hours after the first email really left, and the final reminder at least 3 days after the reminder really left, even when the platform or its mail was off for a while. No reminder is put in line while mail cannot be sent, and one that waited is dropped if the person acted before it could go. Why: two reminders must never arrive together, and a reminder about something already read is noise.
+- No reminders go to a person who is no longer active, has no email address or is no longer in the conversation, and none for a deleted to-do. Why: there is nobody left to answer.
+- Reminders are sent only for messages and to-dos sent after reminders were added to the platform (the Dec 31, 2026 release). Why: nobody should get a pile of reminders about old messages.
 - Alert emails are kept apart from email to subcontractors and are not listed on the Compliance page. Why: they carry internal messages, and vendor email has its own sending setup.
 - A photo must be a PNG, JPG, GIF or WebP picture of up to 10 MB, and up to 10 go at a time. The type is read from the file itself, not its name. Why: pictures of these types open safely in the browser, and small files load fast.
 - A photo in a message is seen only by the people in that conversation. A photo on a to-do is seen by anyone with an office login, like the to-do's notes. A photo in a to-do comment is seen only by the people who can open that to-do. Why: photos follow the same privacy as the words next to them.

@@ -736,6 +736,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const watch = () => cp.scan().then(() => cp.scanNtos()).then(() => va.statementReminders()).then(() => rcv.overdueAlerts()).then(() => xw.staleAlerts()).then(() => lb.budgetAlerts()).then(() => cp.retryAlerts()).then(() => cp.sendQueued()).then(() => cp.purgeOld()).catch((e) => console.error('compliance scan failed', e.message));
   setTimeout(watch, 15_000); setInterval(watch, 6 * 3600_000);
   setInterval(() => lb.budgetAlerts().catch((e) => console.error('labor budget alerts', e.message)), 3600_000);   // hours are clocked every day: checked every hour, not only with the six-hour scan
+  // the second and third alert email for a message or to-do nobody acted on: checked a minute after the start and every hour (see messaging.js)
+  const followUps = () => ms.followUpAlerts().catch((e) => console.error('follow-up alerts', e.message)); setTimeout(followUps, 60_000); setInterval(followUps, 3600_000);
   setTimeout(() => avs.compareMissing().then((r) => r.compared && console.log(`Compared ${r.compared} earlier submissions with the AI's proposals.`)).catch((e) => console.error('AI vs submitted backfill failed', e.message)), 20_000);
 }
 

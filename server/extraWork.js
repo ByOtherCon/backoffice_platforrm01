@@ -2,7 +2,8 @@
 // (or the office writes it on the project): who asked, crew hours by trade, materials and photos. The GC's superintendent reads it on the
 // phone, types a printed name and signs with a finger; or it is saved Not Signed with a reason. What was signed is then locked.
 // The office makes one pending change order from the ticket, with the ticket attached as a PDF.
-// A ticket never carries a price or a rate: nothing here can show one to the crew. The price is typed on the change order by the office.
+// A ticket never carries a price or a rate: nothing here can show one to the crew. The price is on the change order. The office's Create
+// Change Order form starts with a suggested price worked out from the estimating sheet (calc/ticketPrice.js), which the office can change.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,6 +19,8 @@ import { photoType, PHOTO_MAX_BYTES } from './messaging.js';
 import { saveFile, reusedId, UPLOAD_DIR } from './documents.js';
 import * as folders from './folders.js';
 import { coFields, insertChangeOrder, coNumberTaken } from './projectApi.js';
+import { workbookInUse } from './calc/index.js';
+import { ticketPrice } from './calc/ticketPrice.js';
 import { todayEastern, shift } from '../src/lib/estimating.ts';
 
 // What the signature covers. The same words are on the signing screen and on the PDF.
@@ -47,7 +50,7 @@ export async function supervisor(employeeId) {
 }
 // scope: { employeeId } = a supervisor on the Time Clock, who reaches only tickets they wrote; { projectId } = the office, on that project.
 const COLS = `k.id, k.number, k.project_id, k.work_date, k.request, k.asked_by_name, k.asked_by_company, k.labor, k.materials, k.status, k.employee_id, k.created_by, k.signed_name, k.signed_at,
-  k.not_signed_reason, k.closed_at, k.office_note, k.void_reason, k.voided_at, k.change_order_id, k.created_at, (extract(epoch FROM k.updated_at) * 1000000)::bigint::text AS version, p.name AS project, COALESCE(e.name, u.name, u.email) AS maker, c.number AS co_number`;
+  k.not_signed_reason, k.closed_at, k.office_note, k.night, k.price_basis, k.void_reason, k.voided_at, k.change_order_id, k.created_at, (extract(epoch FROM k.updated_at) * 1000000)::bigint::text AS version, p.name AS project, COALESCE(e.name, u.name, u.email) AS maker, c.number AS co_number`;
 const FROM = `FROM extra_work_tickets k JOIN projects p ON p.id=k.project_id LEFT JOIN employees e ON e.id=k.employee_id LEFT JOIN app_users u ON u.id=k.created_by LEFT JOIN change_orders c ON c.id=k.change_order_id`;
 const scoped = (scope) => (scope.employeeId ? ['k.employee_id=$2', scope.employeeId] : ['k.project_id=$2', scope.projectId]);
 async function one(run, id, scope, { lock = false } = {}) {
@@ -60,14 +63,15 @@ const photosOf = async (run, ids) => (ids.length ? run('SELECT id, ticket_id, na
 const shown = (k) => (k.status !== 'Void' && k.change_order_id ? 'Change Order Created' : k.status);
 // version: changes whenever what the ticket says or its photos change. The signing screen sends it back, so a signature is only ever
 // put on the ticket exactly as it was read (see sign()).
-// office: the office also sees its own note, why a ticket was voided and the change order. No shape carries a price.
+// office: the office also sees its own note, why a ticket was voided, the change order and how its price was suggested (priceBasis).
+// What the crew gets carries no price, no rate and no suggestion.
 function shape(k, photos, { office = false } = {}) {
   const labor = (k.labor || []).map((l) => ({ tradeId: l.tradeId, trade: l.trade, people: l.people, hours: l.hours, totalHours: r2(l.people * l.hours) }));
-  return { id: k.id, number: Number(k.number), projectId: k.project_id, project: k.project, date: k.work_date, request: k.request, askedByName: k.asked_by_name, askedByCompany: k.asked_by_company,
+  return { id: k.id, number: Number(k.number), projectId: k.project_id, project: k.project, date: k.work_date, request: k.request, askedByName: k.asked_by_name, askedByCompany: k.asked_by_company, night: !!k.night,
     labor, totalHours: r2(labor.reduce((n, l) => n + l.totalHours, 0)), materials: k.materials || [], status: shown(k), ageDays: Math.max(0, daysBetween(k.work_date, todayEastern())), madeBy: k.maker ?? null,
     printedName: k.signed_name ?? null, signedAt: k.signed_at ?? null, notSignedReason: k.not_signed_reason ?? null, photos: photos.filter((p) => p.ticket_id === k.id).map((p) => ({ id: p.id, name: p.name })),
     version: k.version, canEdit: k.status === 'Open', canSign: (k.status === 'Open' || k.status === 'Not Signed') && !k.change_order_id, statement: STATEMENT,
-    ...(office ? { officeNote: k.office_note ?? null, voidReason: k.void_reason ?? null, voidedAt: k.voided_at ?? null, closedAt: k.closed_at ?? null, changeOrder: k.change_order_id ? { id: k.change_order_id, number: k.co_number } : null,
+    ...(office ? { officeNote: k.office_note ?? null, voidReason: k.void_reason ?? null, voidedAt: k.voided_at ?? null, closedAt: k.closed_at ?? null, changeOrder: k.change_order_id ? { id: k.change_order_id, number: k.co_number } : null, priceBasis: k.change_order_id ? k.price_basis ?? null : null,
       canVoid: ['Signed', 'Not Signed'].includes(k.status) && !k.change_order_id, canMakeChangeOrder: ['Signed', 'Not Signed'].includes(k.status) && !k.change_order_id } : {}) };
 }
 
@@ -96,7 +100,9 @@ async function fields(run, b, { field }) {
     if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1e6 || Math.abs(quantity * 100 - Math.round(quantity * 100)) > 1e-6) throw bad(`${description}: the quantity is a number above 0 with at most two decimals.`);
     return { description, quantity, unit };
   });
-  return { date, request, name, company, labor, materials };
+  // night or after-hours work: a fact written on the ticket and signed with it, never a price
+  if (b.night !== undefined && b.night !== null && typeof b.night !== 'boolean') throw bad('Night or after-hours work was not sent correctly.');
+  return { date, request, name, company, labor, materials, night: b.night === true };
 }
 const jobFor = async (run, projectId) => { if (!isId(projectId) || !(await run('SELECT 1 FROM projects WHERE id=$1 AND active', [projectId])).length) throw bad('Choose an active project.'); return projectId; };
 
@@ -119,14 +125,14 @@ export async function create(scope, b, user = null) {
       if (n.open >= MAX_OPEN) throw bad(`You have ${MAX_OPEN} tickets still being written. Finish or delete one first.`);
       if (n.today >= MAX_DAY) throw bad(`You have written ${MAX_DAY} tickets in the last day. Ask the office to write the next one.`);
     }
-    const [k] = await t(`INSERT INTO extra_work_tickets(project_id,work_date,request,asked_by_name,asked_by_company,labor,materials,employee_id,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-      [projectId, f.date, f.request, f.name, f.company, JSON.stringify(f.labor), JSON.stringify(f.materials), scope.employeeId ?? null, user?.id ?? null]);
+    const [k] = await t(`INSERT INTO extra_work_tickets(project_id,work_date,request,asked_by_name,asked_by_company,labor,materials,employee_id,created_by,night) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [projectId, f.date, f.request, f.name, f.company, JSON.stringify(f.labor), JSON.stringify(f.materials), scope.employeeId ?? null, user?.id ?? null, f.night]);
     return k.id;
   });
   return get(scope, id);
 }
 // Before signing, the supervisor who wrote it and the office can change everything. After that only the office note can change.
-const CONTENT = ['projectId', 'date', 'request', 'askedByName', 'askedByCompany', 'labor', 'materials'];
+const CONTENT = ['projectId', 'date', 'request', 'askedByName', 'askedByCompany', 'labor', 'materials', 'night'];
 export async function update(scope, id, b) {
   const field = !!scope.employeeId; if (field) await supervisor(scope.employeeId);
   await tx(async (t) => {
@@ -136,8 +142,8 @@ export async function update(scope, id, b) {
     if (!content && note === undefined) throw bad('Nothing to save.');
     if (content) {
       const f = await fields(t, b, { field }), projectId = field && b.projectId !== undefined && b.projectId !== k.project_id ? await jobFor(t, b.projectId) : k.project_id;
-      await t(`UPDATE extra_work_tickets SET project_id=$2, work_date=$3, request=$4, asked_by_name=$5, asked_by_company=$6, labor=$7, materials=$8, updated_at=now() WHERE id=$1`,
-        [id, projectId, f.date, f.request, f.name, f.company, JSON.stringify(f.labor), JSON.stringify(f.materials)]);
+      await t(`UPDATE extra_work_tickets SET project_id=$2, work_date=$3, request=$4, asked_by_name=$5, asked_by_company=$6, labor=$7, materials=$8, night=$9, updated_at=now() WHERE id=$1`,
+        [id, projectId, f.date, f.request, f.name, f.company, JSON.stringify(f.labor), JSON.stringify(f.materials), b.night === undefined ? !!k.night : f.night]);   // a page loaded before the night tick existed sends none: the saved tick stays
     }
     if (note !== undefined) await t('UPDATE extra_work_tickets SET office_note=$2 WHERE id=$1', [id, note]);   // not part of what is signed, so the ticket's version stays
   });
@@ -253,13 +259,13 @@ async function closedAlert(id) {
     const [k] = await q(`SELECT ${COLS} ${FROM} WHERE k.id=$1`, [id]); if (!k || !['Signed', 'Not Signed'].includes(k.status)) return 0;
     const signed = k.status === 'Signed', title = `Extra work ticket ${signed ? 'signed' : 'not signed'}: ${k.project}`, link = `#/projects/${k.project_id}/cos`;
     const lines = [`Project: ${k.project}`, `Ticket ${k.number}, work of ${dayName(k.work_date)}`, `Asked by: ${k.asked_by_name}, ${k.asked_by_company}`, `What was asked: ${k.request}`,
-      `Crew hours: ${k.labor.map((l) => `${l.trade} ${l.people} x ${l.hours} h`).join('; ')}`, signed ? `Signed by: ${k.signed_name}, ${easternStamp(k.signed_at)}` : `Not signed. Reason: ${k.not_signed_reason}`, k.maker ? `Written by: ${k.maker}` : null].filter(Boolean);
+      `Crew hours: ${k.labor.map((l) => `${l.trade} ${l.people} x ${l.hours} h`).join('; ')}`, k.night ? 'Night or after-hours work' : null, signed ? `Signed by: ${k.signed_name}, ${easternStamp(k.signed_at)}` : `Not signed. Reason: ${k.not_signed_reason}`, k.maker ? `Written by: ${k.maker}` : null].filter(Boolean);
     const people = (await q(`SELECT id, role, access FROM app_users WHERE active AND (role = ANY($1::text[]) OR (role='Project Manager' AND id IN (SELECT user_id FROM project_members WHERE project_id=$2)))`, [MANAGE, k.project_id])).filter((u) => can(u, 'projects'));
     let n = 0;
     for (const u of people) {
       try {   // one person who cannot be told never stops the others
         await notifyUser(u.id, { kind: 'extra_work', title, body: `Ticket ${k.number}: ${k.request.slice(0, 160)}. ${signed ? `Signed by ${k.signed_name}.` : `Not signed: ${k.not_signed_reason.slice(0, 120)}`} Price it and create the change order on the project's Change Orders tab.`, link, dedupe: `ewt:${id}:${k.status}` });
-        n += await emailUser(u.id, { subject: title, dedupe: `alert:ewt:${id}:${k.status}:${u.id}`, text: (base) => `An extra work ticket was ${signed ? 'signed by the GC' : 'saved Not Signed'}. No price is on it: the price is typed when the change order is created.\n\n${lines.join('\n')}${base ? `\n\nOpen the project's Change Orders tab: ${base}/${link}` : ''}` });
+        n += await emailUser(u.id, { subject: title, dedupe: `alert:ewt:${id}:${k.status}:${u.id}`, text: (base) => `An extra work ticket was ${signed ? 'signed by the GC' : 'saved Not Signed'}. No price is on it: the price is set when the change order is created.\n\n${lines.join('\n')}${base ? `\n\nOpen the project's Change Orders tab: ${base}/${link}` : ''}` });
       } catch (err) { console.error('extra work alert not raised for one person:', err.message); }
     }
     return n;
@@ -343,7 +349,7 @@ export async function pdf(projectId, id) {
     para(`Extra Work Ticket ${k.number}`, { font: 'b', size: 20, gap: 2 }); para('byOther Construction, LLC', { color: '#555', gap: 12 });
     pair('Project', k.project); pair('General Contractor', k.gc);
     const where = [k.address, k.city, [k.state, k.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '); if (where) pair('Jobsite', where);
-    pair('Date Of The Work', dayName(k.work_date)); pair('Asked By', `${k.asked_by_name}, ${k.asked_by_company}`); if (k.maker) pair('Written By', k.maker);
+    pair('Date Of The Work', dayName(k.work_date)); if (k.night) pair('Night Or After Hours', 'Yes: this work was done at night or after hours'); pair('Asked By', `${k.asked_by_name}, ${k.asked_by_company}`); if (k.maker) pair('Written By', k.maker);
     y += 6; para('What The GC Asked For', { font: 'b', size: 12, gap: 3 }); para(k.request, { gap: 12 });
     para('Crew Hours By Trade', { font: 'b', size: 12, gap: 4 });
     table([['Trade', W - 240], ['People', 70, 'right'], ['Hours Each', 85, 'right'], ['Total Hours', 85, 'right']], [...k.labor.map((l) => [l.trade, l.people, l.hours.toFixed(2), r2(l.people * l.hours).toFixed(2)]), ['Total', '', '', r2(k.labor.reduce((n, l) => n + l.people * l.hours, 0)).toFixed(2)]]);
@@ -374,11 +380,29 @@ export async function pdf(projectId, id) {
 }
 
 // ------------------------------------------------------------------ becoming a pending change order
-// What the Create Change Order form starts with. The platform keeps no hourly price for extra work and no price for materials
-// (the only rates it holds are each employee's pay, which is a cost and the owner's to see), so Revenue Change starts empty and the
-// office types it. Nothing here invents a rate.
-export async function prefill(projectId, id) {
-  const k = await one(q, id, { projectId });
+// The suggested price for a ticket's crew hours, from the estimating sheet in use (calc/ticketPrice.js). The sheet is read from SharePoint;
+// when that fails for any reason the answer is no price with the reason, never an error that would stop the form or the change order.
+// book: an already loaded sheet ({ wb, connected, chosen, problems }) or a promise of one, so a caller that has one does not read it twice.
+// SharePoint can take minutes to answer when it is slow. The form and the change order never wait for it longer than SHEET_WAIT_MS:
+// after that the answer is no price with the reason, and the read goes on in the background for the next time.
+export const SHEET_WAIT_MS = 8000;
+async function suggested(k, book = null, waitMs = SHEET_WAIT_MS) {
+  const none = (reason) => ({ suggested: null, sheet: null, sheetLine: null, rows: [], reasons: [reason], reason, notes: [], notIncluded: [], night: !!k.night, text: `No price was suggested: ${reason}` });
+  let timer;
+  try {
+    const reading = Promise.resolve(book ?? workbookInUse()); reading.catch(() => {});   // if it fails after the wait is over, nobody is left to hear it
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error('the estimating sheet took too long to read'), { slow: true })), waitMs); });
+    return ticketPrice(await Promise.race([reading, late]), { labor: k.labor || [], materials: k.materials || [], night: !!k.night, signed: k.status === 'Signed' });
+  } catch (err) { console.error('extra work price not suggested:', err.message);
+    return none(err.slow ? 'The estimating sheet took too long to read from SharePoint, so no price was worked out. Open the ticket again in a minute to see it.' : 'The estimating sheet could not be read just now, so no price could be worked out.');
+  } finally { clearTimeout(timer); }
+}
+// What the Create Change Order form starts with. Revenue Change starts at the price the estimating sheet gives for the ticket's crew
+// hours (the same rates and rules as the Price Calculator), shown with its working so the office can check and change it. When the sheet
+// gives no price by the hour or the day for a trade on the ticket, or cannot be read, Revenue Change starts empty with the exact reason.
+// Materials have no price on the sheet: they are listed for the office to add. Nothing here invents a rate, and employee pay is never used.
+export async function prefill(projectId, id, { book = null, waitMs = SHEET_WAIT_MS } = {}) {
+  const k = await one(q, id, { projectId }), pricing = await suggested(k, book, waitMs);
   const pts = await q('SELECT pt.id, pt.trade_id FROM project_trades pt WHERE pt.project_id=$1', [projectId]);
   // the trade with the most hours on the ticket, when the project has it; otherwise the office chooses
   const byHours = [...k.labor].sort((a, b) => b.people * b.hours - a.people * a.hours), pick = byHours.map((l) => pts.find((p) => p.trade_id === l.tradeId)).find(Boolean);
@@ -387,20 +411,24 @@ export async function prefill(projectId, id) {
   const head = `Extra work ticket ${k.number} (${k.work_date}): `, ask = k.request.replace(/\s+/g, ' ').trim().replace(/[.]$/, '');
   const tail = [`Asked by ${k.asked_by_name}, ${k.asked_by_company}.`, `Labor: ${k.labor.map((l) => `${l.trade} ${l.people} x ${l.hours} h = ${r2(l.people * l.hours)} h`).join('; ')}.`,
     k.materials.length ? `Materials: ${k.materials.map((m) => `${m.quantity} ${m.unit} ${m.description}`).join('; ')}.` : null,
-    k.status === 'Signed' ? `Signed by ${k.signed_name}.` : 'Not signed by the GC.'].filter(Boolean).join(' ');
+    k.night ? 'Night or after-hours work.' : null, k.status === 'Signed' ? `Signed by ${k.signed_name}.` : 'Not signed by the GC.'].filter(Boolean).join(' ');
   const room = Math.max(200, 1000 - head.length - tail.length - 1);   // the request always keeps at least 200 characters
   let description = `${head}${ask.length + 1 > room ? ask.slice(0, room - 3).trimEnd() + '...' : ask + '.'} ${tail}`;
   if (description.length > 1000) description = description.slice(0, 997) + '...';   // only when the hours and materials alone do not fit
-  return { number: '', projectTradeId: pick?.id ?? null, description, amount: null, status: 'Pending',
-    priceNote: 'The platform holds no price per hour for extra work and no material prices, so Revenue Change starts empty. Type the price agreed with the GC.' };
+  return { number: '', projectTradeId: pick?.id ?? null, description, amount: pricing.suggested, status: 'Pending', pricing,
+    priceNote: pricing.suggested === null ? `Revenue Change starts empty: ${pricing.reason} Type the price agreed with the GC.`
+      : `Revenue Change starts at the suggested price for the crew hours, worked out from ${pricing.sheetLine}. It is a suggestion: change it to the price agreed with the GC.` };
 }
 // One ticket makes at most one change order. The ticket is locked while the change order is added, so a second press, or a second
 // person at the same moment, waits and is then told one already exists. The change order is always Pending: only a person approves it later.
-export async function createChangeOrder(user, projectId, id, b) {
+// How the price was suggested is kept with the ticket (price_basis), next to the amount the office entered, so it can be explained later.
+export async function createChangeOrder(user, projectId, id, b, { book = null, waitMs = SHEET_WAIT_MS } = {}) {
   const v = coFields({ number: b.number, description: b.description, projectTradeId: b.projectTradeId, amount: b.amount, status: 'Pending', approvedDate: null });
   const before = await one(q, id, { projectId });
   const refuse = (k) => { if (k.change_order_id) throw new HttpError(409, `This ticket already has a change order${k.co_number ? ` (${k.co_number})` : ''}. One ticket makes one change order.`); if (k.status === 'Void') throw new HttpError(409, 'A voided ticket cannot become a change order.'); if (!['Signed', 'Not Signed'].includes(k.status)) throw new HttpError(409, 'Get the ticket signed, or save it as Not Signed, before creating the change order.'); };
   refuse(before);
+  // worked out again here from the sheet, never taken from the browser, and before the lock is taken (reading the sheet can be slow)
+  const p = await suggested(before, book, waitMs), basis = { at: new Date().toISOString(), by: user.name || user.email || null, entered: v.amount, suggested: p.suggested, sheet: p.sheet, sheetLine: p.sheetLine, rows: p.rows, reasons: p.reasons, notes: p.notes, notIncluded: p.notIncluded, night: p.night, text: p.text };
   // the PDF is what was signed; it is written before the lock is taken (a signed ticket no longer changes) and removed again if the change order is not made
   const file = await pdf(projectId, id), saved = await saveFile(file.bytes, file.name, { reuse: true }), again = reusedId(saved, projectId);
   let made;
@@ -411,7 +439,7 @@ export async function createChangeOrder(user, projectId, id, b) {
       if (k.status !== before.status || String(k.signed_at) !== String(before.signed_at)) throw new HttpError(409, 'The ticket changed while the change order was being created. Open it again.');
       const docId = again ?? (await t(`INSERT INTO documents(category,name,storage_key,mime,size,project_id,created_by,sha256) VALUES ('Approved CO',$1,$2,$3,$4,$5,$6,$7) RETURNING id`, [file.name, saved.key, saved.mime, saved.size, projectId, user.id, saved.sha256]))[0].id;
       const c = await insertChangeOrder(t, projectId, v, docId);
-      await t('UPDATE extra_work_tickets SET change_order_id=$2, updated_at=now() WHERE id=$1', [id, c.id]);
+      await t('UPDATE extra_work_tickets SET change_order_id=$2, price_basis=$3, updated_at=now() WHERE id=$1', [id, c.id, JSON.stringify(basis)]);
       return { id: c.id, documentId: docId };
     });
   } catch (e) { if (!again && saved.key) await dropFiles([saved.key]); throw coNumberTaken(e); }

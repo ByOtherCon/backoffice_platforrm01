@@ -222,7 +222,7 @@ The chase log shows the date, how, who chased, what the GC said and, for an emai
 
 #### Reminders To Chase
 
-When an invoice passes 7, 30 and 60 days overdue, the owner and the Exec Assistants get an alert on the platform and an alert email. Each invoice is announced once for each step. An invoice paid in full is never announced, and neither is one marked **Check In QuickBooks**. The alert only tells our own people; nothing goes to the GC.
+When an invoice passes 7, 30 and 60 days overdue, the owner, the Sub Admins and the Exec Assistants get an alert on the platform and an alert email. A person whose Compliance area was switched off is not told. Each invoice is announced once for each step. An invoice paid in full is never announced, and neither is one marked **Check In QuickBooks**. The alert only tells our own people; nothing goes to the GC.
 
 When one check finds more than 10 invoices, each person gets one alert for all of them, with the number of invoices and the total open. The alert email still lists every invoice.
 
@@ -297,7 +297,7 @@ When that payment later shows on **QuickBooks Costs** as a New cost, choose **Ig
 
 #### Statement Reminders
 
-Set **Statement day** on the vendor in Admin, Vendors: the day of the month the vendor's statement closes. Two days after that day, the Exec Assistant gets an alert to upload the statement. The alert repeats once a week until a statement for that cycle is uploaded. When nobody holds the Exec Assistant role, the Super Admin gets it.
+Set **Statement day** on the vendor in Admin, Vendors: the day of the month the vendor's statement closes. Two days after that day, the Exec Assistants and the Sub Admins who have the Compliance area get an alert to upload the statement. The alert repeats once a week until a statement for that cycle is uploaded. Someone whose Compliance area is switched off is not told. When no Exec Assistant or Sub Admin with Compliance is left, the Super Admin gets it.
 
 ## Rules And Why
 
@@ -333,4 +333,4 @@ Set **Statement day** on the vendor in Admin, Vendors: the day of the month the 
 - A vendor payment pays the oldest open bills first, and anything left over stays as a credit that pays the next bills. Why: vendors apply payments to the oldest invoices, so the platform's open bills match the vendor's statement.
 - A statement line matches a bill with the same number (spaces, dashes and leading zeros ignored), or failing that a bill for the same amount dated within 7 days. Why: statements often print invoice numbers differently, and a bill entered from a receipt may have no number.
 - A statement charge that is not on the platform is added as a bill only with a project and trade, or General; anything else needs an explanation. Why: every vendor charge must land on a job or be accounted for, so job costs and the vendor balance stay right.
-- The statement reminder goes to the Exec Assistant two days after the statement day and repeats weekly until that cycle's statement is uploaded; the Super Admin gets it when nobody holds the Exec Assistant role. Why: statements take a day or two to arrive, and the reminder should not stop until the reconcile is done.
+- The statement reminder goes to the Exec Assistants and the Sub Admins who have Compliance, two days after the statement day, and repeats weekly until that cycle's statement is uploaded; the Super Admin gets it when none of them is left to tell. Someone whose Compliance area is switched off is not told, because the alert opens Compliance. Why: statements take a day or two to arrive, the reminder should not stop until the reconcile is done, and the person doing the executive assistant's work holds the Sub Admin role.

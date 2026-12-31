@@ -68,7 +68,7 @@ export async function notifyRoles(roles, { kind, title, body, link, dedupe }) {
   for (const u of users) n += (await q(`INSERT INTO notifications(user_id,kind,title,body,link,dedupe_key) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (user_id, dedupe_key) DO NOTHING RETURNING id`, [u.id, kind, title, body ?? null, link ?? null, dedupe ?? null])).length;
   return n;
 }
-export const notifyUser = (userId, { kind, title, body, link, dedupe }) => q(`INSERT INTO notifications(user_id,kind,title,body,link,dedupe_key) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (user_id, dedupe_key) DO NOTHING`, [userId, kind, title, body ?? null, link ?? null, dedupe ?? null]);
+export const notifyUser = (userId, { kind, title, body, link, dedupe }) => q(`INSERT INTO notifications(user_id,kind,title,body,link,dedupe_key) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (user_id, dedupe_key) DO NOTHING RETURNING id`, [userId, kind, title, body ?? null, link ?? null, dedupe ?? null]);
 export const listNotifications = (userId) => q('SELECT id, kind, title, body, link, created_at, read_at FROM notifications WHERE user_id=$1 AND cleared_at IS NULL ORDER BY (read_at IS NULL) DESC, created_at DESC LIMIT 60', [userId]);
 // Housekeeping: old sessions, sign-in attempt records and cleared alerts are not kept forever.
 export async function purgeOld() {
@@ -81,13 +81,20 @@ export const markRead = (userId, ids) => ids === 'all' ? q('UPDATE notifications
 // Clearing hides an alert for good (the row stays so the same alert is not raised again).
 export const clearNotifications = (userId, ids) => ids === 'all' ? q(`UPDATE notifications SET cleared_at=now(), read_at=COALESCE(read_at, now()) WHERE user_id=$1 AND cleared_at IS NULL`, [userId]) : q(`UPDATE notifications SET cleared_at=now(), read_at=COALESCE(read_at, now()) WHERE user_id=$1 AND id = ANY($2::uuid[])`, [userId, ids]);
 
-export async function queueEmail({ to, subject, body, kind, relatedId, dedupe }) {
-  return (await q(`INSERT INTO email_outbox(to_email,subject,body,kind,related_id,dedupe_key) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`, [to, subject, body, kind ?? null, relatedId ?? null, dedupe ?? null])).length;
+export async function queueEmail({ to, subject, body, kind, relatedId, dedupe }, run = q) {   // run: a transaction's own query, when the email must be saved together with something else
+  return (await run(`INSERT INTO email_outbox(to_email,subject,body,kind,related_id,dedupe_key) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`, [to, subject, body, kind ?? null, relatedId ?? null, dedupe ?? null])).length;
 }
 let transport = null;
 export const setTransport = (t) => { transport = t; };
 const getTransport = () => transport ?? (process.env.SMTP_URL ? (transport = nodemailer.createTransport(process.env.SMTP_URL)) : null);
 export const emailConnected = () => !!getTransport();
+// True when an alert to our own people can leave right now: a mail account on the server, or Gmail connected with permission to send.
+export const alertsCanSend = async () => emailConnected() || await canSendMail().catch(() => false);
+// A Reminder or Final Reminder (its key is alert:followup:<chain>:r<round>:<stage>) is only worth sending while its chain is still open
+// and still waiting at that reminder. If it sat in the outbox (mail was down) and the person opened the conversation or acted on the
+// to-do meanwhile, or a newer message started the chain over, it is taken out of the outbox instead of being sent late.
+const staleFollowUp = async (m) => String(m.dedupe_key || '').startsWith('alert:followup:') && (await q(`DELETE FROM email_outbox o WHERE o.id=$1 AND o.status='Queued' AND NOT EXISTS (SELECT 1 FROM alert_followups f
+  WHERE f.id::text = split_part(o.dedupe_key, ':', 3) AND 'r' || f.round = split_part(o.dedupe_key, ':', 4) AND f.stage::text = split_part(o.dedupe_key, ':', 5) AND f.closed_at IS NULL) RETURNING o.id`, [m.id])).length > 0;
 // Sends what is waiting. Alerts to our own people (a new message, a to-do from someone else) go out through the connected Gmail mailbox,
 // or through SMTP when that is what is set up. Emails to vendors go through SMTP only, exactly as before.
 // Each email is claimed before it is sent, so two runs at the same moment never send it twice.
@@ -97,6 +104,7 @@ export async function sendQueued({ only } = {}) {
   let sent = 0, failed = 0;
   const rows = await q(`SELECT * FROM email_outbox WHERE status='Queued' AND ($1::text IS NULL OR kind=$1) AND ($2::boolean OR kind='user_alert') ORDER BY created_at LIMIT 50`, [only ?? null, !!t]);
   for (const m of rows) {
+    try { if (await staleFollowUp(m)) continue; } catch (e) { console.error('reminder email not checked, left for the next run:', e.message); continue; }
     if (!(await q(`UPDATE email_outbox SET status='Sent', sent_at=now(), error=NULL WHERE id=$1 AND status='Queued' RETURNING id`, [m.id])).length) continue;
     try {
       if (m.kind === 'user_alert' && gmail) await sendMail({ to: m.to_email, subject: m.subject, text: m.body });
@@ -118,15 +126,17 @@ export async function sendOutside({ to, subject, body, kind, replyTo }) {
 }
 // An email to one of our own people about something sent to them in the app. Queued (once per event and person) and sent straight away in the
 // background; if it cannot go out now it stays in the outbox and goes with the next run. Never slows down or fails the action that caused it.
-export async function emailUser(userId, { subject, text, dedupe }) {
+// run: a transaction's own query. The email is then saved as part of that transaction (both happen or neither), an error is passed on so
+// the transaction is undone, and the caller sends the outbox after it commits.
+export async function emailUser(userId, { subject, text, dedupe }, run = null) {
   try {
-    const [u] = await q('SELECT email, name FROM app_users WHERE id=$1 AND active', [userId]); if (!u?.email) return 0;
+    const [u] = await (run ?? q)('SELECT email, name FROM app_users WHERE id=$1 AND active', [userId]); if (!u?.email) return 0;
     let link = ''; try { link = baseUrl(); } catch { /* the server does not know its address: the email goes without a link */ }
     const body = `Hello${u.name ? ' ' + u.name : ''},\n\n${text(link)}\n\nThis email was sent by by Other Desk Platform because it was addressed to you there.\n`;
-    const n = await queueEmail({ to: u.email, subject: String(subject).replace(/\s+/g, ' ').slice(0, 200), body, kind: 'user_alert', relatedId: userId, dedupe });
-    if (n) sendQueued({ only: 'user_alert' }).catch((e) => console.error('alert email not sent:', e.message));
+    const n = await queueEmail({ to: u.email, subject: String(subject).replace(/\s+/g, ' ').slice(0, 200), body, kind: 'user_alert', relatedId: userId, dedupe }, run ?? q);
+    if (n && !run) sendQueued({ only: 'user_alert' }).catch((e) => console.error('alert email not sent:', e.message));
     return n;
-  } catch (e) { console.error('alert email not queued:', e.message); return 0; }
+  } catch (e) { if (run) throw e; console.error('alert email not queued:', e.message); return 0; }
 }
 // The outbox list on the Compliance page is the email to subcontractors; alerts to our own people (which carry message subjects) are not shown there.
 export const listOutbox = () => q(`SELECT id, to_email, subject, status, kind, error, created_at, sent_at FROM email_outbox WHERE kind IS DISTINCT FROM 'user_alert' ORDER BY created_at DESC LIMIT 100`);

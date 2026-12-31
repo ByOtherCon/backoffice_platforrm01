@@ -153,17 +153,17 @@ test('who may use it: the office roles see and log, the owner and a Sub Admin se
   await q(`UPDATE app_users SET access=NULL WHERE id=$1`, [ids.est]);
 });
 
-test('reminders to chase at 7, 30 and 60 days overdue: once per invoice and step, to the owner and the Exec Assistant, never for a paid invoice', async () => {
+test('reminders to chase at 7, 30 and 60 days overdue: once per invoice and step, to the owner, the Sub Admin and the Exec Assistant, never for a paid invoice', async () => {
   const notes = async () => (await q(`SELECT u.email, n.title, n.body, n.link FROM notifications n JOIN app_users u ON u.id=n.user_id WHERE n.kind='receivable' ORDER BY n.title, u.email`));
   const alerts = async () => (await q(`SELECT subject, to_email FROM email_outbox WHERE kind='user_alert' ORDER BY subject, to_email`));
   // today: 101 is 15 days overdue, 202 is 10 (both past 7), 107-R is 5 and 203 is 2 (neither yet)
   assert.deepEqual(await rcv.overdueAlerts(today), { raised: 2 });
-  let n = await notes(); assert.deepEqual(n.map((x) => [x.email, x.title]), [['exec@x.net', 'Invoice 101 is 7 days overdue: Sample Store'], ['owner@x.net', 'Invoice 101 is 7 days overdue: Sample Store'], ['exec@x.net', 'Invoice 202 is 7 days overdue: Sample Cafe'], ['owner@x.net', 'Invoice 202 is 7 days overdue: Sample Cafe']]);
+  let n = await notes(); assert.deepEqual(n.map((x) => [x.email, x.title]), [['exec@x.net', 'Invoice 101 is 7 days overdue: Sample Store'], ['owner@x.net', 'Invoice 101 is 7 days overdue: Sample Store'], ['sub@x.net', 'Invoice 101 is 7 days overdue: Sample Store'], ['exec@x.net', 'Invoice 202 is 7 days overdue: Sample Cafe'], ['owner@x.net', 'Invoice 202 is 7 days overdue: Sample Cafe'], ['sub@x.net', 'Invoice 202 is 7 days overdue: Sample Cafe']]);
   assert.match(n[0].body, /Harbor Build LLC owes \$10,000\.00 on invoice 101 of Sample Store/); assert.match(n[0].body, /15 days overdue/); assert.match(n[0].body, /Chased 1 time/); assert.equal(n[0].link, '#/compliance');
-  assert.deepEqual((await alerts()).map((m) => [m.subject, m.to_email]), [['2 invoices need chasing', 'exec@x.net'], ['2 invoices need chasing', 'owner@x.net']]);   // one staff email for the check, not one per invoice
+  assert.deepEqual((await alerts()).map((m) => [m.subject, m.to_email]), [['2 invoices need chasing', 'exec@x.net'], ['2 invoices need chasing', 'owner@x.net'], ['2 invoices need chasing', 'sub@x.net']]);   // one staff email for the check, not one per invoice
   const toGc = () => mail.filter((m) => /harborbuild/.test(m.to)).length; assert.equal(toGc(), 1);   // nothing more went to the GC (the staff alert emails go to our own people)
   // the job runs again, twice at the same moment: nothing new
-  assert.deepEqual(await Promise.all([rcv.overdueAlerts(today), rcv.overdueAlerts(today)]), [{ raised: 0 }, { raised: 0 }]); assert.equal((await notes()).length, 4); assert.equal((await alerts()).length, 2);
+  assert.deepEqual(await Promise.all([rcv.overdueAlerts(today), rcv.overdueAlerts(today)]), [{ raised: 0 }, { raised: 0 }]); assert.equal((await notes()).length, 6); assert.equal((await alerts()).length, 3);
   // 20 days later: 101 passes 30 (35 days), 202 is 30 days overdue, 107-R passes 7 (25 days), 203 passes 7 (22 days), 105 passes 7 (20 days). 202 is paid in full first: it raises nothing.
   const [p202] = await q(`SELECT id FROM client_invoices WHERE project_id=$1 AND number='202'`, [cafe]); await pay(p202.id, today, 3000);
   assert.deepEqual(await rcv.overdueAlerts(ago(-20)), { raised: 4 });
@@ -173,24 +173,28 @@ test('reminders to chase at 7, 30 and 60 days overdue: once per invoice and step
   const t302 = (await notes()).filter((x) => x.title.includes('302')); assert.deepEqual([...new Set(t302.map((x) => x.title))], ['Invoice 302 is 60 days overdue: Sample Loft']); assert.match(t302[0].body, /Not chased yet/);
   assert.deepEqual((await q(`SELECT step FROM invoice_overdue_alerts WHERE invoice_number='302' ORDER BY step`)).map((r) => r.step), [7, 30, 60]);
   assert.deepEqual(await rcv.overdueAlerts(today), { raised: 0 }); assert.equal(toGc(), 1);
-  assert.equal(n.filter((x) => !['owner@x.net', 'exec@x.net'].includes(x.email)).length, 0);   // not the Sub Admin, the estimator or the project manager
+  assert.equal(n.filter((x) => !['owner@x.net', 'sub@x.net', 'exec@x.net'].includes(x.email)).length, 0);   // not the estimator or the project manager
+  assert.ok(n.some((x) => x.email === 'sub@x.net'));   // the Sub Admin is told whatever the Exec Assistant is told
   // the alert cannot be written: no step is marked, so the next check raises it (a step is marked only after people were told)
   const steps = async (num) => (await q('SELECT step FROM invoice_overdue_alerts WHERE invoice_number=$1 ORDER BY step', [num])).map((r) => r.step), titles = async (num) => (await notes()).filter((x) => x.title.includes(`Invoice ${num} `)).map((x) => [x.email, x.title]);
   await invoice(loft, '303', ago(40), 450);   // 10 days overdue
   await q('ALTER TABLE notifications RENAME TO notifications_off');
   try { assert.deepEqual(await rcv.overdueAlerts(today), { raised: 0 }); } finally { await q('ALTER TABLE notifications_off RENAME TO notifications'); }
   assert.deepEqual(await steps('303'), []);
-  assert.deepEqual(await rcv.overdueAlerts(today), { raised: 1 }); assert.deepEqual(await steps('303'), [7]); assert.equal((await titles('303')).length, 2);
+  assert.deepEqual(await rcv.overdueAlerts(today), { raised: 1 }); assert.deepEqual(await steps('303'), [7]); assert.equal((await titles('303')).length, 3);
+  // a Sub Admin whose Compliance area was switched off is not told, like an Exec Assistant in the same position
+  await invoice(loft, '305', ago(40), 470); await q(`UPDATE app_users SET access=$2 WHERE id=$1`, [ids.sub, { areas: ['projects'] }]);
+  try { assert.deepEqual(await rcv.overdueAlerts(today), { raised: 1 }); assert.deepEqual((await titles('305')).map((x) => x[0]), ['exec@x.net', 'owner@x.net']); } finally { await q(`UPDATE app_users SET access=NULL WHERE id=$1`, [ids.sub]); await q(`DELETE FROM client_invoices WHERE project_id=$1 AND number='305'`, [loft]); await q(`DELETE FROM invoice_overdue_alerts WHERE project_id=$1 AND invoice_number='305'`, [loft]); }   // 305 was only for this check: the figures further down do not count it
   // nobody to tell: nothing is marked; then only the owner is active, and only the owner is told
-  await invoice(loft, '304', ago(40), 460); await q(`UPDATE app_users SET active=false WHERE id = ANY($1::uuid[])`, [[ids.owner, ids.exec]]);
+  await invoice(loft, '304', ago(40), 460); await q(`UPDATE app_users SET active=false WHERE id = ANY($1::uuid[])`, [[ids.owner, ids.exec, ids.sub]]);
   try {
     assert.deepEqual(await rcv.overdueAlerts(today), { raised: 0 }); assert.deepEqual(await steps('304'), []);
     await q('UPDATE app_users SET active=true WHERE id=$1', [ids.owner]);
     assert.deepEqual(await rcv.overdueAlerts(today), { raised: 1 }); assert.deepEqual(await titles('304'), [['owner@x.net', 'Invoice 304 is 7 days overdue: Sample Loft']]);
-  } finally { await q(`UPDATE app_users SET active=true WHERE id = ANY($1::uuid[])`, [[ids.owner, ids.exec]]); }
+  } finally { await q(`UPDATE app_users SET active=true WHERE id = ANY($1::uuid[])`, [[ids.owner, ids.exec, ids.sub]]); }
   // 7 was raised earlier; the next check finds the invoice past 30 and 60 at once: one alert, for 60, and all three steps are marked
   await rcv.overdueAlerts(ago(-51));
-  assert.deepEqual((await titles('303')).map((x) => x[1]), ['Invoice 303 is 60 days overdue: Sample Loft', 'Invoice 303 is 60 days overdue: Sample Loft', 'Invoice 303 is 7 days overdue: Sample Loft', 'Invoice 303 is 7 days overdue: Sample Loft']);
+  assert.deepEqual((await titles('303')).map((x) => x[1]), ['Invoice 303 is 60 days overdue: Sample Loft', 'Invoice 303 is 60 days overdue: Sample Loft', 'Invoice 303 is 60 days overdue: Sample Loft', 'Invoice 303 is 7 days overdue: Sample Loft', 'Invoice 303 is 7 days overdue: Sample Loft', 'Invoice 303 is 7 days overdue: Sample Loft']);
   assert.deepEqual(await steps('303'), [7, 30, 60]);
 });
 
@@ -199,9 +203,9 @@ test('a check that finds more than 10 invoices at once gives each person one ale
   for (let k = 1; k <= rcv.MANY + 1; k++) await invoice(p, `B-${k}`, ago(40), 100);   // 11 invoices, each 10 days overdue
   assert.deepEqual(await rcv.overdueAlerts(today), { raised: 11 });
   const mine = await q(`SELECT u.email, n.title, n.body FROM notifications n JOIN app_users u ON u.id=n.user_id WHERE n.kind='receivable' AND (n.title LIKE '%B-%' OR n.title LIKE '%invoices are overdue') ORDER BY u.email`);
-  assert.deepEqual(mine.map((x) => [x.email, x.title]), [['exec@x.net', '11 invoices are overdue'], ['owner@x.net', '11 invoices are overdue']]); assert.match(mine[0].body, /\$1,100\.00 is open on 11 invoices/); assert.match(mine[0].body, /Money Owed To Us/);
+  assert.deepEqual(mine.map((x) => [x.email, x.title]), [['exec@x.net', '11 invoices are overdue'], ['owner@x.net', '11 invoices are overdue'], ['sub@x.net', '11 invoices are overdue']]); assert.match(mine[0].body, /\$1,100\.00 is open on 11 invoices/); assert.match(mine[0].body, /Money Owed To Us/);
   assert.equal((await q(`SELECT count(*)::int AS n FROM invoice_overdue_alerts WHERE project_id=$1 AND step=7`, [p]))[0].n, 11);
-  assert.equal((await q(`SELECT count(*)::int AS n FROM email_outbox WHERE kind='user_alert' AND subject='11 invoices need chasing'`))[0].n, 2);   // the email still lists them all
+  assert.equal((await q(`SELECT count(*)::int AS n FROM email_outbox WHERE kind='user_alert' AND subject='11 invoices need chasing'`))[0].n, 3);   // the email still lists them all
   assert.deepEqual(await rcv.overdueAlerts(today), { raised: 0 });
 });
 
@@ -274,7 +278,7 @@ test('deleting an invoice takes its chase log and reminder steps with it, so a n
   await invoice(d, '904', ago(40), 350);
   const i = (await gcOf('Cedar Point Builders')).invoices.find((x) => x.number === '904'); assert.deepEqual([i.chases, i.lastChased, i.open], [0, null, 350]);
   assert.deepEqual(await rcv.overdueAlerts(today), { raised: 1 }); assert.equal(await marks(), 1);
-  assert.equal((await q(`SELECT count(*)::int AS n FROM notifications WHERE kind='receivable' AND title LIKE 'Invoice 904 is 7 days%' AND body LIKE '%$350.00%'`))[0].n, 2);   // the new invoice is announced to both, although the old one was
+  assert.equal((await q(`SELECT count(*)::int AS n FROM notifications WHERE kind='receivable' AND title LIKE 'Invoice 904 is 7 days%' AND body LIKE '%$350.00%'`))[0].n, 3);   // the new invoice is announced to all three (owner, Sub Admin, Exec Assistant), although the old one was
   // an invoice on two trade lines: deleting one line keeps the log, deleting the last removes it
   const [paint] = await q(`SELECT id FROM trades WHERE name='Paint'`), [pt2] = await q('INSERT INTO project_trades(project_id,trade_id,original_amount) VALUES ($1,$2,1000) RETURNING id', [d, paint.id]);
   const one = await invoice(d, '905', ago(20), 200, { due: ago(3) }), [two] = await q(`INSERT INTO client_invoices(project_id,project_trade_id,number,invoice_date,amount,net_basis) VALUES ($1,$2,'905',$3,80,true) RETURNING id`, [d, pt2.id, ago(20)]);

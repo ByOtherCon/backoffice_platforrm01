@@ -10,7 +10,7 @@ import { listTodos, listThreads } from './messaging.js';
 import { monthKey, addMonths, projectPeriod, quarterMonths, yearMonths } from '../src/lib/forecast.ts';
 import { todayEastern } from '../src/lib/estimating.ts';
 import * as st from './statusTimes.js';
-import { areasFor, lentAreas, hasLentManage, WIDGET_AREA } from './access.js';
+import { areasFor, lentAreas, WIDGET_AREA } from './access.js';
 
 export const WIDGETS = ['estimating', 'presence', 'costing', 'chart', 'receivables', 'payables', 'projects', 'forecast', 'compliance', 'overhead', 'todos', 'messages', 'statusTimes'];
 // The to-do list and messages can be moved and resized but never taken off the dashboard.
@@ -87,11 +87,13 @@ function aging(rows, today) {
 }
 
 export async function widgetData(user, { period = 'month' } = {}) {
-  const ok = new Set(allowedWidgets(user)), out = { role: user.role, widgets: [...ok] }, today = todayEastern(), cur = monthKey(today), year = Number(today.slice(0, 4)), mgr = MANAGE.includes(user.role) || hasLentManage(user);
+  const ok = new Set(allowedWidgets(user)), out = { role: user.role, widgets: [...ok] }, today = todayEastern(), cur = monthKey(today), year = Number(today.slice(0, 4)), mgr = MANAGE.includes(user.role) || lentAreas(user).includes('projects');   // every project's money: office roles, or someone lent the Projects area itself (another lent area does not open it)
   const jobs = [];
+  // every project with its money is a heavy read: the cards that need it share one copy for this page load
+  let loaded = null; const projectsOnce = () => (loaded ??= listProjects(user, mgr));
   if (ok.has('estimating')) jobs.push((async () => { const l = await es.list({ tab: 'proposals' }); const i = await es.insights(); out.estimating = { ...l.stats, winRate: i.overall.winRate, pipelineOpen: i.pipeline.open, pipelineValue: i.pipeline.value, expectedAwards: i.pipeline.expected, enough: i.enough }; })());
   if (ok.has('presence')) jobs.push((async () => { const [act, wk] = await Promise.all([tc.activeNow(), q(`SELECT COALESCE(SUM(total_hours),0)::float AS hours FROM time_entries WHERE status='complete' AND work_date >= date_trunc('week', ${ET_TODAY})`)]); out.presence = { active: act.map((a) => ({ employee: a.employee, project: a.project, trade: a.trade, since: a.clock_in, late: a.late_in })), weekHours: wk[0].hours }; })());
-  if (ok.has('costing') || ok.has('projects')) jobs.push((async () => { const [d, ps] = await Promise.all([portfolio(user, mgr), listProjects(user, mgr)]); if (ok.has('costing')) out.costing = d;
+  if (ok.has('costing') || ok.has('projects')) jobs.push((async () => { const ps = await projectsOnce(), d = await portfolio(user, mgr, ps); if (ok.has('costing')) out.costing = d;
     out.projects = ps.filter((p) => p.active).sort((a, b) => b.contract - a.contract).slice(0, 60).map((p) => ({ id: p.id, name: p.name, gc: p.gc, contract: p.contract, billed: p.billed, currentlyDue: p.currentlyDue, projectedProfit: p.projectedProfit, marginPct: p.marginPct })); })());
   if (ok.has('chart') || ok.has('forecast')) jobs.push((async () => {
     const s = await series(); out.series = s;
@@ -109,10 +111,10 @@ export async function widgetData(user, { period = 'month' } = {}) {
   })());
   if (ok.has('compliance')) jobs.push((async () => { const [v, a, n] = await Promise.all([cp.vendorCompliance(), q(`SELECT COUNT(*) FILTER (WHERE status='Requested')::int AS requested, COUNT(*) FILTER (WHERE status='Approved')::int AS approved FROM payment_requests pr JOIN projects p ON p.id=pr.project_id`), cp.listNtos(year)]);
     const live = v.filter((x) => !x.archived && x.activeProjects.length); out.compliance = { vendorsBlocked: live.filter((x) => !x.canPay).map((x) => x.name), vendorsExpiring: live.filter((x) => x.status === 'Expiring').map((x) => ({ name: x.name, daysLeft: x.daysLeft })), approvalsWaiting: a[0].requested, readyToPay: a[0].approved, ntoNeeded: n.filter((x) => x.status === 'Needed').length, ntoOverdue: n.filter((x) => x.overdue).length }; })());
-  if (ok.has('overhead')) jobs.push((async () => { const o = await oh.overview(user); out.overhead = { total: o.allocation.total, basis: o.basis, lines: o.allocation.lines, profitAfterOverhead: r2(o.allocation.byProject.reduce((n, p) => n + p.profitAfterOverhead, 0)), actualSpendThisYear: o.actualSpendThisYear }; })());
+  if (ok.has('overhead')) jobs.push((async () => { const o = await oh.overview(user, mgr ? { projects: await projectsOnce() } : {}); out.overhead = { total: o.allocation.total, basis: o.basis, lines: o.allocation.lines, profitAfterOverhead: r2(o.allocation.byProject.reduce((n, p) => n + p.profitAfterOverhead, 0)), actualSpendThisYear: o.actualSpendThisYear }; })());
   if (ok.has('todos')) jobs.push((async () => { out.todos = (await listTodos(user, { assignedTo: 'me', status: 'Open' })).slice(0, 25); })());
   if (ok.has('messages')) jobs.push((async () => { const th = await listThreads(user.id); out.messages = { unread: th.reduce((n, t) => n + t.unread, 0), items: th.slice(0, 10).map((t) => ({ id: t.id, subject: t.subject, from: t.last_from, preview: String(t.last_body || '').slice(0, 160), unread: t.unread, at: t.updated_at })) }; })());
   // the signed-in person's leads in each working status and how long they have sat there; managers also get the company and each estimator
-  if (ok.has('statusTimes')) jobs.push((async () => { out.statusTimes = await st.pipeline(user, { company: mgr }); })());
+  if (ok.has('statusTimes')) jobs.push((async () => { out.statusTimes = await st.pipeline(user, { company: MANAGE.includes(user.role) }); })());
   await Promise.all(jobs); out.period = period; out.defaults = defaultLayout(user); out.locked = LOCKED.filter((id) => ok.has(id)); return out;
 }

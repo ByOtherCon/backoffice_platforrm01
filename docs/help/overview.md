@@ -56,12 +56,22 @@ Alerts tell you something needs you. You get them for things like these:
 - A time change request from a crew member (office staff).
 - Leads that need a bid due date, and replies to follow-ups (estimators).
 - Packages delivered, ready for pickup or with a problem.
+- A password reset on your login. The owner gets one for a reset on anyone's login.
+- A day a crew member added by hand on the Time Clock (office staff).
 
 In the **Alerts** window each alert has an **Open** link that takes you to the right page, and a **Clear** button. **Mark All Read** keeps them but stops the count. **Clear All** removes them all.
 
 ### When A New Version Is Ready
 
 A bar may appear at the bottom: "A newer version of the platform is ready." Click **Refresh Now**, or keep working. The page refreshes by itself the next time you go to another page, never in the middle of a form.
+
+### Buttons And Windows
+
+- A button you clicked shows a small turning mark while it works. It cannot be clicked again until the work is done.
+- A thin moving line under the top bar means the page is loading.
+- An error message moves into view by itself, so you do not have to scroll to find it.
+- To close a window, press **Esc** or click outside it. A window for a new record asks first when you have typed something. A window that changes a record stays open: use **Cancel** or the save button.
+- The **Tab** key moves through the boxes of a window, and a blue outline shows where you are.
 
 ### Using A Phone
 
@@ -101,6 +111,8 @@ Use this only when the company does not sign in with Google.
 3. Open the email and click the link.
 4. Type the new password twice and click **Save New Password**.
 
+When the new password is saved, you get an alert, and so does the owner. If you get this alert and did not reset your password, tell the owner at once.
+
 - **Company Email**: the email you sign in with.
 - **New Password**: at least 10 characters.
 - **Type It Again**: the same password.
@@ -119,10 +131,15 @@ Use this only when the company does not sign in with Google.
 - Five wrong passwords for one email within 15 minutes stop sign-in for that email for 15 minutes. Why: it stops someone from guessing a password.
 - The forgot-password message is the same whether or not the email has an account. Why: nobody can use it to find out which emails have accounts.
 - A reset link works once and expires after 60 minutes. Why: an old link sitting in an inbox cannot be used later.
+- Every finished password reset raises an alert for that person and for the owner. Why: a reset nobody asked for is seen at once.
+- A sign-in that is not an email address is refused at once. Password and PIN checks for people who are not signed in yet take turns, two at a time. Why: a flood of guesses must not slow the platform down for people who are working.
 - A password must be at least 10 characters. Why: short passwords are easy to guess.
 - Changing your password signs you out on every other device. Why: if someone else had your old password, they lose access at once.
 - With Google sign-in turned on, only Google sign-in is shown and nobody uses a password. Why: one company account per person, managed in one place.
 - You stay signed in for 14 days on a device unless you click **Sign Out**. Why: you do not have to sign in every morning, but an old session does not last forever.
 - A cleared alert stays hidden even if the same alert is raised again. Why: once you have dealt with it, it should not keep coming back.
 - Going to another page closes any open window. Why: a form left open behind a new page could be saved by mistake.
+- A button that is still working ignores a second click. Why: a double click must not save the same payment or record twice.
+- **Esc** or a click outside closes a window that only shows something, asks first on a new record with typing in it, and leaves a window that changes a record open. Why: a slip of the hand must not throw away changes.
+- Changes are taken only from the platform's own pages. A request sent by another website is refused. Why: a page on another site must not be able to act with your sign-in.
 - Field crews use a name and PIN, not an office login. Why: crews only need the clock, and they never see office records.

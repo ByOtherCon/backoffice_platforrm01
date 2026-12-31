@@ -57,7 +57,7 @@ export async function readChangeOrder(user, projectId, bytes, filename) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(r.date || '') ? r.date : '';
   return { ...base, number: clean(r.number, 40), status: r.executed ? 'Approved' : 'Pending', approvedDate: r.executed ? date : '', docDate: date, total, description: clean(r.description, 500), lines, warnings };
 }
-export async function readChangeOrderFromSharePoint(user, projectId, itemId) { const f = await SP.downloadFile(String(itemId || '')); return readChangeOrder(user, projectId, f.bytes, f.name); }
+export async function readChangeOrderFromSharePoint(user, projectId, itemId) { const f = await SP.downloadPicked(String(itemId || '')); return readChangeOrder(user, projectId, f.bytes, f.name); }
 
 // Replace or remove the file on one change order (the other change orders made from the same file keep it).
 export async function setChangeOrderFile(user, projectId, id, bytes, filename) {

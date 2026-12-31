@@ -1,10 +1,9 @@
 // Vendor payments: request -> approve -> pay. The requester cannot approve their own request (the Super Admin may).
 import { q, tx, lockProjects } from './db.js';
 import { bad, money, text, dateStr, HttpError } from './http.js';
-import { APPROVERS, MANAGE } from './auth.js';
+import { APPROVERS } from './auth.js';
 import { assertCanPay, notifyRoles, notifyUser } from './compliance.js';
 import { recordSubPayment, readNoInvoice, makeNoInvoiceBill } from './billingApi.js';
-import { toCents } from '../src/lib/costing.ts';
 
 const r2 = (n) => Math.round(n * 100) / 100;
 const SQL = `SELECT pr.*, p.name AS project, s.id AS subcontractor_id, s.name AS vendor, COALESCE(si.number, 'No invoice') AS bill, si.amount AS bill_amount, t.name AS trade,

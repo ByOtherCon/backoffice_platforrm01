@@ -64,6 +64,8 @@ export async function projectFolderLink(projectId, { canMake = false } = {}) {
 // submission that was not voided). Plans: the newest PDF named BID SET in the job folder's 01. DL (the lead's folder, or the project's
 // own when it did not come from a lead); otherwise the plans uploaded on the lead, the newest one uploaded by the day of the last
 // submission (a set uploaded after the bid is not what was priced). SharePoint out of reach only leaves its part out.
+const bidSetSeen = new Map();
+export const forgetBidSets = () => bidSetSeen.clear();   // tests change what SharePoint holds between two looks
 export async function projectBidSet(projectId) {
   const [p] = await q('SELECT id, sp_item_id FROM projects WHERE id=$1', [projectId]); if (!p) throw new HttpError(404, 'Project not found.');
   const [o] = await q('SELECT id, sp_item_id FROM opportunities WHERE project_id=$1', [projectId]);
@@ -76,10 +78,15 @@ export async function projectBidSet(projectId) {
   }
   const folderId = o?.sp_item_id || p.sp_item_id;
   if (folderId && enabled()) {
-    try {
+    // The project page asks for this every time it is drawn (after every save too), and the answer takes several requests to SharePoint.
+    // What was found is kept for a minute for that folder; a problem is never kept, so the next look tries again.
+    const kept = bidSetSeen.get(folderId);
+    if (kept && kept.until > Date.now()) plans = kept.plans;
+    else try {
       const dl = (await SP.listFolder(folderId)).find((k) => k.folder && k.name === '01. DL');
       const found = dl ? (await SP.findFiles(dl.id, (n) => /\.pdf$/i.test(n) && isBidSet(n), 3)).sort((a, b) => String(b.modified || '').localeCompare(String(a.modified || ''))) : [];
       if (found[0]?.webUrl) plans = { name: found[0].name, url: found[0].webUrl, from: 'SharePoint' };
+      if (bidSetSeen.size > 500) bidSetSeen.clear(); bidSetSeen.set(folderId, { plans, until: Date.now() + 60000 });
     } catch (e) { problem = oneLine(e); }
   }
   if (!plans && o) {

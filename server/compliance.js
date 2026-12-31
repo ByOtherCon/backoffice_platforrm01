@@ -66,7 +66,7 @@ export const listNotifications = (userId) => q('SELECT id, kind, title, body, li
 // Housekeeping: old sessions, sign-in attempt records and cleared alerts are not kept forever.
 export async function purgeOld() {
   await q(`DELETE FROM sessions WHERE expires_at < now() - interval '1 day'`);
-  await q(`DELETE FROM login_attempts WHERE attempted_at < now() - interval '30 days'`);
+  await q(`DELETE FROM login_attempts WHERE attempted_at < now() - interval '7 days'`);   // only the last 15 minutes are ever counted
   await q(`DELETE FROM notifications WHERE cleared_at IS NOT NULL AND cleared_at < now() - interval '180 days'`);
   await q(`DELETE FROM email_outbox WHERE kind='user_alert' AND created_at < now() - interval '90 days'`);
 }

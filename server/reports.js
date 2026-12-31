@@ -2,6 +2,7 @@
 import { q } from './db.js';
 import { bad, HttpError } from './http.js';
 import { MANAGE, APPROVERS, SUPER } from './auth.js';
+import { shut } from './access.js';
 import { loadInputs } from './projects.js';
 import { tradeStats, projectStats, projectState } from '../src/lib/costing.ts';
 import { vendorCompliance, listNtos, taxSummary } from './compliance.js';
@@ -140,9 +141,15 @@ export const PRESETS = [
 const OPS = { eq: (a, b) => String(a ?? '').toLowerCase() === String(b).toLowerCase(), neq: (a, b) => String(a ?? '').toLowerCase() !== String(b).toLowerCase(), contains: (a, b) => String(a ?? '').toLowerCase().includes(String(b).toLowerCase()), gt: (a, b) => a != null && a > b, gte: (a, b) => a != null && a >= b, lt: (a, b) => a != null && a < b, lte: (a, b) => a != null && a <= b, empty: (a) => a == null || a === '', notempty: (a) => !(a == null || a === '') };
 const FN_LABEL = { sum: '', avg: 'Average ', min: 'Smallest ', max: 'Largest ', count: 'Count ' };   // the words before a grouped column's name
 const cast = (type, v) => (type === 'money' || type === 'number' ? Number(v) : type === 'bool' ? String(v) === 'true' : String(v));
-export const listSources = (user) => SOURCES.filter((s) => s.roles.includes(user.role)).map((s) => ({ id: s.id, label: s.label, group: s.group, columns: s.columns }));
+// A group of reports belongs to an area of the system: when the owner switched that area off for a person, its reports are closed too
+// (a group with two areas stays open while either is on).
+const GROUP_AREAS = { 'Projects & costing': ['projects'], 'Billing & receivables': ['projects'], 'Subcontractors & vendors': ['compliance', 'costs'], 'People & time': ['projects'], Estimating: ['estimating'], 'Compliance & records': ['compliance'] };
+const SOURCE_AREAS = { todos: null, documents: null, employees: null, login_time: null, overhead: ['costs'] };   // the ones that do not follow their group: everyone's to-dos, shared lists, and overhead (Costs)
+const closed = (user, s) => { const a = s.id in SOURCE_AREAS ? SOURCE_AREAS[s.id] : GROUP_AREAS[s.group]; return !!a && shut(user, a); };
+export const listSources = (user) => SOURCES.filter((s) => s.roles.includes(user.role) && !closed(user, s)).map((s) => ({ id: s.id, label: s.label, group: s.group, columns: s.columns }));
 export async function run(user, cfg, { forExport = false } = {}) {
   const src = SOURCES.find((s) => s.id === cfg?.source); if (!src || !src.roles.includes(user.role)) throw new HttpError(src ? 403 : 400, src ? 'Your role does not have this report.' : 'Choose a report source.');
+  if (closed(user, src)) throw new HttpError(403, 'This report belongs to a part of the system that is switched off for you. Ask the owner.');
   const cols = new Map(src.columns.map((c) => [c.key, c])); const need = (k) => { if (!cols.has(k)) throw bad(`"${k}" is not a column of ${src.label}.`); return cols.get(k); };
   let rows = await src.fetch(user);
   if (src.scoped) { const allowed = await P(user); if (allowed) rows = rows.filter((r) => allowed.has(r.projectId)); }

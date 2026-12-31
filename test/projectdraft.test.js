@@ -15,15 +15,18 @@ let base, owner, pm, reply, tDemo, tDry, tPaint, gcId, aiDown = false, tool = nu
 let pdfN = 0; const mkPdf = () => Buffer.from('%PDF-1.4\n% sample ' + (++pdfN) + '\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
 const claude = async (url, init) => { tool = JSON.parse(init.body).tools[0].name; return aiDown ? { ok: false, status: 500, json: async () => ({}) } : { ok: true, json: async () => ({ content: [{ type: 'tool_use', name: tool, input: reply }], usage: { input_tokens: 500, output_tokens: 90 } }) }; };
 const res = (body, status = 200) => ({ ok: status < 400, status, headers: { get: () => null }, json: async () => body, arrayBuffer: async () => (Buffer.isBuffer(body) ? body.buffer.slice(body.byteOffset, body.byteOffset + body.length) : new ArrayBuffer(0)) });
-const files = { f1: { id: 'f1', name: 'Signed Subcontract.pdf', size: mkPdf().length, file: {}, bytes: mkPdf() }, big: { id: 'big', name: 'Huge.pdf', size: 30 * 1024 * 1024, file: {} }, d1: { id: 'd1', name: '2026', folder: {} } };
+const IN = { parentReference: { path: '/drives/dr1/root:/ByOther' } };   // inside the company's own folder
+const files = { f1: { id: 'f1', name: 'Signed Subcontract.pdf', size: mkPdf().length, file: {}, bytes: mkPdf(), ...IN }, big: { id: 'big', name: 'Huge.pdf', size: 30 * 1024 * 1024, file: {}, ...IN }, d1: { id: 'd1', name: '2026', folder: {}, ...IN },
+  bo: { id: 'bo', name: 'ByOther', folder: {}, parentReference: { path: '/drives/dr1/root:' } },
+  hr: { id: 'hr', name: 'HR', folder: {}, parentReference: { path: '/drives/dr1/root:' } }, pay: { id: 'pay', name: 'Payroll.pdf', size: mkPdf().length, file: {}, bytes: mkPdf(), parentReference: { path: '/drives/dr1/root:/HR' } } };   // another department's folder in the same library
 const graph = async (url, init = {}) => {
   const u = new URL(url), p = decodeURIComponent(u.pathname);
   if (u.hostname === 'login.microsoftonline.com') return res({ access_token: 'tok', expires_in: 3600 });
   if (/^\/v1.0\/sites\/[^/]+:/.test(p)) return res({ id: 'site1' }); if (p === '/v1.0/sites/site1/drives') return res({ value: [{ id: 'dr1', name: 'Documents' }] });
   let m;
   if ((m = p.match(/^\/v1.0\/drives\/dr1\/items\/([^/]+)\/content$/))) return files[m[1]]?.bytes ? res(files[m[1]].bytes) : res({}, 404);
-  if ((m = p.match(/^\/v1.0\/drives\/dr1\/items\/([^/]+)\/children$/))) return res({ value: [files.d1, files.f1, { id: 'x', name: 'notes.docx', file: {} }] });
-  if (p === '/v1.0/drives/dr1/root/children') return res({ value: [files.d1, files.f1, { id: 'x', name: 'notes.docx', file: {} }, { id: 'pic', name: 'photo.JPG', file: {} }] });
+  if ((m = p.match(/^\/v1.0\/drives\/dr1\/items\/([^/]+)\/children$/))) return res({ value: m[1] === 'hr' ? [files.pay] : [files.d1, files.f1, { id: 'x', name: 'notes.docx', file: {} }, ...(m[1] === 'bo' ? [{ id: 'pic', name: 'photo.JPG', file: {} }] : [])] });
+  if (p === '/v1.0/drives/dr1/root/children') return res({ value: [files.bo, files.hr] });
   if ((m = p.match(/^\/v1.0\/drives\/dr1\/items\/([^/]+)$/))) return files[m[1]] ? res(files[m[1]]) : res({}, 404);
   return res({}, 404);
 };
@@ -77,8 +80,14 @@ test('the contract file is kept when the project is created, can be replaced and
 test('a file can come from SharePoint instead: browse folders, read it, keep it', async () => {
   const b = (await call('GET', '/api/sharepoint/browse?id=root', null, owner)).body; assert.deepEqual(b.items.map((i) => i.name), ['2026', 'photo.JPG', 'Signed Subcontract.pdf']);   // folders first; only PDFs and photos are offered
   assert.equal((await call('GET', '/api/sharepoint/browse?id=root', null, pm)).status, 403);
+  // the picker starts in the company's own folder and never leaves it: another department's folder in the same library cannot be listed or read
+  assert.equal((await call('GET', '/api/sharepoint/browse?id=d1', null, owner)).status, 200);
+  process.env.MS_ROOT_FOLDER = 'By Other';   // the setting and the folder's real name differ only in a space: still the company folder
+  assert.equal((await call('GET', '/api/sharepoint/browse?id=d1', null, owner)).status, 200); assert.equal((await call('GET', '/api/sharepoint/browse?id=hr', null, owner)).status, 404); delete process.env.MS_ROOT_FOLDER;
+  assert.equal((await call('GET', '/api/sharepoint/browse?id=hr', null, owner)).status, 404); assert.equal((await call('POST', '/api/projects/draft-sharepoint', { itemId: 'pay' }, owner)).status, 404);
   reply = baseReply(); const d = await call('POST', '/api/projects/draft-sharepoint', { itemId: 'f1' }, owner); assert.equal(d.status, 200, JSON.stringify(d.body)); assert.equal(d.body.fileName, 'Signed Subcontract.pdf'); assert.equal(d.body.lines.length, 3);
   assert.equal((await call('POST', '/api/projects/draft-sharepoint', { itemId: 'big' }, owner)).status, 413); assert.equal((await call('POST', '/api/projects/draft-sharepoint', { itemId: 'd1' }, owner)).status, 400); assert.equal((await call('POST', '/api/projects/draft-sharepoint', { itemId: 'nope' }, owner)).status, 404);
   const pid = (await q('SELECT id FROM projects LIMIT 1'))[0].id; const k = await call('POST', `/api/projects/${pid}/contract-file-sharepoint`, { itemId: 'f1', kind: 'Contract' }, owner); assert.equal(k.status, 200, JSON.stringify(k.body));
   assert.equal((await call('GET', `/api/projects/${pid}/contract-file`, null, owner)).body.file.name, 'Signed Subcontract.pdf');
+  assert.equal((await call('POST', `/api/projects/${pid}/contract-file-sharepoint`, { itemId: 'pay', kind: 'Contract' }, owner)).status, 404);
 });

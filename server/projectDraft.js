@@ -56,7 +56,7 @@ export async function readDraft(user, bytes, filename) {
   return { documentType: ['Proposal', 'Contract', 'Work order', 'Other'].includes(r.documentType) ? r.documentType : 'Other', name: clean(r.projectName, 200), gcId: gc?.id ?? null, gcName, client: clean(r.clientName, 200) || gcName, addr: { street, city, state: 'FL', zip }, contractNumber: clean(r.contractNumber, 80) || null, total, retainagePct: retainage, lines, warnings };
 }
 export async function readDraftFromSharePoint(user, itemId) {
-  const f = await SP.downloadFile(String(itemId || '')); return { ...(await readDraft(user, f.bytes, f.name)), fileName: f.name };
+  const f = await SP.downloadPicked(String(itemId || '')); return { ...(await readDraft(user, f.bytes, f.name)), fileName: f.name };
 }
 
 // ---- the project's contract file: kept at creation, replaced or removed later. (Reading it with AI is done in the Documents tab's contract section.)
@@ -69,7 +69,7 @@ export async function setContractFile(user, projectId, bytes, filename, kind = '
   await q('UPDATE projects SET contract_document_id=$2 WHERE id=$1', [projectId, d.id]);
   return { documentId: d.id, name: filename, replaced: !!p.contract_document_id };
 }
-export async function setContractFileFromSharePoint(user, projectId, itemId, kind) { const f = await SP.downloadFile(String(itemId || '')); return setContractFile(user, projectId, f.bytes, f.name, kind); }
+export async function setContractFileFromSharePoint(user, projectId, itemId, kind) { const f = await SP.downloadPicked(String(itemId || '')); return setContractFile(user, projectId, f.bytes, f.name, kind); }
 export async function contractFile(projectId) {
   const [d] = await q('SELECT d.id, d.name, d.category, d.size, d.sp_url, d.created_at FROM projects p JOIN documents d ON d.id=p.contract_document_id WHERE p.id=$1 AND d.storage_key IS NOT NULL', [projectId]);
   return d ? { id: d.id, name: d.name, kind: d.category, size: d.size, spUrl: d.sp_url ?? null, at: d.created_at, url: `/api/documents/${d.id}/file` } : null;
@@ -81,6 +81,7 @@ export async function removeContractFile(projectId) {
 }
 // Browse the library to pick a file (folders first). id is "root" or a folder's item id.
 export async function browse(id) {
-  const items = await SP.listFolder(id === 'root' ? 'root' : String(id)); const wanted = (n) => /\.(pdf|png|jpe?g)$/i.test(n);
+  let at = 'root'; if (id === 'root') at = (await SP.rootFolder())?.id ?? 'root'; else { at = String(id); await SP.mustBeInRoot(at); }   // never outside the company's own folder
+  const items = await SP.listFolder(at); const wanted = (n) => /\.(pdf|png|jpe?g)$/i.test(n);
   return { id, items: items.filter((i) => i.folder || wanted(i.name)).sort((a, b) => (b.folder - a.folder) || a.name.localeCompare(b.name, undefined, { numeric: true })) };
 }

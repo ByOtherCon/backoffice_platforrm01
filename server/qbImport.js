@@ -7,7 +7,7 @@ import * as QB from './quickbooks.js';
 import { assertValid } from './projectApi.js';
 import { suggestProject, readLines, splitByTrade, spreadPayment, matchTrade, isRetainageBill } from '../src/lib/qbmatch.ts';
 import { retainageWeights } from './billingApi.js';
-import { toCents, toDollars, retainageOn } from '../src/lib/costing.ts';
+import { retainageOn } from '../src/lib/costing.ts';
 import { todayEastern } from '../src/lib/estimating.ts';
 
 const STATE = 'qbo_sync';

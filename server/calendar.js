@@ -6,6 +6,8 @@ import crypto from 'node:crypto';
 import { q } from './db.js';
 import { HttpError } from './http.js';
 import { baseUrl } from './bids.js';
+import { MANAGE } from './auth.js';
+import { can } from './access.js';
 import * as W from '../src/lib/workflow.ts';
 import { todayEastern, shift } from '../src/lib/estimating.ts';
 
@@ -30,7 +32,9 @@ const EASTERN = ['BEGIN:VTIMEZONE', 'TZID:America/New_York', 'BEGIN:DAYLIGHT', '
   'BEGIN:STANDARD', 'TZOFFSETFROM:-0400', 'TZOFFSETTO:-0500', 'TZNAME:EST', 'DTSTART:19701101T020000', 'RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU', 'END:STANDARD', 'END:VTIMEZONE'];
 
 export async function feed(key, { mine = false } = {}) {
-  const [user] = key ? await q('SELECT id, name FROM app_users WHERE calendar_token=$1 AND active', [String(key)]) : []; if (!user) throw new HttpError(404, 'This calendar link is no longer valid. Get the new one from the Estimating page.');
+  // the link stops working the day the person stops having Estimating: the same test the page uses before it hands the link out
+  const [u0] = key ? await q('SELECT id, name, role, access FROM app_users WHERE calendar_token=$1 AND active', [String(key)]) : [];
+  const user = u0 && [...MANAGE, 'Estimator'].includes(u0.role) && can(u0, 'estimating') ? u0 : null; if (!user) throw new HttpError(404, 'This calendar link is no longer valid. Get the new one from the Estimating page.');
   const today = todayEastern(), site = baseUrl();
   const rows = await q(`SELECT o.id, o.name, o.gc_name, o.status, o.due_date::text AS due, o.due_time, o.proposal_id, o.address, o.city, o.zip, o.contact_name, o.contact_phone, o.contact_email, o.created_at, u.name AS estimator
     FROM opportunities o LEFT JOIN app_users u ON u.id=o.estimator_id

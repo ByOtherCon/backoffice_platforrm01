@@ -475,10 +475,14 @@ const contactBlock = (o) => { const nda = (o.invitations || []).some((i) => i.nd
 const findDue = (o, btn) => async () => { btn.disabled = true; btn.textContent = 'Looking…'; try { const r = await api('POST', `/opportunities/${o.id}/find-due`); alert(r.message); if (r.found) render(); } catch (e) { alert(e.message); } finally { btn.disabled = false; btn.textContent = 'Find It'; } };
 const dueCell = (o) => { const btn = h('button', { class: 'small', type: 'button', title: 'The AI reads the invitation email and page for the bid due date' }, 'Find It'); btn.onclick = findDue(o, btn);
   return h('td', {}, o.due ? [fmtDay(o.due), o.dueTime ? sub(`${o.dueTime} Eastern`) : sub(o.countdown)] : [h('strong', { class: 'neg', style: 'font-size:13px' }, 'NO BID DUE DATE PROVIDED'), (o.invitations || []).some((i) => i.nda) ? sub('May be locked behind an NDA') : '', h('div', { style: 'margin-top:.25rem' }, btn)]); };
+// The bookmark carries a key that only this browser knows (made the first time the bookmark is shown). A link that arrives with the key
+// came from the person's own bookmark and saves at once; any other link to that page (one sent in an email or a message) only shows what
+// it would save and waits for a click.
+const bookmarkKey = () => { try { let k = localStorage.getItem('bo_bc_key'); if (!k) { k = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('bo_bc_key', k); } return k; } catch { return ''; } };
 // The "Send Bid Date" bookmark, made for this site: dragged once to the bookmarks bar. On a BuildingConnected invitation (signed in) one
 // click sends the page's address and the text at the top of the page (where the due date is, in red) to this app, which saves the date.
 function bookmarkTip() {
-  const code = `javascript:(()=>{const t=(document.body.innerText||'').slice(0,8000);window.open(${JSON.stringify(location.origin + '/#/estimating/bcdate?')}+new URLSearchParams({u:location.href,t:t}).toString(),'_blank');})()`;
+  const code = `javascript:(()=>{const t=(document.body.innerText||'').slice(0,8000);window.open(${JSON.stringify(location.origin + '/#/estimating/bcdate?')}+new URLSearchParams({u:location.href,t:t,k:${JSON.stringify(bookmarkKey())}}).toString(),'_blank');})()`;
   const a = h('a', { class: 'btn small primary', title: 'Drag me to your bookmarks bar', onclick: (e) => { e.preventDefault(); alert('Drag this button to your bookmarks bar (on a computer). Then, on a BuildingConnected invitation, click it once.'); } }, 'Send Bid Date'); a.setAttribute('href', code);   // our own code, so it is set here directly
   return h('details', { style: 'margin:.2rem 0 .6rem' }, h('summary', { style: 'cursor:pointer;font-weight:600' }, 'Faster: the one-click Send Bid Date bookmark'),
     h('p', { class: 'muted', style: 'margin:.4rem 0' }, 'Drag this button to your browser\'s bookmarks bar once. Then, signed in to BuildingConnected, open an invitation and click it: the app reads the due date shown in red at the top and saves it on the lead.'), a);
@@ -490,7 +494,9 @@ async function bookmarkView() {
     notice(err, ''); box.replaceChildren(r.found ? h('div', {}, h('p', {}, h('span', { class: 'pill Approved' }, 'Saved'), ' ', h('strong', {}, r.lead.name), ` (${r.lead.gc}): ${r.message}`), h('p', { class: 'muted' }, 'You can close this tab and send the next invitation.'), h('a', { href: '#/estimating/' + r.lead.id }, 'Open the lead'))
       : r.choose ? h('div', {}, h('p', {}, r.message), r.choose.length ? h('div', { class: 'row', style: 'gap:.4rem;flex-wrap:wrap' }, r.choose.map((o) => h('button', { class: 'small', onclick: guard(err, () => send(o.id)) }, `${o.name} · ${o.gc}`))) : h('p', { class: 'muted' }, 'Every open lead already has its due date, or this invitation is not in the list yet.'))
       : h('p', {}, r.message)); };
-  setTimeout(() => guard(err, () => send(null))(), 0);
+  const mine = !!p.get('k') && p.get('k') === bookmarkKey();
+  if (mine) setTimeout(() => guard(err, () => send(null))(), 0);
+  else if (url) box.replaceChildren(h('p', {}, 'This did not come from the Send Bid Date bookmark made in this browser, so nothing was saved. If you opened it yourself from an invitation, save it here. Then drag the bookmark from Estimating to your bookmarks bar again, so the next one saves by itself.'), h('button', { class: 'primary', onclick: guard(err, () => send(null)) }, 'Save This Bid Date'));
   return C.shell('estimating', [h('h1', {}, 'Bid Date From BuildingConnected'), h('p', { class: 'muted' }, url ? 'From ' + url.slice(0, 120) : 'Nothing was sent. Use the Send Bid Date bookmark on an invitation page.'), err, h('div', { class: 'card' }, box)]);
 }
 // Leads still without a bid due date after the AI looked: one window to go through them. Open the invitation (signed in to BuildingConnected

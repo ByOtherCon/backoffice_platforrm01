@@ -7,6 +7,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { pipeline } from 'node:stream/promises';
+import { Transform } from 'node:stream';
 import { q } from './db.js';
 import { HttpError } from './http.js';
 import { UPLOAD_DIR } from './documents.js';
@@ -169,7 +170,10 @@ export async function zipExtract(zipPath, entry, dest) {
     const start = entry.offset + 30 + lh.readUInt16LE(26) + lh.readUInt16LE(28);
     const src = fs.createReadStream(zipPath, { start, end: start + entry.compSize - 1 });
     if (entry.compSize === 0) { await fs.promises.writeFile(dest, Buffer.alloc(0)); return; }
-    if (entry.method === 8) await pipeline(src, zlib.createInflateRaw(), fs.createWriteStream(dest, { mode: 0o600 })); else await pipeline(src, fs.createWriteStream(dest, { mode: 0o600 }));
+    // counted as it is unpacked: the size written in the zip can be wrong, and a file made to unpack without end would fill the disk
+    let n = 0; const count = new Transform({ transform(c, _e, cb) { n += c.length; cb(n > MAX_PDF ? new HttpError(400, `${path.basename(entry.name)} in the zip is too large for the AI to read.`) : null, c); } });
+    try { if (entry.method === 8) await pipeline(src, zlib.createInflateRaw(), count, fs.createWriteStream(dest, { mode: 0o600 })); else await pipeline(src, count, fs.createWriteStream(dest, { mode: 0o600 })); }
+    catch (e) { await fs.promises.rm(dest, { force: true }); throw e; }
   } finally { await fd.close(); }
 }
 
@@ -395,7 +399,8 @@ export async function preparePlans(opportunityId, onStep = () => {}, held = null
       const found = [];
       if (s.zip) {
         const entries = await zipPdfEntries(file); if (!entries.length) problems.push(`${s.name} has no PDF plans inside it.`);
-        for (const e of entries) { const out = await tmpFile('.pdf'); try { await zipExtract(file, e, out); found.push(...(await sendPlan(out, path.basename(e.name))).map((d) => ({ ...d, entry: e.name }))); } finally { await rm(out); } }
+        for (const e of entries) { const out = await tmpFile('.pdf'); try { try { await zipExtract(file, e, out); } catch (x) { if (x instanceof HttpError) { problems.push(`${s.name}: ${x.message}`); continue; } throw x; }   // one PDF too large: said so, the rest of the zip is still read
+          found.push(...(await sendPlan(out, path.basename(e.name))).map((d) => ({ ...d, entry: e.name }))); } finally { await rm(out); } }
       } else found.push(...(await sendPlan(file, s.name)));
       // the second look found a set that has to be cut into parts (its page count was not kept) or nothing: what is known stays, marked as looked at
       const keepOld = look && (!found.length || found.some((d) => d.part)) ? old.map((d) => ({ ...d, me: 1 })) : redo && !found.length ? old : null;   // cut afresh for the Plumbing sheets, and nothing came of it: what is known stays

@@ -1,5 +1,5 @@
 import { q } from './db.js';
-import { bad, money, text, dateStr, HttpError } from './http.js';
+import { bad, text, dateStr, HttpError } from './http.js';
 import { listProjects } from './projectApi.js';
 import { allocateOverhead, policyWindow } from '../src/lib/overhead.ts';
 import { todayEastern } from '../src/lib/estimating.ts';
@@ -14,11 +14,11 @@ const parse = (b, creating) => {
   if (b.notes !== undefined) v.notes = text(b.notes, 'Notes', { max: 500, required: false }) || null;
   return v;
 };
-export async function overview(user) {
+export async function overview(user, { projects: given = null } = {}) {   // given: every project, already loaded by the caller
   const items = await q('SELECT * FROM overhead_items ORDER BY name');
   const [st] = await q(`SELECT value FROM app_settings WHERE key='overhead'`); const basis = st?.value?.basis === 'billed' ? 'billed' : 'contract';
   const logged = new Map((await q('SELECT id, logged_date FROM projects')).map((r) => [r.id, r.logged_date])), today = todayEastern();
-  const all = await listProjects(user, true), projects = all.filter((p) => p.active || items.some((i) => i.active && i.policy_date));
+  const all = given ?? await listProjects(user, true), projects = all.filter((p) => p.active || items.some((i) => i.active && i.policy_date));
   const alloc = allocateOverhead(items.filter((i) => i.active).map((i) => ({ name: i.name, kind: i.kind, value: Number(i.value), window: i.policy_date ? policyWindow(i.policy_date, today) : null })), projects.map((p) => ({ id: p.id, active: p.active, logged: logged.get(p.id) ?? null, revenue: basis === 'billed' ? p.billed : p.contract })));
   const spend = await q(`SELECT overhead_category AS category, SUM(amount)::float AS amount FROM supplier_allocations WHERE overhead_category IS NOT NULL AND overhead_category <> 'Personal' AND extract(year from (SELECT invoice_date FROM supplier_invoices WHERE id=supplier_invoice_id)) = extract(year from (now() AT TIME ZONE 'America/New_York')::date) GROUP BY 1 ORDER BY 1`);
   return { items, basis, allocation: { total: alloc.total, lines: alloc.lines.map((l) => ({ name: l.name, total: l.total, effectivePct: l.effectivePct, contracts: l.contracts })), byProject: projects.map((p) => ({ id: p.id, name: p.name, gc: p.gc, revenue: basis === 'billed' ? p.billed : p.contract, overhead: alloc.byProject[p.id], projectedProfit: p.projectedProfit, profitAfterOverhead: Math.round((p.projectedProfit - alloc.byProject[p.id]) * 100) / 100 })) }, actualSpendThisYear: spend };

@@ -66,7 +66,6 @@ export function autoDeclineDue(status: string, due: string | null, today = today
 
 // ---- lists that stay clean on their own
 // New opportunities nobody took up: 7 working days after they appeared, or (Tier 3 and 4 only) when the week they arrived in is over.
-export const NEW_LEAD_WORKING_DAYS = 7;
 export function newLeadExpiry(createdDate: string, tier: number, today = todayEastern(), rules: Rules = DEFAULT_RULES): string | null {
   const r = fullRules(rules);
   if (r.idleOn && businessDays(createdDate, today) >= r.idleWorkingDays) return `No action within ${r.idleWorkingDays} working days of the lead arriving (arrived ${createdDate}).`;

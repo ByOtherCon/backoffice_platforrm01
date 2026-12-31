@@ -18,20 +18,29 @@ const secretKey = () => { const k = process.env.SECRET_KEY; if (!k || k.length <
 export const seal = (s) => { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', secretKey(), iv), enc = Buffer.concat([c.update(s, 'utf8'), c.final()]); return [iv, c.getAuthTag(), enc].map((b) => b.toString('base64')).join('.'); };
 export const unseal = (s) => { const [iv, tag, enc] = s.split('.').map((x) => Buffer.from(x, 'base64')), d = crypto.createDecipheriv('aes-256-gcm', secretKey(), iv); d.setAuthTag(tag); return Buffer.concat([d.update(enc), d.final()]).toString('utf8'); };
 export const sign = (s) => crypto.createHmac('sha256', secretKey()).update(s).digest('base64url');
+// The value that goes out with a "connect" sign-in and comes back with it. It says what it is for and who started it, and it is only
+// taken back for that same purpose by that same signed-in person: a value made for one connection (or for the sign-in page, which
+// anyone can start) cannot be used to finish another.
+export const makeState = (purpose, user, more = {}) => { const payload = Buffer.from(JSON.stringify({ for: purpose, uid: user.id, ...more, exp: Date.now() + 10 * 60000, n: crypto.randomBytes(6).toString('hex') })).toString('base64url'); return `${payload}.${sign(payload)}`; };
+export function readState(state, purpose, userId) {
+  const [payload, sig] = String(state || '').split('.'), no = () => bad('That sign-in link is not valid. Start the connection again from Admin.');
+  if (!payload || !sig || sig !== sign(payload)) throw no();
+  let st; try { st = JSON.parse(Buffer.from(payload, 'base64url').toString()); } catch { throw no(); }
+  if (!st || st.for !== purpose || !userId || st.uid !== userId) throw no();
+  if (!(st.exp >= Date.now())) throw bad('That sign-in took too long. Start the connection again from Admin.');
+  return st;
+}
 
 export const googleConfigured = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 export const baseUrl = () => { const u = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL; if (!u) throw new HttpError(503, 'The server does not know its own web address (PUBLIC_URL).'); return u.replace(/\/$/, ''); };
 export const redirectUri = () => `${baseUrl()}/api/gmail/callback`;
 export function connectUrl(user) {
   if (!googleConfigured()) throw new HttpError(503, 'Google is not set up yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET on the server first.');
-  const payload = Buffer.from(JSON.stringify({ uid: user.id, owner: user.role === 'Super Admin', exp: Date.now() + 10 * 60000, n: crypto.randomBytes(6).toString('hex') })).toString('base64url');
-  const p = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: redirectUri(), response_type: 'code', scope: 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send', access_type: 'offline', prompt: 'consent', state: `${payload}.${sign(payload)}` });
+  const p = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: redirectUri(), response_type: 'code', scope: 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send', access_type: 'offline', prompt: 'consent', state: makeState('gmail', user, { owner: user.role === 'Super Admin' }) });
   return 'https://accounts.google.com/o/oauth2/v2/auth?' + p;
 }
-export async function finishConnect(code, state) {
-  const [payload, sig] = String(state || '').split('.');
-  if (!payload || !sig || sig !== sign(payload)) throw bad('That sign-in link is not valid. Start the connection again from Admin.');
-  const st = JSON.parse(Buffer.from(payload, 'base64url').toString()); if (st.exp < Date.now()) throw bad('That sign-in took too long. Start the connection again from Admin.');
+export async function finishConnect(code, state, userId) {
+  const st = readState(state, 'gmail', userId);
   const r = await gfetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code: String(code), client_id: process.env.GOOGLE_CLIENT_ID, client_secret: process.env.GOOGLE_CLIENT_SECRET, redirect_uri: redirectUri(), grant_type: 'authorization_code' }) });
   const tok = await r.json(); if (!r.ok || !tok.access_token) throw bad('Google did not accept the sign-in. Try connecting again.');
   if (!tok.refresh_token) throw bad('Google did not give lasting access. Remove "ByOther" at myaccount.google.com/permissions, then connect again.');

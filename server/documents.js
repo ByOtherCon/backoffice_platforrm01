@@ -4,6 +4,7 @@ import path from 'node:path';
 import { q, tx } from './db.js';
 import { bad, text, dateStr, httpsUrl, HttpError } from './http.js';
 import * as folders from './folders.js';
+import { APPROVERS } from './auth.js';
 import { afterVendorUpload, readVendorDocument } from './subVerify.js';
 
 export const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR || 'uploads');
@@ -19,7 +20,6 @@ const TYPES = {
   '.xlsx': ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', (b) => b.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))],
   '.csv': ['text/csv', (b) => !b.includes(0)], '.txt': ['text/plain', (b) => !b.includes(0)],
 };
-export const mimeOf = (name) => TYPES[path.extname(name).toLowerCase()]?.[0] ?? null;
 
 // The same checks saveFile makes (type, contents), without saving anything: used when a file is only being read.
 export function checkFile(bytes, filename) {
@@ -148,8 +148,11 @@ export async function getFile(id) {
   if (!fs.existsSync(file)) throw new HttpError(404, 'File is missing from storage.');
   return { ...d, file };
 }
-export async function deleteDocument(id) {
-  const [d] = await q('SELECT storage_key FROM documents WHERE id=$1', [id]); if (!d) throw new HttpError(404, 'Document not found.');
+// A private document (an Employee ID, or one marked restricted) can be opened by approvers only, so only they may change or delete it.
+// Called with no user from inside the server (a contract being replaced), where the caller has already checked the person.
+const mayChange = (d, user) => { if (user && (d.category === 'Employee ID' || d.restricted) && !APPROVERS.includes(user.role)) throw new HttpError(403, 'Only an approver can change or delete a private document.'); };
+export async function deleteDocument(id, user = null) {
+  const [d] = await q('SELECT storage_key, category, restricted FROM documents WHERE id=$1', [id]); if (!d) throw new HttpError(404, 'Document not found.'); mayChange(d, user);
   await tx(async (t) => {
     for (const c of Object.values(VENDOR_DOC)) await t(`UPDATE subcontractors SET ${c}=NULL WHERE ${c}=$1`, [id]);
     await t('UPDATE projects_all SET contract_document_id=NULL WHERE contract_document_id=$1', [id]);
@@ -162,8 +165,8 @@ export async function deleteDocument(id) {
 
 // Editing a document's name, type and expiry date. A subcontractor's W-9, insurance or exemption keeps its type (it is what the
 // payment checks read); everything else can be moved to another type.
-export async function updateDocument(id, b) {
-  const [d] = await q('SELECT category FROM documents WHERE id=$1', [id]); if (!d) throw new HttpError(404, 'Document not found.');
+export async function updateDocument(id, b, user = null) {
+  const [d] = await q('SELECT category, restricted FROM documents WHERE id=$1', [id]); if (!d) throw new HttpError(404, 'Document not found.'); mayChange(d, user);
   const name = text(b.name, 'Name', { max: 200 }), category = b.category === undefined ? d.category : String(b.category);
   if (!CATEGORIES.includes(category)) throw bad('Choose a document type from the list.');
   if (category !== d.category && (VENDOR_DOC[d.category] || VENDOR_DOC[category])) throw bad('A W-9, insurance certificate or exemption keeps its type. Upload it again under the right type instead.');

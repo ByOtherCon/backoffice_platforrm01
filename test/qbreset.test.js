@@ -40,7 +40,12 @@ test('go-live: clearing QuickBooks test data removes only what came from QuickBo
   // a connection to a live company blocks it
   await q(`INSERT INTO integrations(name,data) VALUES ('quickbooks','{"realmId":"1","environment":"production","company":"Real Co"}') ON CONFLICT (name) DO UPDATE SET data=EXCLUDED.data`);
   assert.equal((await call('POST', '/api/quickbooks/clear-test-data', { confirm: 'CLEAR' }, owner)).status, 409);
-  await q(`UPDATE integrations SET data='{"realmId":"1","environment":"sandbox","company":"Sandbox Co"}' WHERE name='quickbooks'`);
+  // once a live company has been connected, it stays off: disconnected, the real rows would look like test rows
+  await q(`INSERT INTO app_settings(key,value) VALUES ('qbo_live_since','"2026-02-01T00:00:00Z"')`); await q(`DELETE FROM integrations WHERE name='quickbooks'`);
+  const off = await call('POST', '/api/quickbooks/clear-test-data', { confirm: 'CLEAR' }, owner); assert.equal(off.status, 409); assert.match(off.body.error, /switched off for good/);
+  assert.equal((await call('GET', '/api/quickbooks/status', null, owner)).body.testData.allowed, false); assert.equal((await q('SELECT count(*)::int n FROM client_invoices'))[0].n, 2);
+  await q(`DELETE FROM app_settings WHERE key='qbo_live_since'`);   // this test's system was never live
+  await q(`INSERT INTO integrations(name,data) VALUES ('quickbooks','{"realmId":"1","environment":"sandbox","company":"Sandbox Co"}') ON CONFLICT (name) DO UPDATE SET data=EXCLUDED.data`);
   const r = await call('POST', '/api/quickbooks/clear-test-data', { confirm: 'CLEAR' }, owner); assert.equal(r.status, 200, JSON.stringify(r.body));
 
   assert.deepEqual((await q('SELECT number FROM client_invoices ORDER BY number')).map((x) => x.number), ['MINE-1']);
@@ -69,4 +74,11 @@ test('after connecting the real company, rows read before that moment (the sandb
   assert.deepEqual((await q('SELECT doc_number FROM qb_invoices')).map((x) => x.doc_number), ['REAL']);
   assert.equal((await q('SELECT count(*)::int n FROM client_invoices'))[0].n, 0);   // what was imported from the fake one goes too
   assert.equal((await call('GET', '/api/quickbooks/status', null, owner)).body.testData.leftover.total, 0);
+  // the same live company disconnected and connected again: rows read from it before the new connection are real, not leftovers
+  await q(`INSERT INTO app_settings(key,value) VALUES ('qbo_live_since',$1) ON CONFLICT (key) DO UPDATE SET value=$1`, [JSON.stringify(new Date(Date.now() - 30 * 86400e3).toISOString())]);
+  await q(`UPDATE qb_invoices SET synced_at = now() - interval '2 days' WHERE qb_id='new1'`);
+  await q(`UPDATE integrations SET data = data || $1 WHERE name='quickbooks'`, [{ connectedAt: new Date().toISOString() }]);
+  assert.equal((await call('GET', '/api/quickbooks/status', null, owner)).body.testData.leftover.total, 0);
+  assert.equal((await call('POST', '/api/quickbooks/clear-leftover', { confirm: 'CLEAR' }, owner)).status, 200); assert.deepEqual((await q('SELECT doc_number FROM qb_invoices')).map((x) => x.doc_number), ['REAL']);
+  await q(`DELETE FROM app_settings WHERE key='qbo_live_since'`);
 });

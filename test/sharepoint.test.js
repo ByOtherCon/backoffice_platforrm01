@@ -721,9 +721,10 @@ test('the bid set: the BID SET plans in the job folder (or the plans uploaded on
   await q('UPDATE opportunity_files SET sp_removed_at=NULL WHERE id=$1', [early.id]);
   // a PDF named BID SET in 01. DL wins
   const folder = (await q('SELECT sp_item_id FROM opportunities WHERE id=$1', [wing]))[0].sp_item_id, dl = kids(folder).find((n) => n.name === '01. DL');
-  add(dl.id, 'Wingstop BID SET.pdf', false, { size: 5 }); b = await get(); assert.deepEqual([b.plans.name, b.plans.from], ['Wingstop BID SET.pdf', 'SharePoint']); assert.match(b.plans.url, /BID%20SET\.pdf$/);
+  add(dl.id, 'Wingstop BID SET.pdf', false, { size: 5 }); assert.equal((await get()).plans.from, 'Lead');   // what SharePoint held is remembered for a minute
+  folders.forgetBidSets(); b = await get(); assert.deepEqual([b.plans.name, b.plans.from], ['Wingstop BID SET.pdf', 'SharePoint']); assert.match(b.plans.url, /BID%20SET\.pdf$/);
   // SharePoint down: the lead's plans, and a note
-  graphDown = true; b = await get(); graphDown = false; assert.equal(b.plans.name, 'Plans rev 1.pdf'); assert.ok(b.problem);
+  graphDown = true; assert.equal((await get()).plans.from, 'SharePoint'); folders.forgetBidSets(); b = await get(); graphDown = false; assert.equal(b.plans.name, 'Plans rev 1.pdf'); assert.ok(b.problem);   // within the minute nothing is asked; after it, the note
   // a Project Manager not on the job cannot see it
   await q(`INSERT INTO app_users(email,name,role,password_hash) SELECT 'pm2@x.net','pm2','Project Manager',password_hash FROM app_users WHERE email='pm@x.net'`); const outsider = await login('pm2@x.net');
   assert.equal((await call('GET', `/api/projects/${p.id}/bid-set`, null, outsider)).status, 403);

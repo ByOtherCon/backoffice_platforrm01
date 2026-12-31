@@ -287,6 +287,9 @@ The **Labor** tab lists time clock entries. A supervisor's hours show as **Whole
 - A held final payment is not paid until you click **Release Hold**. Why: it keeps money back until inspection or punch list is done.
 - A subcontractor without a W-9 and valid insurance or exemption cannot be paid. Only the owner can go ahead, and the payment is marked as made while unverified. Why: it protects the company from uninsured work and 1099 problems.
 - Only the owner and Sub Admin pay subcontractors directly. A request must be approved by someone other than the person who asked; the owner may approve their own. Why: two people see every payment.
+- Only the owner and Sub Admin delete a subcontractor payment, or a bill or subcontract that has a payment recorded under it. Deleting a payment that came from an approved request puts the request back to **Approved**, ready to be paid again; correcting a payment's date or amount keeps it tied to its request. Why: deleting a payment is as serious as making one, and a request must not stay Paid with no payment behind it.
+- **Choose From SharePoint** starts in the company's own folder and shows nothing outside it. Why: the same SharePoint library can hold other files, and the platform's access must not be a way to open them.
+- A bid set added to the job folder in SharePoint shows under **Bid Set Plans** within a minute. Why: the project page asks SharePoint once a minute at most, so the page opens faster.
 - A payment without an invoice needs an explanation. Why: it still counts against the subcontract and on the 1099 totals.
 - Vendor invoice lines must add up to the total, and every receipt line must go to a project or to company overhead. Why: every dollar spent lands somewhere.
 - A vendor cannot have two invoices with the same number. Why: it stops the same bill being entered twice.

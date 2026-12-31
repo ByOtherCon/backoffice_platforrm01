@@ -115,6 +115,7 @@ The crew can change today and yesterday themselves on the Time Clock. For an old
 - Hours at Other sites count toward the week's hours, overtime and pay, but are not charged to any project. Why: the person was paid for that time even though it was not on a project.
 - Each week's pay is spread over the days and trades in proportion to the hours, to the cent. Why: every project and trade carries its fair share of the labor cost, and the rows add up to the pay exactly.
 - A day added by the office is more than 0 and up to 16 hours, and never in the future. Why: it must be a real day already worked.
+- When a crew member adds a day by hand on the Time Clock, the office gets an alert, **Day added by hand**, with the name, the date and the hours. The crew member cannot bring one date over 24 hours; the office can still enter what is needed. Why: a typed day goes straight to pay and job cost without a clock time behind it, so the office looks at each one.
 - The trades on a day must add up to the day's total, and only one trade can take "the rest". Why: labor cost is posted by trade, so every hour must go to one.
 - A changed day must total more than 0 and no more than 24 hours. Why: anything else is a mistake.
 - A day stays on its project even if the project is later deleted from the platform; it shows as "(deleted project)". Why: those hours were still worked and paid.

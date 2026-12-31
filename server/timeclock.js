@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { q, tx } from './db.js';
 import { bad, money, text, dateStr, HttpError } from './http.js';
-import { hashPassword, verifyPassword } from './auth.js';
+import { hashPassword, verifyPassword, oneAtATime } from './auth.js';
 import { allocateLabor, weekPay, weekStart } from '../src/lib/payroll.ts';
 import { todayEastern, shift } from '../src/lib/estimating.ts';
 import { notifyRoles } from './compliance.js';
@@ -50,14 +50,21 @@ export async function applyDefaultPin(employeeId, { force = false } = {}) {
 }
 export async function ensureDefaultPins() { let n = 0; for (const e of await q('SELECT id FROM employees WHERE pin_hash IS NULL')) if (await applyDefaultPin(e.id)) n++; return n; }
 export async function clockLogin(employeeId, pin) {
-  const [e] = /^[0-9a-f-]{36}$/i.test(String(employeeId)) ? await q('SELECT * FROM employees WHERE id=$1 AND active', [employeeId]) : [];
-  if (!e || !e.pin_hash) throw new HttpError(401, 'That name or PIN is not right.');
-  if (e.pin_locked_until && new Date(e.pin_locked_until) > new Date()) throw new HttpError(429, 'Too many wrong PINs. Ask the office to reset it, or try again in 15 minutes.');
-  if (!(await verifyPassword(String(pin || ''), e.pin_hash))) {
-    const failed = e.pin_failed + 1;
-    await q(`UPDATE employees SET pin_failed=$2, pin_locked_until=CASE WHEN $2>=5 THEN now()+interval '15 minutes' ELSE NULL END WHERE id=$1`, [e.id, failed >= 5 ? 5 : failed]);
-    throw new HttpError(401, 'That name or PIN is not right.');
+  const wrong = () => new HttpError(401, 'That name or PIN is not right.');
+  if (!/^[0-9a-f-]{36}$/i.test(String(employeeId))) throw wrong();
+  // The try is counted before the PIN is checked, in one statement: guesses sent at the same moment each take a turn, so they cannot all
+  // be checked before the lock is written. A count left from an earlier lock starts again at 1 once that lock has run out.
+  const [e] = await q(`UPDATE employees SET pin_failed = CASE WHEN pin_failed >= 5 THEN 1 ELSE pin_failed + 1 END,
+      pin_locked_until = CASE WHEN pin_failed = 4 THEN now() + interval '15 minutes' ELSE NULL END
+    WHERE id=$1 AND active AND pin_hash IS NOT NULL AND (pin_locked_until IS NULL OR pin_locked_until <= now()) RETURNING id, name, pin_hash, pin_failed`, [employeeId]);
+  if (!e) {
+    if ((await q('SELECT 1 FROM employees WHERE id=$1 AND active AND pin_hash IS NOT NULL', [employeeId])).length) throw new HttpError(429, 'Too many wrong PINs. Ask the office to reset it, or try again in 15 minutes.');
+    throw wrong();
   }
+  let ok;
+  try { ok = await oneAtATime(() => verifyPassword(String(pin || ''), e.pin_hash)); }
+  catch (err) { if (err instanceof HttpError && err.status === 429) await q('UPDATE employees SET pin_failed=GREATEST(pin_failed-1,0), pin_locked_until=NULL WHERE id=$1', [e.id]); throw err; }   // busy: the PIN was not looked at, so the try is given back
+  if (!ok) throw wrong();
   await q('UPDATE employees SET pin_failed=0, pin_locked_until=NULL WHERE id=$1', [e.id]);
   const token = crypto.randomBytes(32).toString('base64url');
   await q(`INSERT INTO sessions(token_hash,employee_id,expires_at) VALUES ($1,$2, now() + interval '14 hours')`, [crypto.createHash('sha256').update(token).digest('hex'), e.id]);
@@ -202,17 +209,21 @@ export async function manualEntry(employeeId, b, { office = false, userId = null
   const date = dateStr(b.date, 'Date', true); if (date > easternDate(new Date())) throw bad('The date cannot be in the future.');
   const hours = money(b.hours, 'Hours'); if (!(hours > 0 && hours <= 16)) throw bad('Hours must be between 0 and 16.');
   const site = siteFrom(b);
-  return tx(async (t) => {
+  const out = await tx(async (t) => {
     if (!office) await mustFinishOldDay(t, employeeId);
-    if (!(await t('SELECT 1 FROM employees WHERE id=$1 AND active', [employeeId])).length) throw bad('Employee not found.');
+    const [emp] = await t('SELECT name FROM employees WHERE id=$1 AND active FOR NO KEY UPDATE', [employeeId]); if (!emp) throw bad('Employee not found.');   // two typed days for one person take turns; the office rebuilding that week is not held up
+    if (!office) { const [d] = await t(`SELECT COALESCE(SUM(total_hours),0)::float AS h FROM time_entries WHERE employee_id=$1 AND work_date=$2 AND status='complete'`, [employeeId, date]); if (d.h + hours > 24) throw bad('That would be more than 24 hours on that day. Check the date, or ask the office.'); }
     let pid = null; if (!site.other) { const [p] = await t('SELECT id FROM projects WHERE id=$1 AND active', [site.projectId]); if (!p) throw bad('Choose an active project, or Other.'); pid = p.id; }
     const isSup = await isSupervisor(t, employeeId), sup = !office && isSup, lines = await normalizeLines(t, pid, b.lines, hours, b.projectTradeId, { need: !office && !sup, wholeJob: sup });
     const [e] = await t(`INSERT INTO time_entries(employee_id,project_id,other_name,other_address,primary_trade_id,work_date,clock_in,clock_out,gross_hours,total_hours,status,method,notes,injured,injury_note,modified_by,modified_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$8,'complete','Manual',$9,$10,$11,$12,$13) RETURNING id`,
       [employeeId, pid, site.other?.name ?? null, site.other?.address ?? null, b.projectTradeId || null, date, new Date(date + 'T12:00:00Z'), hours, text(b.notes, 'Notes', { max: 1000, required: false }) || null, !!b.injured, b.injured ? text(b.injuryNote, 'Injury note', { max: 1000, required: false }) || null : null, office ? userId : null, office ? new Date() : null]);
     await insertLines(t, e.id, lines);
     await t('UPDATE time_entries SET whole_job=$2 WHERE id=$1', [e.id, isSup && !!pid && noTrade(lines)]);   // the office may also enter a supervisor's day without trades
-    await rebuildLabor(t, employeeId, date); return { id: e.id };
+    await rebuildLabor(t, employeeId, date); return { id: e.id, name: emp.name };
   });
+  // a day an employee types in themselves goes straight to pay and job cost, so the office is told about each one
+  if (!office) await notifyRoles(MANAGE, { kind: 'time', title: `Day added by hand: ${out.name}, ${date}`, body: `${hours} hours, ${site.other ? 'Other: ' + site.other.name : 'on a project'}. Typed in by the employee, not clocked. Check it in Time & Pay.`, link: '#/timepay', dedupe: 'tm:' + out.id }).catch(() => {});
+  return { id: out.id };
 }
 
 // ------------------------------------------------------------------ office view and corrections

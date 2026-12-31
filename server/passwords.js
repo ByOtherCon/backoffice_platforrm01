@@ -4,6 +4,7 @@ import { q } from './db.js';
 import { bad, HttpError } from './http.js';
 import { hashPassword, verifyPassword, MIN_PASSWORD } from './auth.js';
 import { sendMail, baseUrl } from './bids.js';
+import { notifyUser, notifyRoles } from './compliance.js';
 
 const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
 const RESET_MINUTES = 60, MAX_REQUESTS_PER_HOUR = 3;
@@ -49,5 +50,9 @@ export async function finishReset(token, password) {
   await q('UPDATE app_users SET password_hash=$2 WHERE id=$1', [r.user_id, await hashPassword(pw)]);
   await q('DELETE FROM sessions WHERE user_id=$1', [r.user_id]);
   await q('DELETE FROM login_attempts WHERE email=(SELECT email FROM app_users WHERE id=$1)', [r.user_id]);
+  // A reset is never silent: the person and the owner each get an alert, so a reset nobody asked for is seen at once.
+  const [u] = await q('SELECT email, name FROM app_users WHERE id=$1', [r.user_id]), who = u?.name || u?.email || 'A login';
+  await notifyUser(r.user_id, { kind: 'security', title: 'Your password was reset', body: 'It was changed with a reset link sent by email. If that was not you, tell the owner now.', link: '#/dashboard' }).catch(() => {});
+  await notifyRoles(['Super Admin'], { kind: 'security', title: `Password reset: ${who}`, body: `The password for ${u?.email || 'a login'} was changed with a reset link sent by email. If they did not ask for it, set a new password for them in Admin, Users.`, link: '#/admin/users' }).catch(() => {});
   return { ok: true };
 }

@@ -1,11 +1,10 @@
 // The clock screens, shared by the field time clock page (PIN sign-in) and the Time Clock inside the platform (a login linked to an
 // employee). Only where the requests go differs: `base` is /clock for the PIN page and /me/clock inside the platform.
 // Two tabs: Clock (clock in, finish the day with its trades) and My Week (this week, last week, two weeks back; change a recent day).
-import { h, notice, guard, formModal, modal, field, todayStr } from '/ui.js';
+import { h, guard, formModal, field, todayStr } from '/ui.js';
 const hrs = (n) => (Math.round(n * 100) / 100).toFixed(2);
 const usd = (n) => (n == null ? '' : '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const day = (d) => new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-const hm12 = (t) => { if (!t) return ''; const [H, M] = t.split(':').map(Number); return `${((H + 11) % 12) + 1}:${String(M).padStart(2, '0')} ${H < 12 ? 'AM' : 'PM'}`; };
 const position = () => new Promise((res) => { if (!navigator.geolocation) return res(null); navigator.geolocation.getCurrentPosition((p) => res({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }), () => res(null), { enableHighAccuracy: true, timeout: 8000 }); });
 const plain = { style: 'text-transform:none;letter-spacing:0;font-size:15px;font-weight:400;display:flex;gap:.5rem;align-items:flex-start' };
 const INJURY = 'Check this box if you were injured, or became injured, while at work today. If you leave it unchecked, you confirm that you did not arrive hurt, were not hurt or injured at any point during the day, and are not hurt or injured as you sign out.';
@@ -49,7 +48,8 @@ export function makeClockUi({ api, base, reload }) {
   function clockInCard(home) {
     const err = h('div'), site = sitePicker(home);
     return h('div', { class: 'card' }, h('h2', {}, 'Clock In'), field('Where Are You Working?', site.el), err, h('p', { class: 'muted', style: 'font-size:13px' }, home.employee?.wholeJob ? 'Your day goes to the whole job. There are no trades to choose.' : 'You choose your trades at the end of the day, when you clock out.'),
-      h('button', { class: 'primary bigbtn', style: 'margin-top:.6rem', onclick: guard(err, async () => { const where = site.get(); const gps = await position(); await api('POST', `${base}/in`, { ...where, gps }); load(); }) }, 'Clock In'));
+      h('button', { class: 'primary bigbtn', style: 'margin-top:.6rem', onclick: guard(err, async (e) => { const b = e?.currentTarget, where = site.get(); if (b) b.textContent = 'Getting Your Location…';   // finding the phone can take several seconds
+        try { const gps = await position(); if (b) b.textContent = 'Clocking In…'; await api('POST', `${base}/in`, { ...where, gps }); load(); } finally { if (b) b.textContent = 'Clock In'; } }) }, 'Clock In'));
   }
   // Finishing a day: the time (only when an old day was left open), the trades with hours, the injury question and notes.
   function finishDayModal(home, o) {

@@ -1,6 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { q } from './db.js';
 import { HttpError, readJson, readRaw, send, bad } from './http.js';
@@ -32,7 +33,6 @@ import * as ct from './contracts.js';
 import * as pd from './projectDraft.js';
 import * as cod from './changeOrderDoc.js';
 import * as ppr from './projectProposals.js';
-import { projectsHome } from './projectsHome.js';
 import * as ph from './projectsHome.js';
 import * as qbc from './qbCosts.js';
 import * as sv from './subVerify.js';
@@ -89,11 +89,12 @@ route('GET', '/api/password/reset/:token', async ({ params }) => pw.checkReset(p
 route('POST', '/api/password/reset', async ({ body }) => pw.finishReset(body.token, body.password));
 
 // Admin: master records
+const seen = (user) => ({ rates: auth.SUPER.includes(user.role), approver: auth.APPROVERS.includes(user.role) });   // pay rates: the owner only; the W-9 file: approvers
 for (const kind of Object.keys(admin.KINDS)) {
   // A project manager picks from these lists but does not need contact details, addresses or tax and insurance status: they get names only.
-  route('GET', `/api/admin/${kind}`, async ({ user }) => { auth.requireRole(user, [...auth.MANAGE, 'Project Manager']); const rows = await admin.list(kind, { rates: auth.SUPER.includes(user.role) }); return auth.MANAGE.includes(user.role) ? rows : rows.map((r) => Object.fromEntries(['id', 'name', 'archived', 'active', 'sort', 'provider_type', 'position'].filter((k) => k in r).map((k) => [k, r[k]]))); });
-  route('POST', `/api/admin/${kind}`, async ({ user, body }) => { manage(user); if (admin.touchesPay(kind, body)) auth.requireRole(user, auth.SUPER); return admin.create(kind, body); });
-  route('PUT', `/api/admin/${kind}/:id`, async ({ user, body, params }) => { manage(user); if (admin.touchesPay(kind, body)) auth.requireRole(user, auth.SUPER); return admin.update(kind, uuid(params.id), body); });
+  route('GET', `/api/admin/${kind}`, async ({ user }) => { auth.requireRole(user, [...auth.MANAGE, 'Project Manager']); const rows = await admin.list(kind, seen(user)); return auth.MANAGE.includes(user.role) ? rows : rows.map((r) => Object.fromEntries(['id', 'name', 'archived', 'active', 'sort', 'provider_type', 'position'].filter((k) => k in r).map((k) => [k, r[k]]))); });
+  route('POST', `/api/admin/${kind}`, async ({ user, body }) => { manage(user); if (admin.touchesPay(kind, body)) auth.requireRole(user, auth.SUPER); return admin.shown(kind, await admin.create(kind, body), seen(user)); });
+  route('PUT', `/api/admin/${kind}/:id`, async ({ user, body, params }) => { manage(user); if (admin.touchesPay(kind, body)) auth.requireRole(user, auth.SUPER); return admin.shown(kind, await admin.update(kind, uuid(params.id), body), seen(user)); });
   route('DELETE', `/api/admin/${kind}/:id`, async ({ user, params }) => { manage(user); await admin.remove(kind, uuid(params.id)); return { ok: true }; });
 }
 route('GET', '/api/admin/users', async ({ user }) => { adminOnly(user); return admin.listUsers(); });
@@ -116,7 +117,7 @@ route('GET', '/api/team/estimators', async ({ user }) => { auth.requireRole(user
 route('GET', '/api/dashboard', async ({ user }) => { auth.requireRole(user, [...auth.MANAGE, 'Project Manager', 'Estimator']); return pj.dashboard(user, auth.MANAGE.includes(user.role)); });
 route('GET', '/api/projects', async ({ user }) => { auth.requireRole(user, [...auth.MANAGE, 'Project Manager']); return pj.listProjects(user, auth.MANAGE.includes(user.role)); });
 route('GET', '/api/projects/deleted', async ({ user }) => { auth.requireRole(user, ['Super Admin']); return (await import('./projectDelete.js')).deletedProjects(); });
-route('GET', '/api/projects/home', async ({ req, user }) => { auth.requireRole(user, [...auth.MANAGE, 'Project Manager']); return projectsHome(user, auth.MANAGE.includes(user.role), q1(req, 'year')); });
+route('GET', '/api/projects/home', async ({ req, user }) => { auth.requireRole(user, [...auth.MANAGE, 'Project Manager']); return ph.projectsHome(user, auth.MANAGE.includes(user.role), q1(req, 'year')); });
 route('POST', '/api/projects', async ({ user, body }) => { manage(user); return pj.createProject(body); });
 route('GET', '/api/projects/:id', async ({ user, params }) => { await auth.requireProject(user, uuid(params.id)); return pj.getProject(params.id); });
 route('POST', '/api/projects/:id/locate', async ({ user, params, body }) => { manage(user); const g = await pj.locateProject(uuid(params.id), { enable: !!body?.enable }); if (!g) throw new HttpError(422, 'The address could not be found on the map. Check the project address, or enter the coordinates by hand.'); return g; });
@@ -165,16 +166,16 @@ route('DELETE', '/api/projects/:id/invoices/:iid/payments/:pid', async ({ user, 
 route('GET', '/api/projects/:id/costs', async ({ user, params }) => bl.getCosts(await view(user, params), { rates: auth.SUPER.includes(user.role) }));
 route('POST', '/api/projects/:id/commitments', async ({ user, params, body }) => bl.addCommitment(write(user, params), body));
 route('PUT', '/api/projects/:id/commitments/:cid', async ({ user, params, body }) => { await bl.updateCommitment(write(user, params), uuid(params.cid), body); return { ok: true }; });
-route('DELETE', '/api/projects/:id/commitments/:cid', async ({ user, params }) => { await bl.deleteCommitment(write(user, params), uuid(params.cid)); return { ok: true }; });
+route('DELETE', '/api/projects/:id/commitments/:cid', async ({ user, params }) => { await bl.deleteCommitment(write(user, params), uuid(params.cid), { approver: auth.APPROVERS.includes(user.role) }); return { ok: true }; });
 route('POST', '/api/projects/:id/commitments/:cid/bills', async ({ user, params, body }) => bl.addSubBill(write(user, params), uuid(params.cid), body));
 route('PUT', '/api/projects/:id/commitments/:cid/bills/:bid', async ({ user, params, body }) => bl.updateSubBill(write(user, params), uuid(params.cid), uuid(params.bid), body));
-route('DELETE', '/api/projects/:id/commitments/:cid/bills/:bid', async ({ user, params }) => { await bl.deleteSubBill(write(user, params), uuid(params.cid), uuid(params.bid)); return { ok: true }; });
+route('DELETE', '/api/projects/:id/commitments/:cid/bills/:bid', async ({ user, params }) => { await bl.deleteSubBill(write(user, params), uuid(params.cid), uuid(params.bid), { approver: auth.APPROVERS.includes(user.role) }); return { ok: true }; });
 route('POST', '/api/projects/:id/sub-bills/:bid/payments', async ({ user, params, body }) => { auth.requireRole(user, auth.APPROVERS); await bl.addSubPayment(write(user, params), uuid(params.bid), body, { allowUnverified: user.role === 'Super Admin' && body?.confirmUnverified === true }); return { ok: true }; });
 route('POST', '/api/projects/:id/commitments/:cid/pay-without-invoice', async ({ user, params, body }) => { auth.requireRole(user, auth.APPROVERS); return bl.addPaymentWithoutInvoice(write(user, params), uuid(params.cid), body, { allowUnverified: user.role === 'Super Admin' && body?.confirmUnverified === true }); });
 route('POST', '/api/projects/:id/commitments/:cid/request-without-invoice', async ({ user, params, body }) => ap.requestPaymentWithoutInvoice(user, write(user, params), uuid(params.cid), body));
 route('POST', '/api/projects/:id/sub-bills/:bid/payment-requests', async ({ user, params, body }) => ap.requestPayment(user, write(user, params), uuid(params.bid), body));
 route('PUT', '/api/projects/:id/sub-payments/:pid', async ({ user, params, body }) => { auth.requireRole(user, auth.APPROVERS); return bl.updateSubPayment(write(user, params), uuid(params.pid), body); });
-route('DELETE', '/api/projects/:id/sub-payments/:pid', async ({ user, params }) => { await bl.deleteSubPayment(write(user, params), uuid(params.pid)); return { ok: true }; });
+route('DELETE', '/api/projects/:id/sub-payments/:pid', async ({ user, params }) => { auth.requireRole(user, auth.APPROVERS); await bl.deleteSubPayment(write(user, params), uuid(params.pid)); return { ok: true }; });
 route('POST', '/api/supplier-invoices', async ({ user, body }) => { manage(user); const r = await bl.addSupplierInvoice(body); await va.creditAfter({ invoiceId: r.id }); return r; });
 route('GET', '/api/supplier-invoices/:id', async ({ user, params }) => { manage(user); return rc.getSupplierInvoice(uuid(params.id)); });
 // after a bill is changed or deleted, any payment credit on the vendor's account is applied to its open bills again
@@ -305,7 +306,7 @@ route('GET', '/api/docusign/connect', async ({ user }) => { auth.requireRole(use
 route('GET', '/api/docusign/callback', async ({ req, res, user }) => {
   auth.requireRole(user, auth.SUPER); const p = new URL(req.url, 'http://x').searchParams;
   if (p.get('error')) throw bad('DocuSign did not allow the connection (' + p.get('error') + ').');
-  await esign.finishConnect(p.get('code'), p.get('state')); res.writeHead(302, { location: '/#/admin/connections', 'cache-control': 'no-store' }); res.end(); return 'sent';
+  await esign.finishConnect(p.get('code'), p.get('state'), user.id); res.writeHead(302, { location: '/#/admin/connections', 'cache-control': 'no-store' }); res.end(); return 'sent';
 });
 route('DELETE', '/api/docusign', async ({ user }) => { auth.requireRole(user, auth.SUPER); await esign.disconnect(); return { ok: true }; });
 route('GET', '/api/projects/:id/esign', async ({ user, params }) => { await auth.requireProject(user, uuid(params.id)); return esign.listForProject(params.id); });
@@ -401,7 +402,7 @@ route('GET', '/api/quickbooks/connect', async ({ user }) => { auth.requireRole(u
 route('GET', '/api/quickbooks/callback', async ({ req, res, user }) => {
   auth.requireRole(user, auth.SUPER); const p = new URL(req.url, 'http://x').searchParams;
   if (p.get('error')) throw bad('Intuit did not allow the connection (' + p.get('error') + ').');
-  await qbo.finishConnect(p.get('code'), p.get('state'), p.get('realmId')); qbi.sync().catch((e) => console.error('QuickBooks first sync', e.message)); res.writeHead(302, { location: '/#/admin/connections', 'cache-control': 'no-store' }); res.end(); return 'sent';
+  await qbo.finishConnect(p.get('code'), p.get('state'), p.get('realmId'), user.id); qbi.sync().catch((e) => console.error('QuickBooks first sync', e.message)); res.writeHead(302, { location: '/#/admin/connections', 'cache-control': 'no-store' }); res.end(); return 'sent';
 });
 route('POST', '/api/quickbooks/clear-test-data', async ({ user, body }) => { auth.requireRole(user, auth.SUPER); return qbr.clearTestData(user, body); });
 route('POST', '/api/quickbooks/clear-leftover', async ({ user, body }) => { auth.requireRole(user, auth.SUPER); return qbr.clearLeftover(user, body); });
@@ -510,7 +511,7 @@ route('GET', '/api/gmail/connect', async ({ user }) => { estWrite(user); return 
 route('GET', '/api/gmail/callback', async ({ req, res, user }) => {
   estWrite(user); const p = new URL(req.url, 'http://x').searchParams;
   if (p.get('error')) throw bad('Google did not allow the connection (' + p.get('error') + ').');
-  await bd.finishConnect(p.get('code'), p.get('state')); res.writeHead(302, { location: auth.SUPER.includes(user.role) ? '/#/admin/connections' : '/#/estimating/bids', 'cache-control': 'no-store' }); res.end(); return 'sent';
+  await bd.finishConnect(p.get('code'), p.get('state'), user.id); res.writeHead(302, { location: auth.SUPER.includes(user.role) ? '/#/admin/connections' : '/#/estimating/bids', 'cache-control': 'no-store' }); res.end(); return 'sent';
 });
 route('DELETE', '/api/gmail', async ({ user }) => { auth.requireRole(user, auth.SUPER); await bd.disconnect(); return { ok: true }; });
 route('GET', '/api/regions', async ({ user }) => { estRead(user); return bd.listRegions(); });
@@ -564,8 +565,8 @@ route('GET', '/api/documents/:id/file', async ({ res, user, params }) => {
   res.writeHead(200, fileHead(d));
   fs.createReadStream(d.file).pipe(res); return 'sent';
 });
-route('PUT', '/api/documents/:id', async ({ user, params, body }) => { manage(user); return dc.updateDocument(uuid(params.id), body); });
-route('DELETE', '/api/documents/:id', async ({ user, params }) => { manage(user); await dc.deleteDocument(uuid(params.id)); return { ok: true }; });
+route('PUT', '/api/documents/:id', async ({ user, params, body }) => { manage(user); return dc.updateDocument(uuid(params.id), body, user); });
+route('DELETE', '/api/documents/:id', async ({ user, params }) => { manage(user); await dc.deleteDocument(uuid(params.id), user); return { ok: true }; });
 route('POST', '/api/receipts/parse', async ({ req, user }) => { manage(user); return rc.parseUpload(user, await readRaw(req), fname(req)); }, { raw: true });
 route('POST', '/api/receipts', async ({ user, body }) => { manage(user); const r = await rc.createReceipt(user, body); await va.creditAfter({ invoiceId: r.id }); return r; });   // a credit on the vendor's account pays it down
 route('GET', '/api/receipts', async ({ user }) => { manage(user); return rc.listReceipts(); });
@@ -593,6 +594,7 @@ const SEC = {
   'permissions-policy': 'geolocation=(self), camera=(), microphone=(), payment=()',   // the time clock uses the location; nothing else needs these
   ...(SECURE ? { 'strict-transport-security': 'max-age=31536000' } : {}),
 };
+const PACKABLE = new Set(['.html', '.js', '.css', '.svg', '.webmanifest']), packed = new Map();
 function serveStatic(req, res) {
   let rel; try { rel = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400, SEC); return res.end('Bad request'); }
   if (rel === '/') rel = '/index.html';
@@ -601,8 +603,17 @@ function serveStatic(req, res) {
   if (rel === '/privacy') rel = '/privacy.html';
   const file = path.normalize(path.join(PUBLIC, rel));
   if (!file.startsWith(PUBLIC + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404, SEC); return res.end('Not found'); }
-  res.writeHead(200, { ...SEC, 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' });
-  fs.createReadStream(file).pipe(res);
+  // The browser still asks every time (so a new version shows at once), but a file that has not changed is answered with "same as you
+  // have" and nothing is sent again. Text files travel packed; the packed copy is kept until the file changes.
+  const st = fs.statSync(file), ext = path.extname(file), etag = `W/"${st.size}-${Math.round(st.mtimeMs)}"`, head = { ...SEC, 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': 'no-cache', etag };
+  if (req.headers['if-none-match'] === etag) { res.writeHead(304, head); return res.end(); }
+  if (PACKABLE.has(ext) && /\bgzip\b/.test(String(req.headers['accept-encoding'] || '')) && st.size > 1024 && st.size < 5 * 1024 * 1024) {
+    let hit = packed.get(file); if (!hit || hit.etag !== etag) { hit = { etag, bytes: zlib.gzipSync(fs.readFileSync(file)) }; packed.set(file, hit); }
+    res.writeHead(200, { ...head, 'content-encoding': 'gzip', vary: 'accept-encoding', 'content-length': hit.bytes.length }); return res.end(req.method === 'HEAD' ? undefined : hit.bytes);
+  }
+  res.writeHead(200, { ...head, vary: 'accept-encoding', 'content-length': st.size });
+  if (req.method === 'HEAD') return res.end();
+  fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }
 
 export const server = http.createServer(async (req, res) => {
@@ -611,6 +622,12 @@ export const server = http.createServer(async (req, res) => {
     if (!url.pathname.startsWith('/api/')) return serveStatic(req, res);
     const hit = routes.find((r) => r.method === req.method && r.re.test(url.pathname));
     if (!hit) throw new HttpError(404, 'Not found.');
+    // A change is only taken from this site's own pages. The browser itself says where a request came from; one sent by another website
+    // (or by a sister site on the same domain) is refused before anything runs. Programs that are not browsers send neither header.
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      const from = req.headers['sec-fetch-site'], origin = req.headers.origin; let host = null; if (origin === 'null') { if (from !== 'same-origin') host = ''; } else if (origin) { try { host = new URL(origin).host; } catch { host = ''; } }   // "null": a sandboxed frame or a hidden origin, refused unless the browser itself says same-origin
+      if ((from && from !== 'same-origin' && from !== 'none') || (host !== null && host !== req.headers.host)) throw new HttpError(403, 'This request did not come from the by Other Desk Platform. Open the site and try again.');
+    }
     if (!hit.raw && req.method !== 'GET' && !String(req.headers['content-type'] || '').startsWith('application/json') && req.headers['content-length'] !== '0' && req.headers['content-length'] !== undefined) throw new HttpError(415, 'Send JSON.');
     const m = url.pathname.match(hit.re);
     const params = Object.fromEntries(hit.names.map((n, i) => [n, m[i + 1]]));

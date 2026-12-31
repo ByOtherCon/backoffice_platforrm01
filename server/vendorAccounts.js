@@ -388,7 +388,3 @@ export async function accountExtras() {
 export async function applyCreditForSupplier(supplierId) {
   if ((await q('SELECT 1 FROM vendor_payments WHERE supplier_id=$1 LIMIT 1', [supplierId])).length) await applyCreditNow(supplierId);
 }
-export async function applyCreditForInvoice(invoiceId) {
-  const [r] = await q('SELECT supplier_id FROM supplier_invoices WHERE id=$1', [invoiceId]);
-  if (r) await applyCreditForSupplier(r.supplier_id);
-}

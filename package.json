@@ -9,7 +9,6 @@
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.100",
-    "docx": "^9.15.4",
     "jszip": "^3.10.2",
     "nodemailer": "^10.3.1",
     "pdf-lib": "^1.17.1",

@@ -138,6 +138,7 @@ The file is named after the report and today's date. It has every row, not only 
 
 - You see only the sources your role is allowed, and a report for another role is refused. Why: money, pay and compliance data stay with the people who handle them.
 - If the owner turns Reports on for someone whose role does not normally have it, that person sees what an Exec Assistant sees. Why: lending an area never opens owner-only data.
+- When the owner switches an area off for you, its reports are no longer offered: Projects & Costing, Billing & Receivables and People & Time go with Job Costing, Estimating with Estimating, Compliance & Records with Compliance, Subcontractors & Vendors when both Compliance and Costs are off, and Overhead with Costs. To-dos, Documents on file, Employees and Login time stay. Why: switching an area off must close its numbers in Reports too.
 - A Project Manager sees only the projects they are on, in Projects, Project trades, Change orders, Labor, Time clock entries and Daily hours. Why: each PM reports on their own jobs.
 - Rate, Cost and Pay in the labor and daily hours reports are blank unless you are the Super Admin. Crew pay in the 1099 report is the same. Why: crew pay is the owner's to see.
 - The screen shows up to 2,000 rows. Export has them all. Why: very long tables are slow to show; the file is for the full data.

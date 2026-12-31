@@ -121,7 +121,7 @@ A Declined lead comes back with **Reopen as New**. A Submitted lead can be reope
 2. If dates are still missing, click **Update Due Dates**.
 3. For each lead, click **1. Open The Invitation** (sign in to BuildingConnected), then type **2. Bid Due Date** and **Time (Optional)** and click **Save**. Or paste the whole page and click **Read The Date From The Page**.
 
-The **Send Bid Date** bookmark does the same in one click: drag it to your bookmarks bar once, then click it on an invitation page.
+The **Send Bid Date** bookmark does the same in one click: drag it to your bookmarks bar once, then click it on an invitation page. The bookmark belongs to the browser it was dragged in. If the page says the date did not come from your bookmark, click **Save This Bid Date**, then drag the bookmark to your bookmarks bar again (in a new browser, or after this change, the old bookmark has to be replaced once).
 
 ### Submit a proposal
 
@@ -343,6 +343,11 @@ A saved lead opens with its old boxes moved into the new ones where that can be 
 - The clean-up never moves a lead with no due date, a lead brought back or taken on by hand after its bid date, or anything submitted. Why: those were done on purpose.
 - Only the owner and Sub Admins change the clean-up rules and the target margin. Only the owner changes the estimating sheet version, the Claude model, the AI instructions and the templates, in Admin, AI Estimating. Why: these affect every estimator's work.
 - Keep your calendar link private. Why: anyone with the link can see the bid list.
+- A calendar link stops working the day the person no longer has Estimating, and works again if it is given back. Why: the link shows the bid list without a sign-in, so it must follow the person's access.
+- The **Send Bid Date** bookmark saves by itself only from the browser the bookmark was made in. A link to that page from anywhere else shows what it would save and waits for **Save This Bid Date**. Why: a link sent in an email or a message must not be able to change a bid date just by being opened.
+- A link in an AI answer that goes outside the platform and SharePoint shows its website in brackets after it. Why: the words of a link can say anything; the website name cannot.
+- An Excel or Word file given to the AI can hold up to 40 MB once opened, and a plan PDF inside a zip up to 480 MB. A larger one is refused with a message. Why: a small file can be made to open into something huge, which would stop the platform for everyone.
+- The AI looks at a lead's invitation page for a missing bid date once in 12 hours, also when the page did not open, and reads only the first part of the page. Why: a page that hangs or never ends must not be tried again on every refresh.
 - The estimating chat runs on the one Claude model and effort the owner chooses in Admin, AI Estimating, for every conversation, with no fallback model. A change reaches open conversations with their next answer; that answer sends the plans again without the saved copy (the cache belongs to one model) and without the earlier working out, so it costs more, and it is best to change the model between estimates. Why: the owner decides the trade-off between care and cost, and every estimate at a given time comes from the same model.
 - Only the owner sees what an answer cost. Why: AI spending is the owner's to watch.
 - A conversation keeps the instructions it started with, and a later change reaches it as a note with the next message. Why: the plans stay in the AI's short-term memory, which keeps each answer cheap, and the AI's earlier reasoning stays valid, so a price change in the middle of an estimate is announced, not missed.

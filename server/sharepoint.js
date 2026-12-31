@@ -237,6 +237,20 @@ function pathFrom(r) {
   let parent = raw.slice(at + 5); try { parent = decodeURIComponent(parent); } catch { /* left as SharePoint sent it */ }
   return [...parent.split('/').filter(Boolean), r.name].join('/');
 }
+// The company's own folder (MS_ROOT_FOLDER, "ByOther") is the one place in the library this app works in: the file picker starts there,
+// and a file or folder named by the page must be inside it. The library can hold other departments' folders that a person cannot open in
+// SharePoint themselves; the app's own access must not be a way around that. With MS_ROOT_FOLDER empty the whole library is the root.
+export async function rootFolder() {
+  const root = settings().root; if (!root.length) return null; let parent = 'root', hit = null;
+  for (const seg of root) { hit = (await children(parent)).find((c) => c.folder && key(c.name) === key(seg)); if (!hit) throw new HttpError(404, `The ${root.join('/')} folder was not found in SharePoint.`); parent = hit.id; }
+  return { id: hit.id, name: hit.name };
+}
+export async function mustBeInRoot(itemId) {
+  const root = settings().root; if (!root.length) return;
+  const it = await getItem(itemId), segs = String(it?.path || '').split('/');   // compared name by name with key(), the way rootFolder() finds it ("By Other" is "ByOther")
+  if (!it || segs.length < root.length || !root.every((s, i) => key(segs[i]) === key(s))) throw new HttpError(404, 'That SharePoint file was not found.');
+}
+export async function downloadPicked(itemId) { await mustBeInRoot(itemId); return downloadFile(itemId); }
 // One file's bytes from the library (for reading a proposal, contract or change order that already lives in SharePoint). Capped at 25 MB.
 export async function downloadFile(itemId) {
   const d = await driveId(); const item = await graph('GET', `/drives/${d}/items/${encodeURIComponent(itemId)}?$select=id,name,size,file,folder`);

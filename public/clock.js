@@ -1,5 +1,5 @@
 // Field time clock. Same look and same form components as the office app (ui.js).
-import { h, notice, guard, field } from '/ui.js';
+import { h, guard, field } from '/ui.js';
 import { makeClockUi } from '/clockui.js';
 const $app = document.getElementById('app');
 const state = { employee: null, home: null };
@@ -10,7 +10,7 @@ async function api(method, path, body) {
   if (!res.ok) throw new Error(data.error || 'Something went wrong.');
   return data;
 }
-const frame = (...kids) => h('div', {}, h('header', { class: 'top' }, h('img', { class: 'logo', src: '/logo.png', alt: 'ByOther Construction' }), h('nav'), h('a', { href: '/', style: 'font-size:13px;margin-right:.8rem' }, 'Office Platform'), state.employee ? h('button', { class: 'small', onclick: async () => { await api('POST', '/logout', {}); state.employee = null; load(); } }, 'Sign out') : ''), h('div', { class: 'clockwrap' }, kids));
+const frame = (...kids) => h('div', {}, h('header', { class: 'top' }, h('img', { class: 'logo', src: '/logo.png', alt: 'ByOther Construction' }), h('nav'), h('a', { href: '/', class: 'small', style: 'font-size:13px;margin-right:1.4rem' }, 'Office Platform'), state.employee ? h('button', { class: 'small', onclick: async () => { await api('POST', '/logout', {}); state.employee = null; load(); } }, 'Sign out') : ''), h('div', { class: 'clockwrap' }, kids));
 
 async function loginView() {
   const roster = await api('GET', '/clock/roster'); const err = h('div');
@@ -27,6 +27,6 @@ async function homeView() {
   const home = await api('GET', '/clock/home'); if (!home) return loginView();
   return frame(h('h1', {}, `Hi, ${home.employee.name.split(' ')[0]}`), ...ui.body(home));
 }
-async function load() { try { $app.replaceChildren(state.employee ? await homeView() : await homeOrLogin()); } catch (e) { $app.replaceChildren(frame(h('div', { class: 'err' }, e.message))); } }
+async function load() { try { $app.replaceChildren(state.employee ? await homeView() : await homeOrLogin()); } catch (e) { $app.replaceChildren(frame(h('div', { class: 'err', role: 'alert' }, e.message), h('button', { class: 'primary bigbtn', style: 'margin-top:1rem', onclick: () => load() }, 'Try Again'))); } }
 async function homeOrLogin() { const home = await api('GET', '/clock/home'); if (home) { state.employee = home.employee; return homeView(); } return loginView(); }
 load();

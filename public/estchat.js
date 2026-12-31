@@ -13,12 +13,14 @@ export const init = (c) => { C = c; calc.init(c); };
 const api = (...a) => C.api(...a);
 
 // ---------------------------------------------------------------- Markdown, drawn safely (no HTML is ever inserted)
+// A link in an AI answer that leaves this site and SharePoint shows where it goes, in plain text after it: the words of a link can say anything.
+const outside = (href) => { try { const u = new URL(href); return u.host === location.host || /(^|\.)sharepoint\.com$/i.test(u.hostname) ? '' : u.hostname; } catch { return ''; } };
 function inline(s) {
   const out = []; let rest = String(s);
   const re = /(\*\*([^*]+)\*\*|__([^_]+)__|`([^`]+)`|\[([^\]]+)\]\((https:\/\/[^\s)]+)\)|\*([^*\s][^*]*)\*|(?<![A-Za-z0-9])_([^_\s][^_]*)_(?![A-Za-z0-9]))/;
   for (let m; (m = re.exec(rest));) {
     if (m.index) out.push(rest.slice(0, m.index));
-    if (m[2] || m[3]) out.push(h('strong', {}, m[2] || m[3])); else if (m[4]) out.push(h('code', {}, m[4])); else if (m[5]) out.push(h('a', { href: m[6], target: '_blank', rel: 'noopener' }, m[5])); else out.push(h('em', {}, m[7] || m[8]));
+    if (m[2] || m[3]) out.push(h('strong', {}, m[2] || m[3])); else if (m[4]) out.push(h('code', {}, m[4])); else if (m[5]) { out.push(h('a', { href: m[6], target: '_blank', rel: 'noopener' }, m[5])); const site = outside(m[6]); if (site) out.push(h('span', { class: 'muted' }, ` (${site})`)); } else out.push(h('em', {}, m[7] || m[8]));
     rest = rest.slice(m.index + m[0].length);
   }
   if (rest) out.push(rest); return out;

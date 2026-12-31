@@ -2,8 +2,7 @@
 // sealed in the database (it rotates on every refresh, so each new one is saved). Reading data builds on this.
 import { q } from './db.js';
 import { bad, HttpError } from './http.js';
-import { baseUrl, seal, unseal, sign } from './bids.js';
-import crypto from 'node:crypto';
+import { baseUrl, seal, unseal, makeState, readState } from './bids.js';
 
 let ifetch = (u, init = {}) => fetch(u, { signal: AbortSignal.timeout(45000), ...init });   // never wait forever on Intuit
 export const setIntuitFetch = (f) => { ifetch = f; };   // tests stand in for Intuit
@@ -18,18 +17,15 @@ const stored = async () => (await q(`SELECT data FROM integrations WHERE name='q
 
 export function connectUrl(user) {
   const s = need();
-  const payload = Buffer.from(JSON.stringify({ uid: user.id, exp: Date.now() + 10 * 60000, n: crypto.randomBytes(6).toString('hex') })).toString('base64url');
-  return 'https://appcenter.intuit.com/connect/oauth2?' + new URLSearchParams({ client_id: s.clientId, response_type: 'code', scope: 'com.intuit.quickbooks.accounting', redirect_uri: redirectUri(), state: `${payload}.${sign(payload)}` });
+  return 'https://appcenter.intuit.com/connect/oauth2?' + new URLSearchParams({ client_id: s.clientId, response_type: 'code', scope: 'com.intuit.quickbooks.accounting', redirect_uri: redirectUri(), state: makeState('quickbooks', user) });
 }
 async function tokenCall(params) {
   const s = need();
   const r = await ifetch(TOKEN_URL, { method: 'POST', headers: { authorization: basic(s), accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params) });
   const j = await r.json().catch(() => ({})); return { ok: r.ok && !!j.access_token, j };
 }
-export async function finishConnect(code, state, realmId) {
-  const [payload, sig] = String(state || '').split('.');
-  if (!payload || !sig || sig !== sign(payload)) throw bad('That sign-in link is not valid. Start the connection again from Admin.');
-  const st = JSON.parse(Buffer.from(payload, 'base64url').toString()); if (st.exp < Date.now()) throw bad('That sign-in took too long. Start the connection again from Admin.');
+export async function finishConnect(code, state, realmId, userId) {
+  const st = readState(state, 'quickbooks', userId);
   if (!code || !realmId) throw bad('Intuit did not return a company. Start the connection again and choose the company.');
   const { ok, j } = await tokenCall({ grant_type: 'authorization_code', code: String(code), redirect_uri: redirectUri() });
   if (!ok || !j.refresh_token) throw bad('Intuit did not accept the sign-in. Check the Client ID, Client Secret and that the redirect address matches, then try again.');
@@ -74,6 +70,9 @@ export async function api(method, path, { realm: forcedRealm, params } = {}) {
     let r; try { r = await ifetch(url, { method, headers: { authorization: 'Bearer ' + token, accept: 'application/json' } }); } catch { throw new HttpError(502, 'QuickBooks could not be reached.'); }
     if (r.status === 401 && attempt === 0) { cache = { token: null, exp: 0, realm: null }; continue; }
     if (!r.ok) throw await qbError(r, path);
+    // Intuit's live servers answered: from now on Clear Test Data stays off (qbReset.js). Written on a real answer, not on the setting, so a
+    // test company signed in while QBO_ENVIRONMENT was missing (every call fails) does not switch it off; kept before any live row is stored.
+    if (settings().environment !== 'sandbox') await q(`INSERT INTO app_settings(key,value) VALUES ('qbo_live_since',$1) ON CONFLICT (key) DO NOTHING`, [JSON.stringify(new Date().toISOString())]);
     return r.json();
   }
 }

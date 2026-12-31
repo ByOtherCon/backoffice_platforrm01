@@ -115,13 +115,6 @@ export async function updateProject(id, b) {
   if (b.addr !== undefined && b.addr?.street) await locateProject(id).catch(() => null);   // a changed address moves the jobsite point
 }
 
-// After any change that affects contract value, make sure the trade's numbers still obey the billing rules.
-async function assertTradeValid(projectId, ptId) {
-  const loaded = await loadInputs([projectId]);
-  const t = loaded.get(projectId).trades.find((x) => x.ptId === ptId);
-  const errs = t ? validateTrade(t.input) : [];
-  if (errs.length) throw bad(errs[0]);
-}
 
 // A trade's own description: what this trade covers on this job (the trade name alone is too broad), or the change order that brought it in.
 const tradeDesc = (v) => text(v, 'Description', { max: 2000, required: false }) || null;
@@ -274,8 +267,8 @@ export async function dropUnusedDocument(docId) {
   if (!docId || (await q('SELECT 1 FROM change_orders WHERE document_id=$1 UNION ALL SELECT 1 FROM project_trades WHERE document_id=$1 LIMIT 1', [docId])).length) return;   // still used by a change order or a trade
   try { await deleteDocument(docId); } catch { /* still referenced elsewhere: leave it */ }
 }
-export async function dashboard(user, manageAll) {
-  const rows = await listProjects(user, manageAll);
+export async function dashboard(user, manageAll, given = null) {   // given: the project list, when the caller has already loaded it
+  const rows = given ?? await listProjects(user, manageAll);
   const active = rows.filter((r) => r.active);
   const sum = (k) => Math.round(active.reduce((n, r) => n + Math.round((r[k] ?? 0) * 100), 0)) / 100;
   const sumAll = (k) => Math.round(rows.reduce((n, r) => n + Math.round((r[k] ?? 0) * 100), 0)) / 100;   // money owed either way: every project, active or not

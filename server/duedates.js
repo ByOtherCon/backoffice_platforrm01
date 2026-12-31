@@ -28,10 +28,14 @@ export async function pageText(url) {
     if (u.protocol !== 'https:' || /(^|\.)(localhost|internal|local)$/i.test(u.hostname)) return '';
     const addrs = net.isIP(u.hostname) ? [{ address: u.hostname }] : await lookup(u.hostname).catch(() => []);
     if (!addrs.length || addrs.some((x) => privateIp(x.address))) return '';
-    const r = await pageFetch(u.href, { redirect: 'manual', signal: AbortSignal.timeout(15000), headers: { 'user-agent': 'Mozilla/5.0 (bid due date check)', accept: 'text/html,application/xhtml+xml' } });
+    const r = await pageFetch(u.href, { redirect: 'manual', signal: AbortSignal.timeout(15000), headers: { 'user-agent': 'Mozilla/5.0 (bid due date check)', accept: 'text/html,application/xhtml+xml', 'accept-encoding': 'identity' } });
     if (r.status >= 300 && r.status < 400 && r.headers.get('location')) { u = new URL(r.headers.get('location'), u); continue; }
     if (!r.ok || !/text\/html|text\/plain/i.test(r.headers.get('content-type') || 'text/html')) return '';
-    const html = (await r.text()).slice(0, 600000);
+    // only the first part of the page is read, and the rest is never taken in: a page that keeps sending cannot fill the server's memory
+    if (Number(r.headers.get('content-length')) > 5000000) { await r.body?.cancel().catch(() => {}); return ''; }
+    let html = ''; const dec = new TextDecoder();
+    if (r.body?.getReader) { const rd = r.body.getReader(); let n = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; html += dec.decode(value, { stream: true }); if (n >= 600000) { await rd.cancel().catch(() => {}); break; } } html = html.slice(0, 600000); }
+    else html = (await r.text()).slice(0, 600000);
     return html.replace(/<(script|style|noscript)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/(p|div|li|tr|h\d)>/gi, '\n').replace(/<[^>]+>/g, ' ')
       .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim().slice(0, 60000);
   }
@@ -61,9 +65,9 @@ export async function findDueDate(id, { userId = null, client = null } = {}) {
     if (words) { try { for (const t of (await c.request('threads', { q: `"${words}" newer_than:90d`, maxResults: '3' })).threads || []) threads.push(t.id); } catch { /* the search is a bonus */ } }
     for (const t of threads) { if (seen.has(t) || seen.size >= 5) continue; seen.add(t); try { parts.push(`=== EMAIL THREAD ===\n${emailText(await c.request(`threads/${t}`, { format: 'full' })).slice(0, 20000)}`); used.push('email'); } catch { /* a thread that cannot be read is skipped */ } }
   }
+  await q('UPDATE opportunities SET due_checked_at=now() WHERE id=$1', [id]);   // before the pages are opened: a page that fails is not tried again on every refresh
   const links = [o.invitation_link, ...(Array.isArray(o.invitations) ? o.invitations.map((x) => x.link) : [])].filter((l) => /^https:\/\//.test(l || ''));
   for (const l of [...new Set(links)].slice(0, 2)) { try { const t = await pageText(l); if (t && t.length > 20) { parts.push(`=== INVITATION PAGE ${l} ===\n${t}`); used.push('page'); } } catch { /* a page that will not open is skipped */ } }
-  await q('UPDATE opportunities SET due_checked_at=now() WHERE id=$1', [id]);
   if (!parts.length) return { found: false, message: 'There was nothing to read: no invitation email on file and no invitation page that opens without a sign-in. Enter the due date by hand.' };
   const r = await callClaude({ userId, kind: 'duedate', label: `Due date: ${o.name}`, system: SYSTEM, tool: TOOL, maxTokens: 1500, prompt: `Job: ${o.name}\nGC: ${o.gc_name}\nCity: ${o.city || ''}\n\n${parts.join('\n\n')}` });
   const date = r.found ? normalizeDate(r.date) : null, all = squash(parts.join('\n'));

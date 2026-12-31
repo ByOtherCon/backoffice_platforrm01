@@ -234,8 +234,12 @@ export async function updateCommitment(projectId, id, b) {
     await assertValid(t, projectId);
   });
 }
-export const deleteCommitment = (projectId, id) => run(async (t) => {
+// Deleting a subcontract or a bill takes its recorded payments (and their payment requests) with it, so with a payment under it the
+// delete is an approver's, the same as deleting the payment itself. Internal callers pass nothing and are not asked.
+const PAID_ONLY_APPROVER = 'A payment is recorded here. Only the owner or a Sub Admin can delete it.';
+export const deleteCommitment = (projectId, id, { approver = true } = {}) => run(async (t) => {
   await lockProjects(t, [projectId]);
+  if (!approver && (await t('SELECT 1 FROM sub_payments sp JOIN sub_invoices si ON si.id=sp.sub_invoice_id WHERE si.commitment_id=$1 LIMIT 1', [id])).length) throw new HttpError(403, PAID_ONLY_APPROVER);
   if (!(await t('DELETE FROM sub_commitments WHERE id=$1 AND project_id=$2 RETURNING id', [id, projectId])).length) throw new HttpError(404, 'Subcontract not found.');
   await assertValid(t, projectId);
 });
@@ -248,8 +252,9 @@ export async function addSubBill(projectId, commitmentId, b) {
     await assertValid(t, projectId); return { id: r.id };
   });
 }
-export const deleteSubBill = (projectId, commitmentId, id) => run(async (t) => {
+export const deleteSubBill = (projectId, commitmentId, id, { approver = true } = {}) => run(async (t) => {
   await lockProjects(t, [projectId]);
+  if (!approver && (await t('SELECT 1 FROM sub_payments WHERE sub_invoice_id=$1 LIMIT 1', [id])).length) throw new HttpError(403, PAID_ONLY_APPROVER);
   if (!(await t(`DELETE FROM sub_invoices WHERE id=$1 AND commitment_id=$2 AND commitment_id IN (SELECT id FROM sub_commitments WHERE project_id=$3) RETURNING id`, [id, commitmentId, projectId])).length) throw new HttpError(404, 'Bill not found.');
   await assertValid(t, projectId);
 });
@@ -303,6 +308,8 @@ export async function addSubPayment(projectId, billId, b, opts = {}) {
 }
 export const deleteSubPayment = (projectId, payId) => run(async (t) => {
   await lockProjects(t, [projectId]);
+  // a payment that came from an approved request: taking the payment away puts the request back to Approved, so it does not stay "Paid" with no payment behind it
+  await t(`UPDATE payment_requests SET status='Approved', paid_date=NULL, reference=NULL, sub_payment_id=NULL WHERE sub_payment_id=$1 AND status='Paid' AND project_id=$2`, [payId, projectId]);
   if (!(await t(`DELETE FROM sub_payments WHERE id=$1 AND sub_invoice_id IN (SELECT si.id FROM sub_invoices si JOIN sub_commitments sc ON sc.id=si.commitment_id WHERE sc.project_id=$2) RETURNING id`, [payId, projectId])).length) throw new HttpError(404, 'Payment not found.');
   await assertValid(t, projectId);
 });
@@ -405,8 +412,10 @@ export async function updateSubPayment(projectId, payId, b) {
     await lockProjects(t, [projectId]);
     const [p] = await t(`SELECT sp.* FROM sub_payments sp JOIN sub_invoices si ON si.id=sp.sub_invoice_id JOIN sub_commitments sc ON sc.id=si.commitment_id WHERE sp.id=$1 AND sc.project_id=$2`, [payId, projectId]);
     if (!p) throw new HttpError(404, 'Payment not found.');
+    const asked = (await t('SELECT id FROM payment_requests WHERE sub_payment_id=$1', [payId])).map((r) => r.id);   // the request this payment paid: it follows the corrected payment
     await t('DELETE FROM sub_payments WHERE id=$1', [payId]);
     const id = await recordSubPayment(t, projectId, p.sub_invoice_id, amount, date, { method: p.method, memo: p.memo, allowUnverified: true });
+    if (asked.length) await t('UPDATE payment_requests SET sub_payment_id=$2, paid_date=$3 WHERE id = ANY($1::uuid[])', [asked, id, date]);
     if (p.qb_payment_id) await t('UPDATE sub_payments SET qb_payment_id=$2 WHERE id=$1', [id, p.qb_payment_id]);
     return { id };
   });

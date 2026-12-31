@@ -8,7 +8,7 @@ export const titleCase = (text) => {
   const BRAND = '\u0001';   // the company name is "by Other" and stays that way
   return s.replace(/\bby Other\b/g, BRAND).replace(/(^|[\s(\[\/\-\u2013\u2014+])([a-z][^\s)\]\/\-]*)/g, (m, pre, word) => (/[0-9@:]|^https?/.test(word) ? m : pre + word[0].toUpperCase() + word.slice(1))).replaceAll(BRAND, 'by Other');   // codes, emails, links and times are left as they are
 };
-const TITLED = new Set(['button', 'th', 'label', 'h1', 'h2', 'h3', 'h4', 'summary', 'legend']);
+const TITLED = new Set(['button', 'th', 'label', 'h1', 'h2', 'h3', 'h4', 'h5', 'summary', 'legend']);
 const titled = (tag, attrs, kid) => typeof kid === 'string' && (TITLED.has(tag) || (tag === 'a' && String(attrs?.href || '').startsWith('#/'))) ? titleCase(kid) : kid;
 
 // A small trash can for the "Delete" / "Remove" buttons that sit in table rows: it takes far less room than the word.
@@ -40,13 +40,28 @@ export const pct = (n) => (n == null ? '—' : n.toFixed(1) + '%');
 
 export const cls = (n) => (n < 0 ? 'neg' : '');
 
-export const notice = (box, msg, kind = 'err') => { box.replaceChildren(msg ? h('div', { class: kind }, msg) : ''); };
+// A message for the person. An error is announced to screen readers and brought into view: on a long page the box can be far from the
+// button that was pressed, and a message nobody sees looks like a button that does nothing.
+export const notice = (box, msg, kind = 'err') => {
+  box.replaceChildren(msg ? h('div', { class: kind, role: kind === 'err' ? 'alert' : 'status' }, msg) : '');
+  if (msg && kind === 'err' && box.isConnected) box.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+};
 
 // A second click while the first is still working is ignored (a double click on a folder button must open one picker, not two).
 export const oneAtATime = (fn) => { let busy = false; return async (...a) => { if (busy) return; busy = true; try { return await fn(...a); } finally { busy = false; } }; };
 // The browser's folder picker complains in a few cases that are not the person's fault; say what to do instead.
 export const folderError = (e) => (e?.name === 'AbortError' ? new Error('No folder was chosen.') : /user gesture|already active/i.test(e?.message || '') ? new Error('Press the button once and choose the folder in the window that opens.') : e);
-export const guard = (box, fn) => async (...a) => { try { notice(box, ''); await fn(...a); } catch (e) { notice(box, e.message); } };
+// Every action button goes through here. While its work is running the button shows it is busy and a second press does nothing, so a
+// double click never sends the same thing twice (a payment approved twice, a day clocked in twice).
+const working = new WeakSet();
+export const guard = (box, fn) => async (...a) => {
+  const b = a[0]?.currentTarget instanceof HTMLButtonElement ? a[0].currentTarget : null;
+  if (b && working.has(b)) return;
+  let shown = null;
+  if (b) { working.add(b); shown = setTimeout(() => { b.classList.add('busy'); b.setAttribute('aria-busy', 'true'); }, 150); }   // quick work (opening a window) never flickers
+  try { notice(box, ''); await fn(...a); } catch (e) { notice(box, e.message); }
+  finally { if (b) { clearTimeout(shown); working.delete(b); b.classList.remove('busy'); b.removeAttribute('aria-busy'); } }
+};
 
 // A snapshot of everything typed or chosen in a window, to tell whether anything was entered.
 const formState = (root) => [...root.querySelectorAll('input, select, textarea')].map((el) => (el.type === 'file' ? [...(el.files || [])].map((f) => f.name + f.size).join(',') : el.type === 'checkbox' || el.type === 'radio' ? String(el.checked) : el.value)).join('\u0001');
@@ -55,15 +70,28 @@ const formState = (root) => [...root.querySelectorAll('input, select, textarea')
 export function modal(title, content, opts = {}) {
   const mode = opts.mode ?? (isNewForm(title) ? 'new' : content?.querySelector?.('form') ? 'edit' : 'info');
   let downOnBackdrop = false, start = '';
-  const box = h('div', { class: 'modal' }, h('div', { class: 'row spread' }, h('h2', {}, title), h('button', { class: 'small', type: 'button', onclick: () => bg.remove() }, 'Close')), content);
+  const titleId = 'win-' + (++windows), opener = document.activeElement;
+  const box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, tabindex: '-1' }, h('div', { class: 'row spread' }, h('h2', { id: titleId }, title), h('button', { class: 'small', type: 'button', onclick: () => bg.remove() }, 'Close')), content);
+  // leaving without Save, Cancel or Close (a click outside, or the Escape key): an info window closes, a new record asks first when
+  // something was entered, and a window for data that already exists stays open
+  const leave = () => { if (mode === 'edit') return; if (mode === 'new' && formState(box) !== start && !confirm('Close without saving what you entered?')) return; bg.remove(); };
   const bg = h('div', { class: 'modal-bg', onmousedown: (e) => { downOnBackdrop = e.target === bg; }, onclick: (e) => {
     const real = e.target === bg && downOnBackdrop; downOnBackdrop = false;   // a drag that began inside the window (selecting text) never counts
-    if (!real || mode === 'edit') return;
-    if (mode === 'new' && formState(box) !== start && !confirm('Close without saving what you entered?')) return;
-    bg.remove();
+    if (real) leave();
   } }, box);
-  document.body.append(bg); start = formState(box); return bg;
+  const onKey = (e) => { if (e.key !== 'Escape' || e.defaultPrevented || [...document.querySelectorAll('.modal-bg')].at(-1) !== bg) return; e.preventDefault(); leave(); };   // the window on top answers
+  document.addEventListener('keydown', onKey);
+  const take = bg.remove.bind(bg);
+  bg.remove = () => { document.removeEventListener('keydown', onKey); take(); if (opener?.isConnected && !document.querySelector('.modal-bg')) opener.focus?.({ preventScroll: true }); };   // back to the button that opened it
+  document.body.append(bg); start = formState(box);
+  // the keyboard starts inside the window: on the first box to fill in where there is a keyboard, otherwise on the window itself
+  // (on a phone, landing on a box would throw the on-screen keyboard over the form before it has been read)
+  const first = box.querySelector('form :is(input:not([type=hidden]):not([type=file]):not([type=checkbox]):not([type=radio]), select, textarea):not([disabled])');
+  let fine = false; try { fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches; } catch { /* an old browser: the window itself */ }
+  (fine && first ? first : box).focus?.({ preventScroll: true });
+  return bg;
 }
+let windows = 0;
 
 // A day for a DATE value ('2026-12-04', shown as Dec 4, 2026) and for a timestamp (created_at, UTC in the JSON), shown as the day it was
 // where the viewer is: 8:30 pm Eastern on Dec 4 is '2026-12-05T01:30:00Z' and is shown as Dec 4, not Dec 5.
@@ -72,7 +100,13 @@ export const day = (d) => (d ? new Date(String(d).slice(0, 10) + 'T12:00:00').to
 export const when = (ts) => (ts ? new Date(ts).toLocaleDateString('en-US', dayFmt) : '—');
 export const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
-export const field = (label, input, cls2 = '') => h('div', { class: cls2 }, h('label', {}, label), input);
+// A label and its box. The label is tied to the box, so a click on the label lands in the box and a screen reader says its name.
+let fields = 0;
+export const field = (label, input, cls2 = '') => {
+  const lab = h('label', {}, label);
+  if (input?.nodeType === 1 && /^(INPUT|SELECT|TEXTAREA)$/.test(input.tagName)) { if (!input.id) input.id = 'f-' + (++fields); lab.htmlFor = input.id; }
+  return h('div', { class: cls2 }, lab, input);
+};
 
 // New records (a title starting with Add, New, Enter, Vendor invoice, Review or Import) can be dismissed by clicking outside, after a check when something was typed.
 // Everything else, every form for data that already exists, has to be saved, cancelled or closed on purpose.

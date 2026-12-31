@@ -26,7 +26,7 @@ import { matchTrades } from './estimating.js';
 import { learnedNotes } from './aiVsSubmitted.js';
 import * as H from './priceHistory.js';
 import { arithmetic, sheetRates, checkNote } from './mathCheck.js';
-import { xlsxText, xlsxGrid, gridText, tOf } from './xlsx.js';
+import { xlsxText, xlsxGrid, gridText, tOf, zipText } from './xlsx.js';
 import { sheetVersion, newestFirst } from './calc/sheet.js';
 export { xlsxText };
 import * as folders from './folders.js';
@@ -518,7 +518,7 @@ const TEXT_KINDS = ['.csv', '.txt', '.xlsx', '.docx'], MAX_TEXT = 400000;
 // A Word file (a proposal to check) as text: bullet levels kept as indented dashes, table cells kept in order.
 export async function docxText(bytes) {
   let zip; try { zip = await JSZip.loadAsync(bytes); } catch { throw bad('That Word file could not be read.'); }
-  const xml = await zip.file('word/document.xml')?.async('string'); if (!xml) throw bad('That Word file could not be read.');
+  const xml = await zipText(zip, 'word/document.xml'); if (!xml) throw bad('That Word file could not be read.');
   const lines = [];
   for (const m of xml.matchAll(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g)) {
     const p = m[0], t = tOf(p.replace(/<w:tab\b[^>]*\/>/g, '<w:t>\t</w:t>').replace(/<w:br\b[^>]*\/>/g, '<w:t> </w:t>')).trim(); if (!t) continue;

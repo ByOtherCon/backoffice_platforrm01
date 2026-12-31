@@ -78,6 +78,7 @@ Changes save as you go. There is no Save button.
 ## Rules And Why
 
 - You only see cards for the areas you can use. Why: money, pay and estimating numbers are shown only to the people who work with them.
+- A Project Manager sees only their own projects on the cards, also when the owner gave them another area such as Costs. A person whose role does not have Job Costing sees every project only when the owner gives them that area. Why: an extra area must not open every job's money.
 - The owner can pick the exact cards a person gets in Admin, Company, **Users & Access**. Why: some people need fewer numbers than their role allows.
 - **My To-Dos** and **Messages** can be moved and resized, but never removed. Why: they are how work is handed to you, so they always stay in view.
 - Your layout is yours only. Why: each person arranges the page for their own work without changing anyone else's.

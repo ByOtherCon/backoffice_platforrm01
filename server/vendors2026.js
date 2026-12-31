@@ -157,5 +157,3 @@ export async function add(key) {
     return { ...out, toGeneral: [...out.toGeneral] };
   });
 }
-
-export const _test = { open, refKey, duplicateOf };

@@ -20,7 +20,7 @@ const isSuper = () => state.user?.role === 'Super Admin';
 let liveVersion = null, staleVersion = false;
 function seeVersion(v) {
   if (!v) return; if (!liveVersion) { liveVersion = v; return; } if (v === liveVersion || staleVersion) return; staleVersion = true;
-  const bar = document.createElement('div'); bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#1B1462;color:#fff;padding:.55rem 1rem;display:flex;gap:.8rem;justify-content:center;align-items:center;font-size:14px';
+  const bar = document.createElement('div'); bar.className = 'update-bar'; bar.setAttribute('role', 'status');
   const b = document.createElement('button'); b.textContent = 'Refresh Now'; b.onclick = () => location.reload(); bar.append('A newer version of the platform is ready.', b); document.body.append(bar);
 }
 async function api(method, path, body) {
@@ -151,6 +151,8 @@ function resetView(token) {
     h('img', { src: '/logo.png', alt: 'ByOther Construction' }), h('div', { class: 'card' }, who, h('div', {}, h('label', {}, 'New password'), n1), h('div', { style: 'margin-top:.8rem' }, h('label', {}, 'Type it again'), n2), err,
       h('button', { class: 'primary', style: 'width:100%;margin-top:.8rem', type: 'submit' }, 'Save new password'), h('button', { type: 'button', class: 'small', style: 'margin-top:.6rem', onclick: done }, 'Back to sign in'))));
 }
+const LOGIN_SAYS = [/^That sign-in (link is not valid|took too long|was not started in this browser)\. Try again\.$/, /^Google (did not allow the sign-in|did not finish the sign-in|did not accept the sign-in\. Try again|did not share an email address|says that email address is not verified)\.$/,
+  /^Use your @[a-z0-9.-]{1,80} Google account\.$/i, /^[^\s@]{1,80}@[a-z0-9.-]{1,80} does not have a by Other Desk Platform login yet\. Ask the owner to add you\.$/i];
 let loginMsg = null, chose = false;
 // The first screen: pick the platform (office) or the time clock (field crews, PIN). A link to a page, a reset link or a sign-in message goes straight to the form.
 function chooserView() {
@@ -171,7 +173,8 @@ function loginView() {
       h('button', { class: 'primary', style: 'width:100%;margin-top:.8rem', type: 'submit' }, 'Sign in'),
       h('button', { type: 'button', class: 'small', style: 'margin-top:.6rem', onclick: () => forgotForm(email.value) }, 'Forgot password?')));
   const emergency = new URLSearchParams(location.search).has('password');   // /?password : the email and password form, kept for the owner in case Google sign-in is ever down
-  const why = new URLSearchParams(location.search).get('login_error'); if (why) { loginMsg = why; history.replaceState(null, '', '/'); }   // the page is drawn twice at start, so the message is kept
+  // only the sentences the sign-in itself can send are shown: words put into a link by someone else never appear on the sign-in page
+  const why = new URLSearchParams(location.search).get('login_error'); if (why) { loginMsg = LOGIN_SAYS.some((re) => re.test(why)) ? why : 'The sign-in did not finish. Try again.'; history.replaceState(null, '', '/'); }   // the page is drawn twice at start, so the message is kept
   if (loginMsg) notice(err, loginMsg);
   // With Google sign-in set up, that is the only way in: no email, no password.
   if (state.googleOnly && !emergency) return h('div', { class: 'login' }, h('img', { src: '/logo.png', alt: 'ByOther Construction' }), h('p', { style: 'text-align:center;font-size:1.25rem;font-weight:300;color:var(--navy);margin:.4rem 0 1rem' }, 'by Other Desk Platform'),
@@ -949,7 +952,8 @@ async function updateMessagesBadge() {
     }
   } catch { for (const el of els) el.style.display = 'none'; }
 }
-setInterval(() => { if (state.user) updateMessagesBadge(); }, 60000);
+setInterval(() => { if (state.user && !document.hidden) updateMessagesBadge(); }, 60000);   // a tab nobody is looking at does not keep asking
+document.addEventListener('visibilitychange', () => { if (state.user && !document.hidden) updateMessagesBadge(); });
 installMobile();
 
 // ------------------------------------------------------------------ alerts bell
@@ -1377,7 +1381,7 @@ function qboGoLive(s, err) {
   const t = s.testData || {}, sandbox = s.environment === 'sandbox', step = (n, body) => h('li', { style: 'margin:.35rem 0' }, body);
   const clear = () => formModal('Clear QuickBooks Test Data', [h('p', { class: 'wide' }, `This permanently removes everything that came from the QuickBooks test company: ${t.invoices} invoice${t.invoices === 1 ? '' : 's'} (with their ${t.payments} payment${t.payments === 1 ? '' : 's'}), ${t.costs} cost${t.costs === 1 ? '' : 's'}, and ${t.waiting} row${t.waiting === 1 ? '' : 's'} waiting for review. Projects, vendors, subcontractors and everything you typed in yourself stay.`), field('Type CLEAR to confirm', (clear.box = h('input', { autocomplete: 'off' })), 'wide')],
     async () => { await api('POST', '/quickbooks/clear-test-data', { confirm: clear.box.value }); render(); }, 'Clear Test Data');
-  return h('details', { class: 'card', style: 'margin-top:.8rem', open: true }, h('summary', { style: 'cursor:pointer;font-weight:600' }, 'Go Live With Your Real Company'),
+  return h('details', { class: 'card', style: 'margin-top:.8rem', open: !t.wentLive || !!t.leftover?.total }, h('summary', { style: 'cursor:pointer;font-weight:600' }, 'Go Live With Your Real Company'),
     h('ol', { style: 'padding-left:1.2rem' },
       step(1, ['At developer.intuit.com open your app, then ', h('b', {}, 'Production Settings'), ' (Intuit asks for the app details, your privacy and terms links, and a short questionnaire). When it is approved you get a ', h('b', {}, 'Production'), ' Client ID and Client Secret. Add the redirect address shown above under the ', h('b', {}, 'Production'), ' Redirect URIs.']),
       step(2, ['On Render, open the service, then ', h('b', {}, 'Environment'), '. Replace ', h('code', {}, 'QBO_CLIENT_ID'), ' and ', h('code', {}, 'QBO_CLIENT_SECRET'), ' with the Production values, ', h('b', {}, 'delete'), ' ', h('code', {}, 'QBO_ENVIRONMENT'), ' (or set it to ', h('code', {}, 'production'), '), and save. Render redeploys.']),
@@ -2080,9 +2084,11 @@ async function helpCards() {
 }
 async function adminCards(group) {
   const top = ['Super Admin', 'Sub Admin'].includes(state.user.role), parts = [];
-  if (group === 'lists') for (const s of SECTIONS) parts.push(await adminSection(s));
-  else if (group === 'company') { if (isSuper()) { parts.push(await usersSection()); parts.push(await deletedProjectsCard()); parts.push(await jobs2026Card()); parts.push(await vendorBills2026Card()); } parts.push(await clockSettingsCard()); if (top) { parts.push(await estimating.rulesCard()); parts.push(await overheadCard()); } if (top) parts.push(await loginTimeCard()); }
-  else if (group === 'connections') { if (isSuper()) parts.push(await googleSigninCard()); if (top) parts.push(await bidFeedCard()); if (isSuper()) { parts.push(await sharepointCard()); parts.push(await quickbooksCard()); parts.push(await docusignCard()); parts.push(await smsCard()); } }
+  // the cards of a page are loaded side by side and shown in their set order (one after another made the page as slow as all of them added up)
+  const all = (cards) => Promise.all(cards.filter(Boolean).map((c) => c()));
+  if (group === 'lists') parts.push(...(await all(SECTIONS.map((s) => () => adminSection(s)))));
+  else if (group === 'company') parts.push(...(await all([isSuper() && usersSection, isSuper() && deletedProjectsCard, isSuper() && jobs2026Card, isSuper() && vendorBills2026Card, (state.user.areas || []).includes('projects') && clockSettingsCard, top && (() => estimating.rulesCard()), top && overheadCard, top && loginTimeCard])));
+  else if (group === 'connections') parts.push(...(await all([isSuper() && googleSigninCard, top && bidFeedCard, isSuper() && sharepointCard, isSuper() && quickbooksCard, isSuper() && docusignCard, isSuper() && smsCard])));
   else if (group === 'help') parts.push(...(await helpCards()));
   else if (group === 'estimating') parts.push(...(await estadmin.adminCards()));
   else if (group === 'ai') { parts.push(await aiCard()); if (isSuper()) parts.push(await aiBilledCard(), await aiReportCard()); }
@@ -2122,7 +2128,7 @@ async function reportsView() {
   const meas = numCols.map((c) => { const m = cfg.measures.find((x) => x.col === c.key), box = h('input', { type: 'checkbox', checked: m ? true : null, onchange: (e) => { cfg.measures = e.target.checked ? [...cfg.measures, { col: c.key, fn: fnSel.value }] : cfg.measures.filter((x) => x.col !== c.key); } });
     const fnSel = h('select', { style: 'padding:.1rem .3rem;font-size:13px', onchange: (e) => { const x = cfg.measures.find((y) => y.col === c.key); if (x) x.fn = e.target.value; else { cfg.measures = [...cfg.measures, { col: c.key, fn: e.target.value }]; box.checked = true; } } }, MEASURE_FNS.map(([v, l]) => h('option', { value: v }, l))); fnSel.value = m?.fn || (c.noTotal ? 'avg' : 'sum');
     return h('label', { style: 'text-transform:none;letter-spacing:0;font-size:14px;font-weight:400;display:inline-flex;align-items:center;gap:.3rem;margin:0 .8rem .3rem 0' }, box, c.label, fnSel); });
-  const grp = h('select', { onchange: (e) => (cfg.groupBy = e.target.value) }, h('option', { value: '' }, 'No grouping (list every row)'), src.columns.filter((c) => !['money'].includes(c.type)).map((c) => h('option', { value: c.key }, 'Group by ' + c.label))); grp.value = cfg.groupBy;
+  const grp = h('select', { onchange: (e) => { cfg.groupBy = e.target.value; redraw(); } }, h('option', { value: '' }, 'No grouping (list every row)'), src.columns.filter((c) => !['money'].includes(c.type)).map((c) => h('option', { value: c.key }, 'Group by ' + c.label))); grp.value = cfg.groupBy;
   const filterRows = h('div', {}, cfg.filters.map((f, i) => { const cs = h('select', { onchange: (e) => (f.col = e.target.value) }, src.columns.map((c) => h('option', { value: c.key }, c.label))), os = h('select', { onchange: (e) => (f.op = e.target.value) }, OPS_LABEL.map(([v, l]) => h('option', { value: v }, l))), vi = h('input', { value: f.value ?? '', placeholder: 'value', oninput: (e) => (f.value = e.target.value) }); cs.value = f.col; os.value = f.op; return h('div', { class: 'row', style: 'margin-bottom:.4rem' }, cs, os, vi, h('button', { class: 'small', onclick: () => { cfg.filters.splice(i, 1); redraw(); } }, '×')); }));
   const dateCols = src.columns.filter((c) => c.type === 'date'); const dr = dateCols.length ? h('div', { class: 'row' }, h('label', { style: 'margin:0' }, 'Dates'), h('select', { onchange: (e) => (cfg.dateRange.col = e.target.value) }, h('option', { value: '' }, 'Any'), dateCols.map((c) => h('option', { value: c.key }, c.label))), h('input', { type: 'date', value: cfg.dateRange.from, onchange: (e) => (cfg.dateRange.from = e.target.value) }), '→', h('input', { type: 'date', value: cfg.dateRange.to, onchange: (e) => (cfg.dateRange.to = e.target.value) })) : '';
   if (dr) dr.querySelector('select').value = cfg.dateRange.col;
@@ -2154,11 +2160,16 @@ async function render() {
   const token = ++rendering;
   if (!state.user) { $app.replaceChildren(loginView()); return; }
   const [, page = 'dashboard', id, tab] = location.hash.split('/');
+  // the page on screen stays until the new one is ready; meanwhile the tab pressed is marked and a line runs under the top bar
+  const top = document.querySelector('header.top'); top?.classList.add('loading');
+  const links = [...(top?.querySelectorAll('nav a') || [])], isPage = (a) => (a.getAttribute('href') || '').split('/')[1] === page;
+  if (links.some(isPage)) links.forEach((a) => a.classList.toggle('on', isPage(a)));
   try {
     if (['admin'].includes(page) || (page === 'projects' && !id)) [state.trades, state.gcs] = await Promise.all([api('GET', '/admin/trades'), api('GET', '/admin/gcs')]).catch(() => [state.trades, state.gcs]);
     const view = page === 'estimating' ? await estimatingView(id, tab) : page === 'messages' ? await messagesView(id) : page === 'timeclock' ? await timeclockView() : page === 'timepay' ? await timePayView() : page === 'quickbooks' ? await quickbooksView() : page === 'admin' ? await adminView(id) : page === 'receipts' || (page === 'projects' && id === 'receipts') || (page === 'projects' && !id && !state.user.areas?.includes('projects') && state.user.areas?.includes('costs')) ? await receiptsView() : page === 'compliance' ? await complianceView() : page === 'projects' ? (id ? await projectView(id, tab) : await projectsView()) : page === 'reports' ? await reportsView() : await dashboardView();
     if (token === rendering) { $app.replaceChildren(view); updateBell(); updateMessagesBadge(); }
   } catch (e) { if (token === rendering && state.user) $app.replaceChildren(shell(page, h('div', { class: 'err' }, e.message))); }
+  finally { if (token === rendering) document.querySelector('header.top')?.classList.remove('loading'); }
 }
 addEventListener('hashchange', () => { if (staleVersion) { location.reload(); return; } document.querySelectorAll('.modal-bg').forEach((m) => m.remove()); render(); });   // going to another page closes any open window
 boot();

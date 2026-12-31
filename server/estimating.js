@@ -48,11 +48,14 @@ export async function loadAll(where = '', params = []) {
     q('SELECT id, opportunity_id, kind, name, mime, size, submission_id, sp_url, (storage_key IS NOT NULL) AS local, created_at, version, (sp_removed_at IS NOT NULL) AS removed FROM opportunity_files WHERE opportunity_id = ANY($1::uuid[]) AND (sp_removed_at IS NULL OR submission_id IS NOT NULL) ORDER BY created_at', [ids]),   // one deleted in the library is not listed, unless a submission points at it
     q('SELECT * FROM followup_cases WHERE opportunity_id = ANY($1::uuid[]) ORDER BY created_at', [ids])]);
   const today = E.todayEastern();
+  // each list is sorted into one pile per lead once (in the order it was read), in place of going through every list again for every lead
+  const pile = (list) => { const m = new Map(); for (const x of list) { const a = m.get(x.opportunity_id); if (a) a.push(x); else m.set(x.opportunity_id, [x]); } return (id) => m.get(id) ?? []; };
+  const P = { prices: pile(prices), subs: pile(subs), comms: pile(comms), considered: pile(considered), files: pile(files), cases: pile(cases) };
   return rows.map((r) => {
-    const tp = prices.filter((p) => p.opportunity_id === r.id).map((p) => ({ tradeId: p.trade_id, name: p.name, amount: p.amount }));
-    const ss = subs.filter((s) => s.opportunity_id === r.id).map((s) => ({ id: s.id, version: s.version, date: s.submitted_date, method: s.method, price: s.price, link: s.link, note: s.note, fileId: s.file_id, trades: s.trades }));
-    const cs = comms.filter((c) => c.opportunity_id === r.id).map((c) => ({ id: c.id, kind: c.kind, date: c.comm_date, note: c.note, outcome: c.outcome, cycle: c.submission_id }));
-    const last = ss.at(-1) ?? null, kase = cases.filter((c) => c.opportunity_id === r.id && last && c.submission_id === last.id).at(-1) ?? null;
+    const tp = P.prices(r.id).map((p) => ({ tradeId: p.trade_id, name: p.name, amount: p.amount }));
+    const ss = P.subs(r.id).map((s) => ({ id: s.id, version: s.version, date: s.submitted_date, method: s.method, price: s.price, link: s.link, note: s.note, fileId: s.file_id, trades: s.trades }));
+    const cs = P.comms(r.id).map((c) => ({ id: c.id, kind: c.kind, date: c.comm_date, note: c.note, outcome: c.outcome, cycle: c.submission_id }));
+    const last = ss.at(-1) ?? null, kase = P.cases(r.id).filter((c) => last && c.submission_id === last.id).at(-1) ?? null;
     let followup = null;
     if (last) {
       const plan = W.followupPlan(last.date, cs.filter((c) => c.cycle === last.id).map((c) => ({ kind: c.kind, date: c.date })), { startDate: r.planned_start, today });
@@ -63,8 +66,8 @@ export async function loadAll(where = '', params = []) {
       contact: r.contact_name, email: r.contact_email, phone: r.contact_phone, link: r.invitation_link, sourceType: r.source_type, origin: r.source, addedBy: r.added_by, plannedStart: r.planned_start,
       status: r.status, statusLabel: W.statusName(r.status), next: W.nextStatuses(r.status), lastSeenAt: r.last_seen_at, emailLink: r.email_link, invitations: r.invitations ?? [], autoDeclined: r.auto_declined, progress: r.progress, result: r.result,
       spPath: r.sp_path, spError: r.sp_error, estimatorId: r.estimator_id, estimator: r.estimator, proposalId: r.proposal_id, acceptedDate: r.accepted_date, awardedDate: r.awarded_date, splitGroup: r.split_group, startDate: r.start_date, declinedReason: r.declined_reason, declinedAt: r.declined_at, lostReason: r.lost_reason, folderUrl: r.folder_url, proposalUrl: r.proposal_url, projectId: r.project_id,
-      consideredTrades: considered.filter((c) => c.opportunity_id === r.id).map((c) => ({ tradeId: c.trade_id, name: c.name })),
-      files: files.filter((f) => f.opportunity_id === r.id).map((f) => ({ id: f.id, kind: f.kind, name: f.name, mime: f.mime, size: f.size, local: f.local, spUrl: f.sp_url, at: f.created_at, version: f.version, used: !!f.submission_id, removed: !!f.removed })),
+      consideredTrades: P.considered(r.id).map((c) => ({ tradeId: c.trade_id, name: c.name })),
+      files: P.files(r.id).map((f) => ({ id: f.id, kind: f.kind, name: f.name, mime: f.mime, size: f.size, local: f.local, spUrl: f.sp_url, at: f.created_at, version: f.version, used: !!f.submission_id, removed: !!f.removed })),
       tradePrices: tp, total: r2(tp.reduce((n, p) => n + Math.round(p.amount * 100), 0) / 100), submissions: ss, communications: cs, lastSubmission: last,
       countdown: E.countdown(r.due_date, !!last, today), week: E.groupFor(r.due_date, today), expiry: W.workExpiry(r.status, r.due_date, !!last, today, r.keep_past_due, rl), tone: W.rowTone(r.status, r.due_date, !!last, today), followup, calendarDate: last ? last.date : r.due_date };
   });

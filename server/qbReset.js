@@ -1,5 +1,6 @@
 // Going live with QuickBooks: removes everything that came from the Intuit SANDBOX (test) company, so only real figures are left.
-// It only runs while the connection is a sandbox one or QuickBooks is disconnected, so it can never wipe data read from a live company.
+// It only runs on a system that has never been connected to a live company (the mark 'qbo_live_since' is written at the first live
+// connection and never removed): after a Disconnect, rows read from the real company cannot be told from test rows.
 import { q, tx } from './db.js';
 import { HttpError } from './http.js';
 import * as QB from './quickbooks.js';
@@ -13,15 +14,20 @@ const COUNTS = {
 export async function summary() {
   const st = await QB.status(), out = {};
   for (const [k, sql] of Object.entries(COUNTS)) out[k] = Number((await q(sql))[0].n);
-  const allowed = !st.connected || st.connectedEnvironment === 'sandbox';
-  return { ...out, leftover: await leftoverSummary(), total: out.invoices + out.payments + out.costs + out.waiting, allowed, why: allowed ? null : 'QuickBooks is connected to a live company. Disconnect it first; this tool only clears test data.' };
+  const [live] = await q(`SELECT value FROM app_settings WHERE key='qbo_live_since'`);
+  const allowed = !live && (!st.connected || st.connectedEnvironment === 'sandbox');
+  return { ...out, leftover: await leftoverSummary(), total: out.invoices + out.payments + out.costs + out.waiting, allowed, wentLive: !!live,
+    why: allowed ? null : live ? 'This system has been connected to your live QuickBooks company, so Clear Test Data is switched off for good: it would remove real invoices and costs.' : 'QuickBooks is connected to a live company. This tool only clears test data.' };
 }
 // Test rows left behind after connecting the real company: everything read from QuickBooks before the live connection was made.
 async function leftoverSets() {
   const st = await QB.status(); if (!st.connected || st.connectedEnvironment === 'sandbox' || !st.connectedAt) return null;
-  const inv = await q('SELECT qb_id, customer_id FROM qb_invoices WHERE synced_at < $1', [st.connectedAt]);
-  const costs = await q('SELECT qb_type, qb_id, supplier_invoice_id FROM qb_costs WHERE synced_at < $1', [st.connectedAt]);
-  return { inv, costs, cutoff: st.connectedAt };
+  // Test rows are the ones read before the FIRST live connection. A later Disconnect and Connect of the same live company gives a new
+  // connectedAt, and the real rows read before it must not be taken for test rows.
+  const [{ cutoff }] = await q(`SELECT LEAST($1::timestamptz, (SELECT (value #>> '{}')::timestamptz FROM app_settings WHERE key='qbo_live_since')) AS cutoff`, [st.connectedAt]);
+  const inv = await q('SELECT qb_id, customer_id FROM qb_invoices WHERE synced_at < $1', [cutoff]);
+  const costs = await q('SELECT qb_type, qb_id, supplier_invoice_id FROM qb_costs WHERE synced_at < $1', [cutoff]);
+  return { inv, costs, cutoff };
 }
 export async function leftoverSummary() { const l = await leftoverSets(); return l ? { invoices: l.inv.length, costs: l.costs.length, total: l.inv.length + l.costs.length } : null; }
 export async function clearLeftover(user, b) {

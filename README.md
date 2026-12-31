@@ -5,11 +5,9 @@ One system for By Other Construction: **Estimating** (bid invitations to awarded
 ## Run it
 1. Create a Postgres database and set `DATABASE_URL`.
 2. `node db/migrate.js` (applies every `db/NNN_*.sql` in order).
-3. Create the Super Admin (you choose the password, 10+ characters):
-   `ADMIN_EMAIL=you@byother.net ADMIN_PASSWORD='...' node --experimental-strip-types scripts/seed.js`
-4. Optional, creates Juliana and Silvia with one-time passwords printed once: `node --experimental-strip-types scripts/seed-team.js`
-5. Start: `PORT=3000 node --experimental-strip-types server/index.js`  (office app at `/`, field time clock at `/clock`)
-6. Tests (use a throwaway database; the suite wipes it): `npm test`
+3. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (10+ characters). The first start creates the Super Admin login and the starter trades from them; the rest of the team is added in **Admin, Company**.
+4. Start: `PORT=3000 node --experimental-strip-types server/index.js`  (office app at `/`, field time clock at `/clock`)
+5. Tests (use a throwaway database; the suite wipes it): `npm test`
 
 ## Settings (environment variables)
 | Variable | What it does |

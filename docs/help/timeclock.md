@@ -20,10 +20,12 @@ You only ever see your own hours and pay. **Pay** shows when the office has set 
 
 ### A Normal Day
 
-1. In the morning, pick the jobsite and click **Clock In**.
+1. In the morning, pick the jobsite and click **Clock In**. The button reads **Getting Your Location…** and then **Clocking In…** while it works.
 2. The card changes to **You Are Clocked In**, with the jobsite and a running timer.
 3. At the end of the day, click **Clock Out**.
 4. Pick the trades you worked and the hours for each, answer the injury question, add notes if needed, and click **Finish And Clock Out**.
+
+If the clock cannot load (no signal, for example), it says so and shows **Try Again**.
 
 ### If You Forgot To Clock Out
 
@@ -119,10 +121,12 @@ You do not pick trades now. You pick them at the end of the day.
 - Some projects need your location to clock in. If the project has a map point, you must be within its distance (3 miles unless the office changed it). Why: it confirms crews clock in on site.
 - A clocked shift must be more than a minute and no more than 24 hours. Ask the office to fix one outside that. Why: such a shift is almost always a mistake.
 - A day added by hand is 0.5 to 16 hours and never in the future. Why: it must be a real day already worked.
+- All your days on one date cannot add up to more than 24 hours. Why: a day has 24 hours, so more is a wrong date or a day entered twice.
+- The office gets an alert for each day you add by hand. Why: a typed day goes straight to pay and job cost, so someone in the office looks at each one.
 - You can change today and yesterday yourself. Older days go to the office as a request, one open request per day. Why: recent mistakes are quick to fix, while older days may already be counted in pay.
 - The office gets an alert for each change request. Why: they decide on it in Time & Pay.
 - The injury question is part of every day. Why: the company needs a record, every day, that each person was or was not hurt at work.
-- Five wrong PINs lock your name for 15 minutes. Ask the office to reset your PIN if you forgot it. Why: anyone with the page address could otherwise keep guessing.
+- Five wrong PINs lock your name for 15 minutes. Every try is counted, also tries sent at the same moment, and the count starts again when the 15 minutes are over. Ask the office to reset your PIN if you forgot it. Why: anyone with the page address could otherwise keep guessing.
 - A PIN sign-in lasts 14 hours. Why: a shared or lost phone does not stay signed in to your clock for long.
 - If the office has set a lunch break, it is taken off days long enough to need one. Why: the company's pay rules say when lunch is unpaid.
 - The office sees a **Late** mark when you clock in after the start of the day plus a few grace minutes. Why: the office sets the start of the day and keeps track of late arrivals.

@@ -222,7 +222,7 @@ Under **Region Tiers (Ranking)**, click **+ Add City**, type the **City**, pick 
 ### SharePoint, QuickBooks And DocuSign (Connections, Owner Only)
 
 - **SharePoint (Shared Project Folders)**: shows whether the shared folders are connected. **Test Connection** checks again.
-- **QuickBooks (Invoices And Expenses)**: **Connect QuickBooks** or **Disconnect**, and the steps to go live with the real company. See the QuickBooks help page.
+- **QuickBooks (Invoices And Expenses)**: **Connect QuickBooks** or **Disconnect**, and the steps to go live with the real company (**Go Live With Your Real Company**, closed once the real company is connected and no test rows are left; click it to open). See the QuickBooks help page.
 - **DocuSign (E-Signatures)**: **Connect DocuSign** or **Disconnect**. Documents are sent from a project's Documents.
 
 ### Text Messages (Connections, Owner Only)
@@ -333,6 +333,10 @@ Calls, tokens and dollars by person, by task, by person and task, by day, by mon
 - Only the owner manages users. There is one Super Admin, who cannot be demoted or deactivated. Why: someone must always hold full access.
 - Deactivating a person or changing their password signs them out everywhere. Why: a lost or shared session stops at once.
 - An area given by hand lets a person work there like an office assistant (or an estimator, for Estimating). It never lets them approve payments or change owner settings. Why: those stay with the owner and Sub Admins.
+- An area switched off for a person closes everything inside it, not only its tab: Time & Pay, the time clock rules, e-signatures and **Choose From SharePoint** go with Job Costing; **1099 Information** goes with Compliance; the bid calendar link, the list of known GCs and estimate previews go with Estimating; package tracking closes when neither Job Costing nor Costs is left on; and that area's reports are no longer offered. Why: switching an area off must close every screen in it. Until now those screens still answered.
+- An Employee ID or another private document can be renamed, filed under another type or deleted only by the owner and Sub Admins. Why: people who cannot open a private file must not be able to change what it is filed as, and so open it.
+- A connection (the Gmail bid feed, QuickBooks, DocuSign) is finished by the same person who started it, signed in as themselves. Why: a sign-in link made for one connection cannot be used to make another.
+- **Clear Test Data** for QuickBooks is switched off for good once the real company has been connected. Test rows left over after that are removed with **Remove Leftover Test Rows**, which takes only rows read before the real company was first connected. Why: after a disconnect, real invoices and costs look the same as test ones, and clearing them would lose their project matches and trade splits.
 - Past bills and 2026 jobs are never added twice. Payments for those bills waiting on QuickBooks Costs are set aside, and you are told to remove any already in Job Costing. Why: the same cost must not count twice.
 - Changing the overtime rules or a rate does not change labor cost already on projects until **Recalculate Past Labor** is clicked. Lunch and rounding apply only to days clocked out after the change. Why: past job costs should not move by surprise.
 - Each text alert goes once a day per person, only to people with a phone number. Anyone can reply STOP. Why: texts must be wanted and few.

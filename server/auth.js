@@ -31,12 +31,20 @@ export async function createSession(userId, method = 'Password') {
   await lt.markActivity(sha(token), { signIn: true }).catch((e) => console.error('login time', e.message));
   return token;
 }
+// Checking a password is slow on purpose, and the server can run only a few at once. People who are not signed in (the sign-in page and
+// the time clock's PIN) take turns, two at a time, so a burst of guesses cannot hold up everyone who is already working.
+let checking = 0; const waiting = [];
+export async function oneAtATime(fn) {
+  if (checking >= 2) { if (waiting.length >= 40) throw new HttpError(429, 'The server is busy. Try again in a moment.'); await new Promise((go) => waiting.push(go)); } else checking++;
+  try { return await fn(); } finally { const next = waiting.shift(); if (next) next(); else checking--; }
+}
 export async function login(email, password) {
   email = String(email || '').trim().toLowerCase();
+  if (email.length > 254 || (!/^[^\s@]+@[^\s@]+$/.test(email) && !(email && email === String(process.env.ADMIN_EMAIL || '').trim().toLowerCase()))) throw new HttpError(401, 'Email or password is incorrect.');   // not an email address: nothing is checked and nothing is written down
   const [{ n }] = await q(`SELECT count(*)::int n FROM login_attempts WHERE email=$1 AND NOT success AND attempted_at > now() - interval '15 minutes'`, [email]);
   if (n >= 5) throw new HttpError(429, 'Too many failed attempts. Try again in 15 minutes.');
   const [user] = await q('SELECT * FROM app_users WHERE email=$1 AND active', [email]);
-  const ok = user ? await verifyPassword(String(password || ''), user.password_hash) : (await scrypt('x', Buffer.alloc(16)), false);
+  const ok = await oneAtATime(async () => (user ? verifyPassword(String(password || ''), user.password_hash) : (await scrypt('x', Buffer.alloc(16)), false)));
   await q('INSERT INTO login_attempts(email, success) VALUES ($1,$2)', [email, ok]);
   if (!ok) throw new HttpError(401, 'Email or password is incorrect.');
   const token = await createSession(user.id, 'Password');

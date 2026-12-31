@@ -78,7 +78,6 @@ export const left = (sheet, ...labels) => on(sheet, (s) => num(s.left(s.findAfte
 export const inRow = (sheet, label, pattern) => on(sheet, (s) => grab(s.rowText(s.find(label)), pattern));
 // the next cell to the right of the cell to the right of a label (the second value on a row: "Level 4 | .80 | …")
 // the same, read as a percentage (a cell that says "10%", or 0.1)
-export const belowPct = (sheet, ...labels) => on(sheet, (s) => cellPct(s.below(s.findAfter(labels))?.text));
 export const rightPct = (sheet, ...labels) => on(sheet, (s) => cellPct(s.right(s.findAfter(labels))?.text));
 export const leftPct = (sheet, ...labels) => on(sheet, (s) => cellPct(s.left(s.findAfter(labels))?.text));
 // a number written with a % sign, captured from a row's text, as a fraction

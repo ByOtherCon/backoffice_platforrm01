@@ -4,10 +4,9 @@
 // everyone has signed it saves the signed PDF back into the project's Documents (and its SharePoint folder), next to the original.
 // Signers place their own signature and date on the page ("free-form signing"), so any PDF works without preparing fields in it.
 import fs from 'node:fs';
-import crypto from 'node:crypto';
 import { q } from './db.js';
 import { bad, text, HttpError } from './http.js';
-import { baseUrl, seal, unseal, sign } from './bids.js';
+import { baseUrl, seal, unseal, makeState, readState } from './bids.js';
 import * as dc from './documents.js';
 
 let dfetch = (u, init = {}) => fetch(u, { signal: AbortSignal.timeout(60000), ...init });
@@ -23,17 +22,15 @@ export const connected = async () => configured() && !!(await stored());
 
 // ---- connecting the account
 export function connectUrl(user) {
-  const s = need(), payload = Buffer.from(JSON.stringify({ uid: user.id, exp: Date.now() + 10 * 60000, n: crypto.randomBytes(6).toString('hex') })).toString('base64url');
-  return `${AUTH()}/oauth/auth?` + new URLSearchParams({ response_type: 'code', scope: 'signature', client_id: s.key, redirect_uri: redirectUri(), state: `${payload}.${sign(payload)}` });
+  const s = need();
+  return `${AUTH()}/oauth/auth?` + new URLSearchParams({ response_type: 'code', scope: 'signature', client_id: s.key, redirect_uri: redirectUri(), state: makeState('docusign', user) });
 }
 async function tokenCall(params) {
   const s = need(), r = await dfetch(`${AUTH()}/oauth/token`, { method: 'POST', headers: { authorization: basic(s), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params).toString() });
   const j = await r.json().catch(() => ({})); return { ok: r.ok && !!j.access_token, j };
 }
-export async function finishConnect(code, state) {
-  const [payload, sig] = String(state || '').split('.');
-  if (!payload || !sig || sig !== sign(payload)) throw bad('That sign-in link is not valid. Start the connection again from Admin.');
-  const st = JSON.parse(Buffer.from(payload, 'base64url').toString()); if (st.exp < Date.now()) throw bad('That sign-in took too long. Start the connection again from Admin.');
+export async function finishConnect(code, state, userId) {
+  const st = readState(state, 'docusign', userId);
   if (!code) throw bad('DocuSign did not finish the sign-in. Start the connection again.');
   const { ok, j } = await tokenCall({ grant_type: 'authorization_code', code: String(code) });
   if (!ok || !j.refresh_token) throw bad('DocuSign did not accept the sign-in. Check the Integration Key, the Secret Key and that the redirect address in DocuSign matches, then try again.');

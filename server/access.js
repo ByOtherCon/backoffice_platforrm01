@@ -33,7 +33,8 @@ export function areasFor(user) {
 export const can = (user, area) => areasFor(user).includes(area);
 // Areas the person has that their role would not normally give (these are the ones that lend the role).
 export const lentAreas = (user) => (user?.role === 'Super Admin' ? [] : areasFor(user).filter((a) => !(ROLE_AREAS[user?.role] ?? []).includes(a)));
-export const hasLentManage = (user) => lentAreas(user).some((a) => ['projects', 'billing', 'costs', 'compliance', 'lists'].includes(a));
+// An area the person's role normally has that the owner switched off for them.
+export const off = (user, area) => !!user && user.role !== 'Super Admin' && (ROLE_AREAS[user.role] ?? []).includes(area) && !can(user, area);
 
 // Which pages belong to which area. Reading shared lists (trades, GCs and so on) stays open so forms keep working.
 const RULES = [
@@ -47,16 +48,28 @@ const RULES = [
   [/^\/api\/(compliance|ntos|payment-requests|vendors|vendor-payments|vendor-statements|vendor-statement-lines)(\/|$)/, 'compliance'],
   [/^\/api\/reports(\/|$)/, 'reports'],
   [/^\/api\/admin\/(trades|gcs|subcontractors|suppliers|employees)(\/|$)/, 'lists', 'write'],
+  // Pages that sit inside an area's screens without being under its address. 'off': closed to a person whose area was switched off, and
+  // nothing else changes: nobody is lent a role here (Time & Pay is not opened to someone who was only lent Projects).
+  [/^\/api\/(time|esign|sharepoint\/browse)(\/|$)/, 'projects', 'off'],
+  [/^\/api\/settings\/timeclock$/, 'projects', 'off'],
+  [/^\/api\/documents\/[^/]+\/esign$/, 'projects', 'off'],
+  [/^\/api\/shipments(\/|$)/, ['projects', 'costs'], 'off'],
+  [/^\/api\/tax(\/|$)/, 'compliance', 'off'],
+  [/^\/api\/(estimate-drafts|estimate-attachments|calendar\/link|gcs\/known)(\/|$)/, 'estimating', 'off'],
 ];
 const LENT_ROLE = { estimating: 'Estimator' };   // everything else lends the lowest office role
 export function areaOf(pathname, method) {
-  for (const [re, area, only] of RULES) if (re.test(pathname) && (only !== 'write' || method !== 'GET')) return area;
+  for (const [re, area, only] of RULES) if (only !== 'off' && re.test(pathname) && (only !== 'write' || method !== 'GET')) return area;
   return null;
 }
+// Closed for this person: an area of theirs was switched off and none of the listed areas is left on. (A Project Manager's role has
+// Job Costing but not Costs, so "every listed area is off" would never be true for them.)
+export const shut = (user, areas) => { const as = [areas].flat(); return as.some((a) => off(user, a)) && !as.some((a) => can(user, a)); };
 // Called for every request once the person is known. Throws when the area is off for them; returns the person, acting with the
 // lent role when the area is one their role does not normally have.
 export function gate(user, pathname, method) {
   if (!user) return user;
+  for (const [re, area, only] of RULES) if (only === 'off' && re.test(pathname) && shut(user, area)) throw new HttpError(403, 'You do not have access to this part of the system. Ask the owner.');
   const area = areaOf(pathname, method); if (!area) return user;
   if (!can(user, area)) throw new HttpError(403, 'You do not have access to this part of the system. Ask the owner.');
   if (user.role === 'Super Admin' || (ROLE_AREAS[user.role] ?? []).includes(area)) return user;

@@ -10,10 +10,21 @@ export const aiFetch = (...a) => fetchImpl(...a);
 export const aiConnected = () => !!process.env.ANTHROPIC_API_KEY;
 
 // There is no monthly cap (the owner's rule, Dec 23): this only reports what was used this month.
+// The month starts at midnight UTC on the 1st, the way Anthropic bills, so this figure is the same month as every other one on AI Usage.
 export async function usageThisMonth() {
-  const [r] = await q(`SELECT COALESCE(SUM(COALESCE(input_tokens,0)+COALESCE(output_tokens,0)),0)::bigint AS tokens, COUNT(*)::int AS calls, COALESCE(SUM(cost_usd),0)::float AS cost FROM ai_usage WHERE created_at >= date_trunc('month', now())`);
+  const [r] = await q(`SELECT COALESCE(SUM(COALESCE(input_tokens,0)+COALESCE(output_tokens,0)),0)::bigint AS tokens, COUNT(*)::int AS calls, COALESCE(SUM(cost_usd),0)::float AS cost FROM ai_usage WHERE created_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`);
   return { tokens: Number(r.tokens), calls: r.calls, cost: Math.round(r.cost * 100) / 100 };
 }
+// A usage row that could not be saved is written to the server log with its figures, so a paid call never disappears without a trace,
+// and it is never thrown: the read or the answer the company paid for is still returned.
+const rowLost = (what, kind, model, u) => (e) => { console.error(`AI usage row not ${what} (${kind}, ${model}: ${u.input} in, ${u.output} out, ${u.cacheRead || 0} read from memory, ${u.cacheWrite || 0} saved to memory): ${e?.message || e}`); return null; };
+// The request headers. ANTHROPIC_WORKSPACE_ID is never sent here: the key is tied to its own workspace by Anthropic, and a workspace
+// named beside it that is not the key's own stopped every AI call ("Workspace not found"). That setting only filters the reports (aiUsage.js).
+const baseHeaders = () => ({ 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' });
+// A key made for the whole organization is refused by Anthropic unless each call names a workspace, which the platform does not do.
+// Anthropic's own words ("add the header") would send the owner the wrong way, so the remedy that works is said instead.
+const ORG_KEY = 'The platform\'s Anthropic API key is made for the whole organization. Replace ANTHROPIC_API_KEY on Render with a key made for one workspace (Anthropic Console, API Keys, Create Key, Scope).';
+const orgKey = (status, why) => status === 400 && /not scoped to a workspace/i.test(why);
 // One structured call: the model must answer through `tool`, so results always match the schema.
 export async function callClaude({ userId, kind, label = null, system, bytes, mime, prompt, tool, maxTokens = 4000 }) {
   if (!aiConnected()) throw new HttpError(503, 'AI is not connected yet. The file is saved; enter the details by hand, or connect the Anthropic API key on the server.');
@@ -28,27 +39,38 @@ export async function callClaude({ userId, kind, label = null, system, bytes, mi
   // text instead, it is asked once more. The result is still only accepted when it arrives as the tool's structured input.
   const sys = `${system ? system + '\n\n' : ''}Answer only by calling the ${tool.name} tool with the result. Do not reply in plain text.`;
   const post = (messages) => fetchImpl('https://api.anthropic.com/v1/messages', { method: 'POST', signal: AbortSignal.timeout(90000),
-    headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json', ...(process.env.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': process.env.ANTHROPIC_WORKSPACE_ID } : {}) },
+    headers: { ...baseHeaders(), 'content-type': 'application/json' },
     body: JSON.stringify({ model: MODEL(), max_tokens: maxTokens, system: sys, tools: [tool], tool_choice: { type: 'auto' }, messages }) });
-  let messages = [{ role: 'user', content }], call = null, inTok = 0, outTok = 0;
-  for (let attempt = 0; attempt < 2 && !call; attempt++) {
-    const res = await post(messages);
-    if (!res.ok) {
-      // Say what Anthropic said (it never contains the key), so a wrong key, no credit or a wrong model name is obvious instead of a guess.
-      const why = await res.json().then((j) => String(j?.error?.message || j?.error?.type || '').replace(/\s+/g, ' ').slice(0, 220)).catch(() => '');
-      throw new HttpError(502, `The AI service could not read this (${res.status}${why ? ': ' + why : ''}). Check the API key, credit balance and model name, or enter the details by hand.`);
+  let messages = [{ role: 'user', content }], call = null, inTok = 0, outTok = 0, cost = 0, priced = true, paid = 0, served = MODEL();
+  try {
+    for (let attempt = 0; attempt < 2 && !call; attempt++) {
+      const res = await post(messages);
+      if (!res.ok) {
+        // Say what Anthropic said (it never contains the key), so a wrong key, no credit or a wrong model name is obvious instead of a guess.
+        const why = await res.json().then((j) => String(j?.error?.message || j?.error?.type || '').replace(/\s+/g, ' ').slice(0, 220)).catch(() => '');
+        if (orgKey(res.status, why)) throw new HttpError(502, ORG_KEY);
+        throw new HttpError(502, `The AI service could not read this (${res.status}${why ? ': ' + why : ''}). Check the API key, credit balance and model name, or enter the details by hand.`);
+      }
+      const out = await res.json(), i = out.usage?.input_tokens ?? 0, o = out.usage?.output_tokens ?? 0; inTok += i; outTok += o; paid++;
+      // The model recorded is the one the service says it ran, as for a streamed answer, so the row carries the same name as Anthropic's report
+      // even when the setting holds a short name that stands for it.
+      served = out.model || served;
+      // Each try is priced on its own prompt size and the amounts added: a price that rises with the size of a prompt is set per request,
+      // so two tries priced as one large prompt would come out too high.
+      const c = costUsd({ model: served, input: i, output: o }); if (c == null) priced = false; else cost += c;
+      call = (out.content || []).find((c) => c.type === 'tool_use' && c.name === tool.name) ?? null;
+      if (!call) messages = [...messages, { role: 'assistant', content: (out.content || []).filter((c) => c.type === 'text').map((c) => ({ type: 'text', text: c.text })).concat(out.content?.some((c) => c.type === 'text') ? [] : [{ type: 'text', text: '(no result)' }]) }, { role: 'user', content: [{ type: 'text', text: `Call the ${tool.name} tool now with the result. Do not write anything else.` }] }];
     }
-    const out = await res.json(); inTok += out.usage?.input_tokens ?? 0; outTok += out.usage?.output_tokens ?? 0;
-    call = (out.content || []).find((c) => c.type === 'tool_use' && c.name === tool.name) ?? null;
-    if (!call) messages = [...messages, { role: 'assistant', content: (out.content || []).filter((c) => c.type === 'text').map((c) => ({ type: 'text', text: c.text })).concat(out.content?.some((c) => c.type === 'text') ? [] : [{ type: 'text', text: '(no result)' }]) }, { role: 'user', content: [{ type: 'text', text: `Call the ${tool.name} tool now with the result. Do not write anything else.` }] }];
+  } finally {
+    // Written whatever happens next: a first try that was answered is paid for even when the second try fails or the call stops here.
+    // A try that was refused or never answered gave no figures and is not a row.
+    if (paid) await q('INSERT INTO ai_usage(user_id,kind,label,model,input_tokens,output_tokens,cost_usd) VALUES ($1,$2,$3,$4,$5,$6,$7)', [userId, kind, label ? String(label).slice(0, 200) : null, served, inTok || null, outTok || null, priced ? Math.round(cost * 1e6) / 1e6 : null]).catch(rowLost('saved', kind, served, { input: inTok, output: outTok }));
   }
-  await q('INSERT INTO ai_usage(user_id,kind,label,model,input_tokens,output_tokens,cost_usd) VALUES ($1,$2,$3,$4,$5,$6,$7)', [userId, kind, label ? String(label).slice(0, 200) : null, MODEL(), inTok || null, outTok || null, costUsd({ model: MODEL(), input: inTok, output: outTok })]);
   if (!call) throw new HttpError(502, 'The AI returned no readable result. Try again or enter the details by hand.');
   return call.input;
 }
 
 // ------------------------------------------------------------------ conversations (the estimating chat)
-const baseHeaders = () => ({ 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', ...(process.env.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': process.env.ANTHROPIC_WORKSPACE_ID } : {}) });
 const said = async (res) => res.json().then((j) => String(j?.error?.message || j?.error?.type || '').replace(/\s+/g, ' ').slice(0, 300)).catch(() => '');
 // The model and effort Estimate With AI runs on. The owner chooses them in Admin, AI Estimating (app_settings 'estimate_model'); until then
 // it runs on the first model below at high effort. A change reaches a running conversation with its next answer. Every model here takes
@@ -81,7 +103,7 @@ export async function uploadAiFile(filePath, name, mime = 'application/pdf') {
   if (!aiConnected()) throw new HttpError(503, 'AI is not connected yet. Connect the Anthropic API key on the server.');
   const fsm = await import('node:fs'), form = new FormData(); form.append('file', await fsm.openAsBlob(filePath, { type: mime }), String(name || 'plans.pdf').slice(0, 200));
   const res = await fetchImpl('https://api.anthropic.com/v1/files', { method: 'POST', headers: baseHeaders(), body: form, signal: AbortSignal.timeout(20 * 60000) });
-  if (!res.ok) { const why = await said(res); throw new HttpError(502, `The AI service would not take ${name} (${res.status}${why ? ': ' + why : ''}).`); }
+  if (!res.ok) { const why = await said(res); throw new HttpError(502, orgKey(res.status, why) ? ORG_KEY : `The AI service would not take ${name} (${res.status}${why ? ': ' + why : ''}).`); }
   const j = await res.json(); if (!j?.id) throw new HttpError(502, `The AI service did not confirm ${name}.`); return j.id;
 }
 // How long the AI service keeps what Estimate With AI saved to memory (the instructions, the plans, the conversation so far). One hour, so an
@@ -89,6 +111,11 @@ export async function uploadAiFile(filePath, name, mime = 'application/pdf') {
 // price instead of 1.25 (aiPrices.js). Every mark in a request carries this same life: a longer-lived mark may not follow a shorter one.
 export const CHAT_MEMORY_LIFE = '1h';
 export const chatMemoryMark = () => ({ type: 'ephemeral', ttl: CHAT_MEMORY_LIFE });
+// What a streamed call's row says, after its label, while its output is not the service's own final count. NOT_FINISHED: the row as it is
+// written when the answer starts, and as it stays if the server restarts before the end (the input side is exact, the output is not
+// counted). CUT_SHORT: the answer stopped before the service sent its final count, so the output was estimated from the text received.
+export const NOT_FINISHED = ' (not finished, output not counted)', CUT_SHORT = ' (cut short, output estimated)';
+const CHARS_PER_TOKEN = 3.5;   // a rough size of one token in English text; only used for that estimate
 // One answer in a conversation, streamed. `onText` gets each piece of text as it arrives; `onThinking` is called while the model is
 // working something through before it writes. Returns the full content blocks exactly as the service sent them (thinking included: they go
 // back unchanged on the next request), why it stopped, and what it used. The model thinks as much as the task needs (adaptive) at the
@@ -101,14 +128,21 @@ export async function streamClaude({ userId, kind, label = null, followUp = null
   const body = { model, max_tokens: maxTokens, stream: true, thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } }, output_config: { effort }, system: [{ type: 'text', text: system, cache_control: chatMemoryMark() }], messages, ...(tools.length ? { tools } : {}) };
   const ctl = new AbortController(); let idle; const alive = () => { clearTimeout(idle); idle = setTimeout(() => ctl.abort(), 5 * 60000); }; alive();
   const send = () => fetchImpl('https://api.anthropic.com/v1/messages', { method: 'POST', signal: ctl.signal, headers: { ...baseHeaders(), 'content-type': 'application/json', 'anthropic-beta': 'thinking-binding-controls-2026-08-01' }, body: JSON.stringify(body) });
-  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cost: null }; const blocks = []; let stop = null, served = model;
+  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, cost: null }; const blocks = []; let stop = null, served = model, row = null;
+  const named = (end = '') => { const t = (label ? String(label).slice(0, 200 - end.length) : '') + end; return t.trim() || null; };
+  const priceNow = () => costUsd({ model: served, input: usage.input + usage.cacheWrite, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, cacheWrite1h: usage.cacheWrite1h });
+  // follow_up: true for a message after the first in its conversation (AI Usage counts Cold Starts among those)
+  const insert = (text, cost) => q('INSERT INTO ai_usage(user_id,kind,label,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cache_write_1h_tokens,follow_up,cost_usd) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id', [userId, kind, text, served, (usage.input + usage.cacheWrite) || null, usage.output || null, usage.cacheRead || null, usage.cacheWrite || null, usage.cacheWrite1h || null, followUp, cost]).then((r) => r[0]?.id ?? null);
   try {
     const res = await send();
-    if (!res.ok) { const why = await said(res), e = new HttpError(res.status === 429 || res.status === 529 ? 503 : 502, res.status === 429 || res.status === 529 ? `The AI service is busy right now (${res.status}). Wait a minute and send it again.` : `The AI service refused the request (${res.status}${why ? ': ' + why : ''}).`); e.api = { status: res.status, message: why }; throw e; }
+    if (!res.ok) { const why = await said(res), e = new HttpError(res.status === 429 || res.status === 529 ? 503 : 502, res.status === 429 || res.status === 529 ? `The AI service is busy right now (${res.status}). Wait a minute and send it again.` : orgKey(res.status, why) ? ORG_KEY : `The AI service refused the request (${res.status}${why ? ': ' + why : ''}).`); e.api = { status: res.status, message: why }; throw e; }
     const take = (ev) => {
       if (ev.type === 'message_start') { const g = ev.message?.usage || {}; usage.input = g.input_tokens ?? 0; usage.cacheRead = g.cache_read_input_tokens ?? 0; usage.cacheWrite = g.cache_creation_input_tokens ?? 0; usage.output = g.output_tokens ?? 0; served = ev.message?.model || served;
         // the part kept one hour; if the service does not split the figure, it is all at the life asked for (every mark here is one hour)
-        usage.cacheWrite1h = g.cache_creation ? (g.cache_creation.ephemeral_1h_input_tokens ?? 0) : CHAT_MEMORY_LIFE === '1h' ? usage.cacheWrite : 0; }
+        usage.cacheWrite1h = g.cache_creation ? (g.cache_creation.ephemeral_1h_input_tokens ?? 0) : CHAT_MEMORY_LIFE === '1h' ? usage.cacheWrite : 0;
+        // The row is written now, with the input and memory figures the service has already charged, and completed when the answer ends.
+        // A restart, a deploy or a dropped connection in between then loses only the output, and the row says so.
+        row ||= insert(named(NOT_FINISHED), priceNow()).catch(rowLost('saved at the start of the answer', kind, served, { ...usage })); }
       else if (ev.type === 'content_block_start') { blocks[ev.index] = { ...ev.content_block }; if (ev.content_block?.type === 'tool_use') blocks[ev.index]._json = ''; if (ev.content_block?.type === 'thinking') onThinking(); }
       else if (ev.type === 'content_block_delta') { const b = blocks[ev.index], d = ev.delta || {}; if (!b) return;
         if (d.type === 'text_delta') { b.text = (b.text || '') + d.text; onText(d.text); } else if (d.type === 'input_json_delta') b._json += d.partial_json || '';
@@ -124,9 +158,15 @@ export async function streamClaude({ userId, kind, label = null, followUp = null
     else lines((await res.text()) + '\n');
   } catch (e) { if (e?.name === 'AbortError') throw new HttpError(504, 'The AI service went quiet for too long. Send it again.'); throw e; }
   finally { clearTimeout(idle);
-    usage.cost = costUsd({ model: served, input: usage.input + usage.cacheWrite, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, cacheWrite1h: usage.cacheWrite1h });
-    // follow_up: true for a message after the first in its conversation (AI Usage counts Cold Starts among those)
-    await q('INSERT INTO ai_usage(user_id,kind,label,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cache_write_1h_tokens,follow_up,cost_usd) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', [userId, kind, label ? String(label).slice(0, 200) : null, served, (usage.input + usage.cacheWrite) || null, usage.output || null, usage.cacheRead || null, usage.cacheWrite || null, usage.cacheWrite1h || null, followUp, usage.cost]).catch(() => {}); }
+    // An answer that started and stopped before the service sent its final count (a dropped connection, an error part way, a long silence):
+    // the service still charges for what it wrote, so the output is estimated from the text received and the row is marked as estimated.
+    const cut = !!row && stop == null;
+    if (cut) { const chars = blocks.reduce((n, b) => n + (b ? (b.text || '').length + (b.thinking || '').length + (b._json ?? (b.input ? JSON.stringify(b.input) : '')).length : 0), 0); usage.output = Math.min(maxTokens, Math.max(usage.output, Math.ceil(chars / CHARS_PER_TOKEN))); usage.outputEstimated = true; }   // never above the most the request allowed: Anthropic cannot have charged for more
+    usage.cost = priceNow();
+    // One row per request, as before: the row written at the start is completed (its time stays the moment the answer ended, as it always
+    // was); if that first write failed, or the request never started an answer, the row is written here instead.
+    const id = row ? await row : null, text = named(cut ? CUT_SHORT : '');
+    await (id ? q('UPDATE ai_usage SET label=$2, model=$3, output_tokens=$4, cost_usd=$5, created_at=now() WHERE id=$1', [id, text, served, usage.output || null, usage.cost]) : insert(text, usage.cost)).catch(rowLost(id ? 'completed (it stays marked not finished)' : 'saved', kind, served, usage)); }
   const content = blocks.filter(Boolean).map((b) => { const { _invalid, ...rest } = b; return rest; });
   return { content, invalidTools: blocks.filter((b) => b?._invalid).map((b) => b.id), stopReason: stop, usage, model: served };
 }

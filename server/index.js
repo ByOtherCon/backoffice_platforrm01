@@ -738,6 +738,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   setInterval(() => lb.budgetAlerts().catch((e) => console.error('labor budget alerts', e.message)), 3600_000);   // hours are clocked every day: checked every hour, not only with the six-hour scan
   // the second and third alert email for a message or to-do nobody acted on: checked a minute after the start and every hour (see messaging.js)
   const followUps = () => ms.followUpAlerts().catch((e) => console.error('follow-up alerts', e.message)); setTimeout(followUps, 60_000); setInterval(followUps, 3600_000);
+  // AI calls stored without a cost because their model had no price then: priced from their stored tokens once a price is on file (rows that have a cost are never touched)
+  setTimeout(() => aiu.repriceUnpriced().then((n) => n && console.log(`Priced ${n} earlier AI call${n === 1 ? '' : 's'} that had no price on file.`)).catch((e) => console.error('AI re-pricing failed', e.message)), 25_000);
   setTimeout(() => avs.compareMissing().then((r) => r.compared && console.log(`Compared ${r.compared} earlier submissions with the AI's proposals.`)).catch((e) => console.error('AI vs submitted backfill failed', e.message)), 20_000);
 }
 

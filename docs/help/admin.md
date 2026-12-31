@@ -348,21 +348,63 @@ Shows whether AI reading is connected, the tokens used this month and the docume
 
 ### Monthly AI Bill (AI, Owner Only)
 
-One month at a time: what the platform worked out next to what Anthropic actually billed.
+One month at a time: the platform's own count of every AI call, checked against Anthropic's reports. It answers two questions: was every load of the plans counted, and do the dollars agree.
 
-1. Pick the month at the top right. This month is shown first.
-2. **Platform Figure** is the total of every AI call that month, priced the moment each call finished.
-3. **Billed By Anthropic** is Anthropic's own number, with the time it is current through, and **Difference** is the gap. The table below shows each day both ways.
+1. Pick the month at the top right. This month is shown first. Every month since the first recorded AI call is in the list.
+2. **Platform Figure** is the total of every AI call that month, priced at Anthropic's list prices the moment each call finished.
+3. **Anthropic At List Price** is Anthropic's own total at list prices, with the time it is current through. **Billed By Anthropic** is what Anthropic charges after any discount, and says how much the discount is.
+4. **Difference** is **Anthropic At List Price** less the **Platform Figure**, over the days Anthropic has reported in full. Zero means every dollar is accounted for. While some days are not in yet, the tile is named **Difference (Days That Are In)** and the small line under it shows the two amounts it compared, because the tiles beside it cover the whole month. When no day is in yet it shows a dash.
+5. **Compared With** says what Anthropic's side covers: **This Platform's Workspace Only**, or **Your Whole Anthropic Account (anything else using the account is included)**.
+6. The first table shows each day: **Platform Figure**, **Anthropic At List Price**, **Billed By Anthropic**, **Difference** and **Result**. The last line is the **Month Total**.
+7. **Check Against Anthropic: Tokens By Day And Model** shows each day and model with five kinds of token. In each cell the platform's count is on top, Anthropic's is under it, and a third line shows the difference when they are not the same.
 
-- Anthropic's numbers arrive 4 to 24 hours after the calls, so today and yesterday usually show less than the platform figure. The gap closes on its own.
-- Days and months are UTC, as Anthropic bills.
-- Credits and auto-reload charges are not part of this report. They are in the Anthropic Console under Billing.
-- To turn on **Billed By Anthropic**, the owner creates an Admin API key in the Anthropic Console (Settings, Admin Keys) and adds it on Render as **ANTHROPIC_ADMIN_KEY**. Never paste the key anywhere else. The bill counts the whole Anthropic account, unless **ANTHROPIC_WORKSPACE_ID** is set on Render; then only that workspace is counted.
-- Leave **ANTHROPIC_WORKSPACE_ID** off unless Anthropic asks for it. Every AI request carries it, so a wrong value stops all AI reading and the estimating chat ("Workspace ... not found"). If it is set, it must be the ID of the workspace the **ANTHROPIC_API_KEY** was made in: it starts with wrkspc_ and is shown in the Anthropic Console under Settings, Workspaces.
+#### The Five Kinds Of Token
+
+Every time the AI loads the plans, the tokens fall into one of the first four kinds. Together with the answer, these are everything Anthropic charges for.
+
+- **Plain Input**: sent in full and read at the normal input price.
+- **Saved To Memory 5 Minutes**: sent in full and kept in the AI service's memory for five minutes.
+- **Saved To Memory 1 Hour**: sent in full and kept in memory for one hour. Estimate With AI uses this one.
+- **Read From Memory**: not sent again, read from memory at a small part of the input price.
+- **Output**: what the AI wrote, its working included.
+
+#### What Result Says
+
+- **Matches**: every kind of token is the same on both sides. A few cents either way in the dollars is rounding.
+- **Not In Yet**: Anthropic has not reported the whole day yet. The day is left out of the **Difference** and of the **Month Total**. Where Anthropic has sent nothing at all for such a line, no Anthropic figure is shown under the platform's count.
+- **Difference**: the line names each kind that differs, by how much, and the most likely reason.
+
+The reasons the platform can give:
+
+- Anthropic's figures are not in yet for this day: its data runs up to a day behind.
+- Other use of the same Anthropic account that is not this platform.
+- An answer that was cut short: its output was estimated.
+- A model with no price on file: its calls count as $0 in the platform figure.
+- Rounding.
+- None of the usual reasons fits. Ask for this day to be looked at.
+
+#### Good To Know
+
+- Days and months are in UTC, the way Anthropic bills. A call made in the evening Eastern time can fall on the next day.
+- Anthropic's figures arrive 4 to 24 hours after the calls and can still change later. Today and often yesterday show **Not In Yet**.
+- Anthropic's reports start on January 1, 2026 and reach back 365 days. For an older month the card says so and shows only the platform's figures.
+- A line under the tiles shows Anthropic's list price by model and by API key. The platform uses one key. Any other key, or **No API Key (Console And Sign-Ins)**, is other use of the account.
+- When calls in the month had no price on file, a yellow note says how many. They count as $0 in the **Platform Figure**. Once a price for that model is added to the platform, those calls are priced from their stored tokens the next time the platform starts. A call that already has a dollar amount is never priced again.
+- An answer that was cut short (a dropped connection, a restart) is still counted. The tokens sent and saved to memory are exact. The output is estimated from the text that arrived, never above the most the answer was allowed to write, and the call's line under **Latest Calls** ends with **(cut short, output estimated)**. A call that was still being written when the platform restarted ends with **(not finished, output not counted)**.
+- Credits and auto-reload charges are not part of Anthropic's report. They are in the Anthropic Console under Billing.
+- If Anthropic refuses the request, the card shows what Anthropic said. Only a refused key (error 401 or 403) means the Admin API key needs checking.
+- To turn the check on, the owner creates an Admin API key in the Anthropic Console (Settings, Admin Keys) and adds it on Render as **ANTHROPIC_ADMIN_KEY**. Never paste the key anywhere else.
+- To compare this platform only, set **ANTHROPIC_WORKSPACE_ID** on Render to the ID of the workspace the platform's API key was made in. It starts with wrkspc_ and is shown in the Anthropic Console under Settings, Workspaces. Without it the whole Anthropic account is compared. The setting only filters Anthropic's reports. It is never sent with a call to the AI, so a wrong value cannot stop AI reading or the estimating chat. Anthropic answers a workspace ID it does not know with empty reports, not with an error. When that happens the card says **Anthropic reports nothing for the workspace in ANTHROPIC_WORKSPACE_ID** and compares nothing, so a wrong ID is not shown as a month of differences. Correct the ID on Render.
+- The platform's API key must be one made for a single workspace. Anthropic refuses AI calls from a key made for the whole organization unless each call names a workspace, and the platform does not name one. If that happens, AI reading and the estimating chat say the key is made for the whole organization. Replace **ANTHROPIC_API_KEY** on Render with a key made for one workspace (Anthropic Console, API Keys, Create Key, Scope).
+- A newer version of a model is not priced at an older version's price. Until its own price is added to the platform, its calls show under the yellow no-price note.
+- A document read is recorded under the model name Anthropic says it ran, so the line carries the same name as Anthropic's report.
+- If Anthropic's report fails, the card keeps that answer for one minute (two minutes when Anthropic asks for fewer requests) before it asks again. Changing the month or the days in that time shows the same message.
 
 ### AI Usage And Spending (AI, Owner Only)
 
-Calls, tokens and dollars by person, by task, by person and task, by day, by month, and the latest calls with the model used. Pick 7 days, 30 days, 90 days or 1 year at the top. **This Month So Far** is the running total for the month, updated with every call.
+Calls, tokens and dollars by person, by task, by person and task, by day, by month, and the latest calls with the model used. Pick 7 days, 30 days, 90 days or 1 year at the top. **This Month So Far** is the running total for the month, updated with every call. **By Month (UTC)** lists every month since the first recorded call.
+
+- Days and months are in UTC, the way Anthropic bills. A call made in the evening Eastern time can fall on the next day. **Latest Calls** shows the clock time in Eastern.
 
 - Each call is priced from Anthropic's list prices when it finishes. Plan pages and conversation the AI reads from its memory are counted at the lower **Read From Memory** price. What Estimate With AI saves to memory is kept one hour and counted at the **Saved To Memory (1 Hour)** price, which is twice the input price; **Saved To Memory (5 Minutes)** is one and a quarter times the input price and applies to calls made before Dec 31, 2026. **Prices Used** at the bottom lists them.
 - A call to a model with no price on file is counted in calls and tokens but not in dollars, and the page says how many.
@@ -415,6 +457,12 @@ Estimate With AI keeps the plans, the instructions and the conversation in the A
 - There is no monthly limit on AI use; the owner watches the spending on **Monthly AI Bill** and **AI Usage And Spending** instead. Why: the owner asked for no limit, so AI work is never stopped part way.
 - Each AI call keeps the dollar amount worked out when it was made, from Anthropic's list prices. A later price change does not change past calls. Why: the spending should be known as it happens and stay the same afterwards.
 - Anthropic's billed amount is the real number. The platform figure is shown next to it so a gap is easy to see. Why: Anthropic can apply discounts or change a figure later.
+- The **Difference** on **Monthly AI Bill** compares the platform figure with Anthropic's amount at list prices, not with the billed amount. Why: the platform prices every call at list price, so a discount would look like missing calls.
+- Every day and month on the AI pages is cut in UTC. Why: Anthropic bills in UTC, and the platform's figures can only be checked against Anthropic's when both cover the same hours.
+- A day Anthropic has not reported in full is marked **Not In Yet** and left out of the **Difference**. Why: Anthropic's figures run up to a day behind, and comparing a full day with half a day would show a gap that is not real.
+- Every AI call that Anthropic charges for has a row, also when the answer was cut short, a second try failed or the platform restarted. An estimated output is always marked as estimated. Why: the platform's figures must match Anthropic's, and a guess must never pass for a count.
+- **ANTHROPIC_WORKSPACE_ID** only filters Anthropic's reports and is never sent with a call to the AI. Why: sent with every call, a wrong value stopped all AI reading and the estimating chat.
+- A call stored with no price is priced once a price for its model is on file; a call that has a dollar amount is never priced again. Why: past spending must not change, and a call must not stay at $0 for good.
 - Connections is shown only to the Super Admin and Sub Admins. Why: these are company-wide settings.
 - Only the owner chooses the estimating sheet version, the Claude model and effort, the estimating instructions and the two templates, all in Admin, AI Estimating. Sub Admins see them read only; the **Estimate With AI** page only shows what is in use. Why: one person sets what every estimate is priced and written from, in one place.
 - The company's real rate for a trade and unit is all the hours divided by all the quantity of the closed jobs counted, not the plain average of the jobs' rates. Why: a small job with an odd rate should not weigh as much as a large one.

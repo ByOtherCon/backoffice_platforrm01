@@ -13,7 +13,7 @@ Your hours go straight to the project's labor, by project and trade. A superviso
 
 The clock has two tabs.
 
-- **Clock**: clock in, clock out, add a day you forgot, and a short summary of this week.
+- **Clock**: clock in, clock out, add a day you forgot, and a short summary of this week. A supervisor also has **Extra Work** here (see **Write An Extra Work Ticket** below).
 - **My Week**: this week, last week and two weeks ago, each with **Hours**, **Overtime** and **Pay**, and one line per day.
 
 You only ever see your own hours and pay. **Pay** shows when the office has set your rate.
@@ -127,6 +127,47 @@ You do not pick trades now. You pick them at the end of the day.
 - **What Needs To Change?**: required. Say what it should be, for example "I worked 6 hours at Site A, not 8." Up to 1,000 characters.
 - **Correct Hours**: optional. The right total for the day.
 
+### Write An Extra Work Ticket
+
+For supervisors only, on the Time Clock page with a PIN. Use it when the GC asks for work that is not in the contract. The card **Extra Work** is on the **Clock** tab. A crew member who is not a supervisor does not see it.
+
+1. Click **Extra Work Ticket**.
+2. Fill in the form and click **Save Ticket**. The ticket opens.
+3. Click **+ Add Photo** to take a photo or pick one from the phone. Up to 8 photos, JPG or PNG, 10 MB each. A damaged picture is refused: take the photo again.
+4. When the work is done, click **Get GC Signature** and hand the phone to the GC's superintendent.
+
+- **Job**: required. The jobs you can clock in to. It starts on the job you are clocked in to.
+- **Date Of The Work**: today unless you change it. Never in the future, and at most 14 days back.
+- **What The GC Asked For**: required. Say what and where. Up to 2,000 characters.
+- **Who Asked (Name)** and **Who Asked (Company)**: both required.
+- **Crew Hours By Trade**: at least one line. For each: the **Trade**, **People** (1 to 50) and **Hours Each** (0.25 to 24, in quarter hours). Click **+ Another Trade** for more lines, up to 12.
+- **Materials Used**: optional. For each: **What Was Used**, **Quantity** and **Unit** (sheets, boxes, feet). Click **+ Material** for a line, up to 30.
+
+No price goes on a ticket, and no price is shown anywhere on the Time Clock. The office prices the work on the change order.
+
+### Get The GC's Signature
+
+1. On the ticket, click **Get GC Signature**. The screen shows the whole ticket to read, and what the signature covers: that the work described was requested and was performed, and that the price is to follow by change order.
+2. The superintendent types a name in **Printed Name**.
+3. The superintendent signs in the **Signature** box with a finger. **Clear** empties the box to sign again.
+4. Click **Sign Ticket**.
+
+The ticket keeps the signature, the printed name and the time. The time is the platform's, not the phone's. The office is told at once.
+
+If the ticket was changed after the signing screen was opened (by the office, or on another phone), it is not signed. The screen shows the ticket again with a note. The superintendent reads it again and signs.
+
+If nobody will sign, click **Save As Not Signed** and type **Why Was It Not Signed?** (required). The office is told the same way. A ticket saved as Not Signed can still be signed later with **Get GC Signature**, until the office has made its change order.
+
+### Your Tickets And Their Status
+
+Under the button, the **Extra Work** card lists your own tickets of the last 30 days. Each line shows the date, the job, the request, the status and how many days old the ticket is, counted from the date of the work. Click **Open** to see a ticket.
+
+- **Open**: still being written. You can **Change** it, add or remove photos, or **Delete Ticket**.
+- **Signed**: the GC signed it. Nothing on it can be changed.
+- **Not Signed**: saved without a signature, with the reason. Nothing on it can be changed.
+- **Change Order Created**: the office made the change order from it.
+- **Void**: the office cancelled it.
+
 ## Rules And Why
 
 - You can be clocked in to only one place at a time. Why: one person cannot be in two places at once.
@@ -137,6 +178,13 @@ You do not pick trades now. You pick them at the end of the day.
 - Some projects need your location to clock in. If the project has a map point, you must be within its distance (3 miles unless the office changed it). Why: it confirms crews clock in on site.
 - A clocked shift must be more than a minute and no more than 24 hours. Ask the office to fix one outside that. Why: such a shift is almost always a mistake.
 - A day added by hand is 0.5 to 16 hours and never in the future. Why: it must be a real day already worked.
+- Only a supervisor can write an extra work ticket, and a supervisor sees only their own tickets. Why: the supervisor runs the job and deals with the GC's superintendent.
+- An extra work ticket is dated today or up to 14 days back, never in the future. Why: the same limit as a day added by hand; older work goes through the office.
+- A supervisor can have up to 20 tickets still being written, and can write up to 40 tickets in a day. Finish or delete one, or ask the office to write the next. Why: far more than a real day needs; it only stops a mistake or a misused PIN from filling the platform's storage.
+- A ticket is signed only as it was read. If it changed after the signing screen was opened, it is shown again first. Why: the GC must sign what is really on the ticket.
+- An extra work ticket never shows a price or a rate. Why: the signature only confirms that the work was asked for and done; the office sets the price on the change order.
+- Once a ticket is signed, or saved as Not Signed, nobody can change what it says, and it cannot be deleted. Only an **Open** ticket can be deleted, by the supervisor who wrote it or by the office. Why: the GC signed exactly what was on the screen, and the office was told with exactly that.
+- **Not Signed** needs a reason. Why: the office has to know why before it prices work the GC did not sign for.
 - You can add a day by hand only for today or the 14 days before it. An older day is refused and nothing is saved: call or text the office, and they add it in Time & Pay. Why: older days may already be counted in pay, so the office adds those. Every day you can add yourself still shows in **My Week**.
 - All your days on one date cannot add up to more than 24 hours. Why: a day has 24 hours, so more is a wrong date or a day entered twice.
 - The office gets an alert for each day you add by hand. Why: a typed day goes straight to pay and job cost, so someone in the office looks at each one.

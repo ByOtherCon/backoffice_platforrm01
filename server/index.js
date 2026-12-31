@@ -55,6 +55,7 @@ import * as qbi from './qbImport.js';
 import * as acc from './access.js';
 import * as gl from './googleLogin.js';
 import * as lt from './loginTime.js';
+import * as xw from './extraWork.js';
 import { bootstrapOwner, recoverOwner } from './bootstrap.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -135,6 +136,22 @@ route('POST', '/api/projects/:id/change-orders/from-document', async ({ user, pa
 route('DELETE', '/api/projects/:id/change-orders/draft/:docId', async ({ user, params }) => { manage(user); await cod.discardDraftFile(uuid(params.id), uuid(params.docId)); return { ok: true }; });
 route('POST', '/api/projects/:id/change-orders/:cid/file', async ({ req, user, params }) => { manage(user); return cod.setChangeOrderFile(user, uuid(params.id), uuid(params.cid), await readRaw(req), fname(req)); }, { raw: true });
 route('DELETE', '/api/projects/:id/change-orders/:cid/file', async ({ user, params }) => { manage(user); await cod.removeChangeOrderFile(uuid(params.id), uuid(params.cid)); return { ok: true }; });
+// Extra work tickets on a project (Change Orders tab). The same people who add change orders: the office, and a project manager on the project.
+const onProject = async (user, params) => { await auth.requireProject(user, uuid(params.id)); if (user.role === 'Employee') throw new HttpError(403, 'Your role does not permit this.'); return { projectId: params.id }; };
+route('GET', '/api/projects/:id/extra-work', async ({ user, params }) => xw.list(await onProject(user, params)));
+route('POST', '/api/projects/:id/extra-work', async ({ user, params, body }) => xw.create(await onProject(user, params), body, user));
+route('GET', '/api/projects/:id/extra-work/:tid', async ({ user, params }) => { const s = await onProject(user, params), ticket = await xw.get(s, uuid(params.tid)); return ticket.canMakeChangeOrder ? { ...ticket, changeOrderDraft: await xw.prefill(s.projectId, ticket.id) } : ticket; });
+route('PUT', '/api/projects/:id/extra-work/:tid', async ({ user, params, body }) => xw.update(await onProject(user, params), uuid(params.tid), body));
+route('DELETE', '/api/projects/:id/extra-work/:tid', async ({ user, params }) => xw.remove(await onProject(user, params), uuid(params.tid)));
+route('POST', '/api/projects/:id/extra-work/:tid/photos', async ({ req, user, params }) => { const s = await onProject(user, params); return xw.addPhoto(s, uuid(params.tid), fname(req), await readRaw(req, ms.PHOTO_MAX_BYTES + 1024 * 1024)); }, { raw: true });
+route('GET', '/api/projects/:id/extra-work/:tid/photos/:pid', async ({ res, user, params }) => sendFile(res, await xw.photoFile(await onProject(user, params), uuid(params.tid), uuid(params.pid))));
+route('DELETE', '/api/projects/:id/extra-work/:tid/photos/:pid', async ({ user, params }) => xw.removePhoto(await onProject(user, params), uuid(params.tid), uuid(params.pid)));
+route('POST', '/api/projects/:id/extra-work/:tid/sign', async ({ user, params, body }) => xw.sign(await onProject(user, params), uuid(params.tid), body));
+route('POST', '/api/projects/:id/extra-work/:tid/not-signed', async ({ user, params, body }) => xw.notSigned(await onProject(user, params), uuid(params.tid), body));
+route('POST', '/api/projects/:id/extra-work/:tid/void', async ({ user, params, body }) => { const s = await onProject(user, params); return xw.voidTicket(user, s.projectId, uuid(params.tid), body); });
+route('GET', '/api/projects/:id/extra-work/:tid/signature', async ({ res, user, params }) => { const s = await onProject(user, params), f = await xw.signatureFile(s.projectId, uuid(params.tid)); res.writeHead(200, fileHead(f)); res.end(f.bytes); return 'sent'; });
+route('GET', '/api/projects/:id/extra-work/:tid/pdf', async ({ res, user, params }) => { const s = await onProject(user, params), f = await xw.pdf(s.projectId, uuid(params.tid)); res.writeHead(200, fileHead(f)); res.end(f.bytes); return 'sent'; });
+route('POST', '/api/projects/:id/extra-work/:tid/change-order', async ({ user, params, body }) => { const s = await onProject(user, params); return xw.createChangeOrder(user, s.projectId, uuid(params.tid), body); });
 route('POST', '/api/projects/:id/change-orders', async ({ user, params, body }) => { await auth.requireProject(user, uuid(params.id)); return pj.addChangeOrder(params.id, body); });
 route('PUT', '/api/projects/:id/change-orders/:cid', async ({ user, params, body }) => { await auth.requireProject(user, uuid(params.id)); await pj.updateChangeOrder(params.id, uuid(params.cid), body); return { ok: true }; });
 route('DELETE', '/api/projects/:id/change-orders/:cid', async ({ user, params }) => { await auth.requireProject(user, uuid(params.id)); await pj.deleteChangeOrder(params.id, uuid(params.cid)); return { ok: true }; });
@@ -210,6 +227,19 @@ route('POST', '/api/clock/out', async ({ user, body }) => tc.clockOut(emp(user),
 route('POST', '/api/clock/manual', async ({ user, body }) => tc.manualEntry(emp(user), body));
 route('PUT', '/api/clock/entries/:id', async ({ user, params, body }) => { await tc.employeeEdit(emp(user), uuid(params.id), body); return { ok: true }; });
 route('POST', '/api/clock/entries/:id/request', async ({ user, params, body }) => tc.requestChange(emp(user), uuid(params.id), body));
+// Extra work tickets on the Time Clock (PIN sign-in). Every one of these checks that the signed-in employee is a supervisor, and reaches only
+// tickets that supervisor wrote. No answer carries a price. The office's side is under /api/projects/:id/extra-work.
+const sup = (u) => ({ employeeId: emp(u) });
+route('GET', '/api/clock/tickets', async ({ user }) => { const s = sup(user); await xw.supervisor(s.employeeId); return xw.list(s); });
+route('POST', '/api/clock/tickets', async ({ user, body }) => xw.create(sup(user), body));
+route('GET', '/api/clock/tickets/:id', async ({ user, params }) => { const s = sup(user); await xw.supervisor(s.employeeId); return xw.get(s, uuid(params.id)); });
+route('PUT', '/api/clock/tickets/:id', async ({ user, params, body }) => xw.update(sup(user), uuid(params.id), body));
+route('DELETE', '/api/clock/tickets/:id', async ({ user, params }) => xw.remove(sup(user), uuid(params.id)));
+route('POST', '/api/clock/tickets/:id/photos', async ({ req, user, params }) => { const s = sup(user); await xw.supervisor(s.employeeId); return xw.addPhoto(s, uuid(params.id), fname(req), await readRaw(req, ms.PHOTO_MAX_BYTES + 1024 * 1024)); }, { raw: true });
+route('GET', '/api/clock/tickets/:id/photos/:pid', async ({ res, user, params }) => sendFile(res, await xw.photoFile(sup(user), uuid(params.id), uuid(params.pid))));
+route('DELETE', '/api/clock/tickets/:id/photos/:pid', async ({ user, params }) => xw.removePhoto(sup(user), uuid(params.id), uuid(params.pid)));
+route('POST', '/api/clock/tickets/:id/sign', async ({ user, params, body }) => xw.sign(sup(user), uuid(params.id), body));
+route('POST', '/api/clock/tickets/:id/not-signed', async ({ user, params, body }) => xw.notSigned(sup(user), uuid(params.id), body));
 route('GET', '/api/time/active', async ({ user }) => { auth.requireRole(user, [...auth.MANAGE, 'Project Manager']); return tc.activeNow(); });
 route('GET', '/api/time/entries', async ({ req, user }) => { manage(user); const u = new URL(req.url, 'http://x').searchParams; return tc.listEntries({ from: u.get('from'), to: u.get('to'), employeeId: u.get('employeeId'), projectId: u.get('projectId') }); });
 route('PUT', '/api/time/entries/:id', async ({ user, params, body }) => { manage(user); await tc.editEntry(uuid(params.id), body, user.id); return { ok: true }; });
@@ -599,6 +629,8 @@ function fileHead(d) {
   return { ...SEC, 'content-type': d.mime, 'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(d.name)}`, 'cache-control': 'private, no-store',
     'content-security-policy': pdf ? "frame-ancestors 'none'" : "default-src 'none'; sandbox" };
 }
+// A stored photo sent back: a file that is no longer on the disk is "not found", never a broken answer.
+async function sendFile(res, f) { await fs.promises.access(f.file).catch(() => { throw new HttpError(404, 'Photo not found.'); }); res.writeHead(200, fileHead(f)); fs.createReadStream(f.file).on('error', () => res.destroy()).pipe(res); return 'sent'; }
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 const SEC = {
   'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin',
@@ -660,7 +692,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!process.env.DATABASE_URL) { console.error('DATABASE_URL is not set.'); process.exit(1); }
   bootstrapOwner().then((r) => console.log(r.created ? `Created the owner login for ${r.email}. Remove ADMIN_PASSWORD from the host settings now.` : r.reason.startsWith('Set ') ? r.reason : 'Owner login already set up.')).then(() => recoverOwner()).then((r) => r.log && console.log(r.log)).catch((e) => console.error('bootstrap failed', e.message));
   server.listen(port, () => { console.log(`by Other Desk Platform on port ${port}`); bd.startScheduler(); sms.startScheduler(); setTimeout(() => import('./subVerify.js').then((m) => m.fileComplianceDocs()).then((r) => r.filed && console.log(`Filed ${r.filed} compliance document(s) in the Subcontractors folders.`)).catch((e) => console.error('compliance filing', e.message)), 30000); track.startScheduler(); esign.startScheduler(); bd.retierOnce().catch((e) => console.error('retier', e.message)); dc.backfillHashes().then((n) => n && console.log(`Fingerprinted ${n} saved file${n === 1 ? '' : 's'}.`)).catch((e) => console.error('fingerprint', e.message)); tc.ensureDefaultPins().then((n) => n && console.log(`Gave ${n} employee${n === 1 ? '' : 's'} a starter time clock PIN (last 4 of the phone).`)).catch((e) => console.error('default PINs', e.message)); setTimeout(() => folders.syncGcs(), 20000); setInterval(() => folders.syncGcs(), 3600000); setInterval(() => { qbo.status().then((st) => st.connected && st.connectedEnvironment === st.environment ? qbi.sync().then(() => qbc.sync()) : null).catch((e) => console.error('QuickBooks sync', e.message)); }, 3600000); setInterval(() => fu.closeDueCases().catch((e) => console.error('follow-up sweep', e.message)), 3600000); });
-  const watch = () => cp.scan().then(() => cp.scanNtos()).then(() => va.statementReminders()).then(() => rcv.overdueAlerts()).then(() => cp.retryAlerts()).then(() => cp.sendQueued()).then(() => cp.purgeOld()).catch((e) => console.error('compliance scan failed', e.message));
+  const watch = () => cp.scan().then(() => cp.scanNtos()).then(() => va.statementReminders()).then(() => rcv.overdueAlerts()).then(() => xw.staleAlerts()).then(() => cp.retryAlerts()).then(() => cp.sendQueued()).then(() => cp.purgeOld()).catch((e) => console.error('compliance scan failed', e.message));
   setTimeout(watch, 15_000); setInterval(watch, 6 * 3600_000);
   setTimeout(() => avs.compareMissing().then((r) => r.compared && console.log(`Compared ${r.compared} earlier submissions with the AI's proposals.`)).catch((e) => console.error('AI vs submitted backfill failed', e.message)), 20_000);
 }

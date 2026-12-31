@@ -169,6 +169,49 @@ When everyone has signed a change order sent with **Send For Signature**, and it
 
 This works for a change order whose **File** was sent for signature, and for a proposal whose latest PDF was sent. A proposal approved this way adds its change orders, one per trade, as **Mark Approved** always does. Before it saves, a message says how many change orders it adds and the amount, and asks you to confirm. A change order row is approved with the one click.
 
+### Extra work tickets
+
+An extra work ticket is the record of work the GC asked for on site that is not in the contract. A supervisor writes it on the Time Clock and the GC's superintendent signs it on the supervisor's phone. The office then makes a change order from it. The card **Extra Work Tickets** is on **Change Orders**, under the change order list. The office and a project manager on the project can use it.
+
+Each line shows the ticket number, the date of the work, what the GC asked for, who asked, who wrote it, the hours, and the **Status** with the age in days since the date of the work.
+
+- **Open** — still being written.
+- **Signed** — the GC signed it on the phone.
+- **Not Signed** — saved without a signature, with the reason.
+- **Change Order Created** — a change order was made from it; the CO # is shown beside it.
+- **Void** — cancelled by the office, with the reason.
+
+Click **Open** on a line to see everything: the request, who asked, crew hours by trade, materials, the photos, the signature with the printed name and the time, and **Open The Ticket As A PDF**. A ticket and its PDF never show a price.
+
+When a ticket is signed or saved as Not Signed, the owner, every Sub Admin, the Exec Assistant and the project managers on the project get the alert **Extra work ticket signed** (or **not signed**) with the project name, and the same by email.
+
+#### Start a ticket from the office
+
+1. On **Change Orders**, click **+ Extra Work Ticket**.
+2. Fill in **Date Of The Work**, **What The GC Asked For**, **Who Asked (Name)**, **Who Asked (Company)**, **Crew Hours By Trade** and, if any, **Materials Used**. Click **Save Ticket**.
+3. On the ticket, add photos with **+ Add Photo**, then click **Get GC Signature** or **Save As Not Signed**.
+
+The fields and limits are the same as on the Time Clock. The office is not held to 14 days back; the date still cannot be in the future.
+
+#### Create the change order
+
+1. Open a ticket that is **Signed** or **Not Signed** and click **Create Change Order**.
+2. The **Add Change Order** form opens, filled in from the ticket. Check it and change anything.
+3. Click **Create Change Order**.
+
+- **CO #** — required and unique on the project. It starts empty.
+- **Trade** — starts on the ticket's trade with the most hours, when the project has that trade. When the project has none of the ticket's trades, it starts on **Choose the trade…** and a note says so: choose the trade yourself before saving.
+- **Description** — starts with the ticket number and date, the request, who asked, the hours by trade, the materials, and who signed. Up to 1,000 characters. A long request is shortened, ending in three dots, so that who asked, the hours, the materials and who signed still fit. The full request stays on the ticket and its PDF.
+- **Revenue Change** — required. It starts empty. The platform holds no price per hour for extra work and no material prices, so the office types the price agreed with the GC.
+
+The change order is added as **Pending**, with the ticket attached as a PDF in its **File** column. The ticket then shows **Change Order Created** with the change order number. Click the number to go to that change order's row in **Change Orders**; the row is marked for a moment. One ticket makes one change order. If that change order is deleted, the ticket goes back to **Signed** or **Not Signed** and a new one can be made.
+
+#### Office note, Void and Delete
+
+- **Office Note** — a note for the office on any ticket. Click **Save Note**. The crew does not see it and it is not on the PDF.
+- **Mark Void** — for a ticket that is **Signed** or **Not Signed** and has no change order. Type **Why Is It Void?** (required). It stays on the list. It cannot be undone.
+- **Delete Ticket** — only while the ticket is **Open**.
+
 ### Proposals and change order proposals
 
 1. Click **New Proposal / Change Order** on **Change Orders**, or **+ Proposal** on **Trade Overview**.
@@ -329,3 +372,11 @@ The **Labor** tab lists time clock entries. A supervisor's hours show as **Whole
 - Files can be PDF, PNG, JPG, DOCX, XLSX, CSV or TXT, up to 25 MB. The same file is never saved twice. Why: it keeps files safe and the folder clean.
 - Only the owner can delete a project, and the name must be typed. Why: it is removed from every total. If money is still owed, mark it inactive instead.
 - Pay per crew member is shown to the owner only. Why: it would show each person's pay rate.
+- An extra work ticket has no price, and neither has its PDF. Why: the GC signs that the work was asked for and done; the price follows by change order.
+- A ticket that is signed, or saved as Not Signed, can no longer be changed by anyone; the office can only add an **Office Note**. Why: it must stay exactly what the GC signed and what the office was told.
+- A signed ticket is never deleted. The office marks it **Void** with a reason instead. A voided ticket raises no alerts and cannot become a change order. Why: a signed paper is a record, even when it turns out not to be needed.
+- A ticket is signed, or saved as Not Signed, only as it was read. If it was changed after the signing screen was opened, the platform shows it again first. Why: the GC must sign what is really on the ticket.
+- A photo on a ticket must be a sound JPG or PNG. A damaged picture is refused. Why: a damaged picture cannot be printed on the ticket's PDF.
+- One ticket makes at most one change order, always **Pending**. Why: the same extra work must not be billed twice, and only approved change orders change the contract, which a person decides.
+- **Revenue Change** is never filled in from a ticket. Why: the platform holds no price for extra work; the only rates it holds are employees' pay, which is a cost and not a price.
+- A ticket that has been **Signed** or **Not Signed** for more than 7 days with no change order raises one alert to the owner, once for that ticket. Why: extra work that is not priced and sent is not paid.

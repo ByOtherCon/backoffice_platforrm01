@@ -6,6 +6,7 @@ import * as estadmin from '/estadmin.js';
 import { addressBlock } from '/address.js';
 import { pickFromSharePoint } from '/spPicker.js';
 import { makeClockUi } from '/clockui.js';
+import { makeExtraWork } from '/extrawork.js';
 import * as dashboardUi from '/dashboard.js';
 import { phoneTabs, installMobile } from '/mobile.js';
 const $app = document.getElementById('app');
@@ -226,13 +227,14 @@ function projectLinks(p, canEdit, bidSet) {
 }
 async function projectView(id, tab = 'trades') {
   if (tab === 'contract') { history.replaceState(null, '', `#/projects/${id}/docs`); tab = 'docs'; }
+  if (!TABS.some(([k]) => k === tab)) tab = 'trades';   // a tab name that does not exist (an old or mistyped link) opens the first tab
   const p = await api('GET', '/projects/' + id);
   const bidSet = api('GET', `/projects/${id}/bid-set`).catch(() => null);   // looked up in SharePoint: the page does not wait for it
   const canEdit = isManager();
   const reload = () => render();
   let content;
   if (tab === 'trades') content = tradeOverview(p, canEdit, reload);
-  else if (tab === 'cos') content = [changeOrders(p, reload), proposals.proposalsCard(p, canEdit, reload)];
+  else if (tab === 'cos') content = [changeOrders(p, reload), extraWorkCard(p, reload), proposals.proposalsCard(p, canEdit, reload)];
   else if (tab === 'billing') content = await billingTab(p, canEdit, reload);
   else if (tab === 'costs') content = await costsTab(p, canEdit, reload);
   else if (tab === 'labor') content = await laborTab(p, canEdit, reload);
@@ -411,14 +413,34 @@ function tradeOverview(p, canEdit, reload) {
 }
 
 // Add or edit one change order (the same window on Trade Overview and Change Orders). tradeId picks the trade for a new one.
-function coEditForm(p, reload, co, tradeId = '') {
-  const f = { number: h('input', { value: co?.number ?? '' }), desc: h('input', { value: co?.description ?? '' }), trade: h('select', {}, p.trades.map((t) => h('option', { value: t.id }, t.name + (t.description ? ` (${t.description.split('\n')[0].slice(0, 40)})` : '')))), status: h('select', {}, ['Pending', 'Approved', 'Rejected'].map((s) => h('option', { value: s }, s))), date: h('input', { type: 'date', value: co?.approvedDate ?? '' }), amount: h('input', { type: 'number', step: '0.01', value: co?.amount ?? '' }) };
-  if (co) { f.trade.value = co.projectTradeId; f.status.value = co.status; } else if (tradeId) f.trade.value = tradeId;
+// ticket: the same window opened by Create Change Order on an extra work ticket, filled in from the ticket. The price is never filled in
+// (the platform holds no price for extra work), the change order is added as Pending, and the signed ticket goes on it as a PDF.
+function coEditForm(p, reload, co, tradeId = '', ticket = null) {
+  const d = ticket?.changeOrderDraft;
+  const f = { number: h('input', { value: co?.number ?? d?.number ?? '' }), desc: d ? h('textarea', { rows: 5, maxlength: 1000, value: d.description }) : h('input', { value: co?.description ?? '' }), trade: h('select', {}, p.trades.map((t) => h('option', { value: t.id }, t.name + (t.description ? ` (${t.description.split('\n')[0].slice(0, 40)})` : '')))), status: h('select', {}, ['Pending', 'Approved', 'Rejected'].map((s) => h('option', { value: s }, s))), date: h('input', { type: 'date', value: co?.approvedDate ?? '' }), amount: h('input', { type: 'number', step: '0.01', value: co?.amount ?? d?.amount ?? '' }) };
+  if (co) { f.trade.value = co.projectTradeId; f.status.value = co.status; } else if (d?.projectTradeId) f.trade.value = d.projectTradeId; else if (tradeId) f.trade.value = tradeId;
+  // none of the ticket's trades is on this project: the list starts on no trade, so the first one is never taken without anyone choosing it
+  const noTrade = d && !d.projectTradeId; if (noTrade) { f.trade.prepend(h('option', { value: '' }, 'Choose the trade…')); f.trade.value = ''; }
   if (!p.trades.length) { alert('This project has no trades yet. Add a trade first (or read the change order From A Document to add it as a new trade).'); return; }
+  if (d) return formModal('Add Change Order', [h('p', { class: 'muted wide', style: 'margin:0' }, `From extra work ticket ${ticket.number}. Change anything below. It is added as Pending, with the ticket attached as a PDF. ${d.priceNote}${noTrade ? ' The ticket\'s trade is not on this project: choose the trade.' : ''}`),
+    field('CO #', f.number), field('Trade', f.trade), field('Description', f.desc, 'wide'), field('Revenue change', f.amount)], async () => {
+    if (!f.trade.value) throw new Error('Choose the trade.');
+    await api('POST', `/projects/${p.project.id}/extra-work/${ticket.id}/change-order`, { number: f.number.value, description: f.desc.value, projectTradeId: f.trade.value, amount: f.amount.value }); reload();
+  }, 'Create Change Order');
   formModal(co ? `Edit ${co.number}` : 'Add Change Order', [field('CO #', f.number), field('Trade', f.trade), field('Description', f.desc, 'wide'), field('Status', f.status), field('Approved date', f.date), field('Revenue change', f.amount)], async () => {
     const body = { number: f.number.value, description: f.desc.value, projectTradeId: f.trade.value, status: f.status.value, approvedDate: f.date.value || null, amount: f.amount.value };
     await api(co ? 'PUT' : 'POST', `/projects/${p.project.id}/change-orders${co ? '/' + co.id : ''}`, body); reload();
   });
+}
+// Extra work tickets written in the field (or here): what the GC asked for outside the contract, signed on the supervisor's phone.
+// Opening one shows everything on it; Create Change Order turns it into one pending change order.
+function extraWorkCard(p, reload) {
+  const box = h('div', {}, h('p', { class: 'muted' }, 'Loading…')), root = `/projects/${p.project.id}/extra-work`;
+  const draw = () => api('GET', root).then((rows) => box.replaceChildren(ew.list(rows))).catch((e) => notice(box, e.message));
+  const ew = makeExtraWork({ api, root, trades: state.trades.filter((t) => !t.archived), changed: () => draw(), office: { createChangeOrder: (t) => coEditForm(p, reload, null, '', t) } });
+  draw();
+  return h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Extra Work Tickets'), h('button', { onclick: () => ew.start() }, '+ Extra Work Ticket')),
+    h('p', { class: 'muted', style: 'margin:.2rem 0 .6rem;font-size:13px' }, 'Work the GC asked for on site that is not in the contract, written by a supervisor on the Time Clock or here, and signed by the GC on the phone. A ticket carries no price. Open a signed ticket and press Create Change Order to price it.'), box);
 }
 // From a document: AI reads the change order, a person checks it, then each line is added either as a change order to its trade or, for a
 // trade the job did not have, as a NEW TRADE on the project (its amount the original contract, its description the CO #).
@@ -471,7 +493,7 @@ function changeOrders(p, reload) {
   const signedApprove = (c) => proposals.signedApprove(c, err, async (d) => { await api('PUT', `/projects/${p.project.id}/change-orders/${c.id}`, { status: 'Approved', approvedDate: d }); reload(); });
   return h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'Change orders'), h('div', { class: 'row', style: 'gap:.5rem' }, h('button', { onclick: fromDoc }, 'From A Document'), h('button', { class: 'primary', onclick: () => edit(null) }, '+ Add change order'))), err,
     p.changeOrders.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['CO #', 'Description', 'Trade', 'Approved date', 'Status'].map((t) => h('th', {}, t)), h('th', { class: 'n' }, 'Revenue change'), h('th', {}, 'File'), h('th'))),
-      h('tbody', {}, p.changeOrders.map((c) => h('tr', {}, h('td', {}, c.number), h('td', { style: 'white-space:normal' }, c.description), h('td', {}, c.trade), h('td', {}, c.approvedDate || '—'), h('td', {}, h('span', { class: 'pill ' + c.status }, c.status), proposals.ageText(c) ? h('div', { class: 'muted', style: 'font-size:12px' }, proposals.ageText(c)) : '', proposals.signedNote(c)), h('td', { class: 'n ' + cls(c.amount) }, usd(c.amount)), fileCell(c),
+      h('tbody', {}, p.changeOrders.map((c) => h('tr', { id: 'co-' + c.id }, h('td', {}, c.number), h('td', { style: 'white-space:normal' }, c.description), h('td', {}, c.trade), h('td', {}, c.approvedDate || '—'), h('td', {}, h('span', { class: 'pill ' + c.status }, c.status), proposals.ageText(c) ? h('div', { class: 'muted', style: 'font-size:12px' }, proposals.ageText(c)) : '', proposals.signedNote(c)), h('td', { class: 'n ' + cls(c.amount) }, usd(c.amount)), fileCell(c),
         h('td', {}, c.signedDate ? [signedApprove(c), ' '] : '', h('button', { class: 'small', onclick: () => edit(c) }, 'Edit'), ' ', h('button', { class: 'small danger', onclick: guard(err, async () => { if (confirm(`Delete ${c.number}?`)) { await api('DELETE', `/projects/${p.project.id}/change-orders/${c.id}`); reload(); } }) }, 'Delete'))))),
       h('tfoot', {}, h('tr', { class: 'total' }, h('td', { colspan: 5 }, 'Approved total (updates Trade Overview)'), h('td', { class: 'n' }, usd(p.coTotals.approved)), h('td'), h('td')), h('tr', {}, h('td', { colspan: 5, class: 'muted' }, 'Pending (not yet in contract)'), h('td', { class: 'n muted' }, usd(p.coTotals.pending)), h('td'), h('td'))))) : h('p', { class: 'muted' }, 'No change orders yet.'));
 }

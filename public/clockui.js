@@ -1,7 +1,8 @@
 // The clock screens, shared by the field time clock page (PIN sign-in) and the Time Clock inside the platform (a login linked to an
 // employee). Only where the requests go differs: `base` is /clock for the PIN page and /me/clock inside the platform.
 // Two tabs: Clock (clock in, finish the day with its trades) and My Week (this week, last week, two weeks back; change a recent day).
-import { h, guard, formModal, field, todayStr } from '/ui.js';
+import { h, guard, notice, formModal, field, todayStr } from '/ui.js';
+import { makeExtraWork } from '/extrawork.js';
 const hrs = (n) => (Math.round(n * 100) / 100).toFixed(2);
 const usd = (n) => (n == null ? '' : '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const day = (d) => new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
@@ -106,7 +107,18 @@ export function makeClockUi({ api, base, reload }) {
       wk.entries.length ? h('table', { style: 'margin-top:.8rem' }, h('tbody', {}, wk.entries.map((e) => entryRow(home, e, wk)))) : h('p', { class: 'muted' }, 'No time this week.'));
   }
   const tabs = (home) => h('div', { class: 'tabs' }, [['clock', 'Clock'], ['week', 'My Week']].map(([k, l]) => h('a', { class: tab === k ? 'on' : '', href: '#', onclick: (e) => { e.preventDefault(); tab = k; load(); } }, l)));
-  return { tabs: (home) => tabs(home), body: (home) => [tabs(home), ...(tab === 'week' ? home.weeks.map((wk, i) => weekCard(home, wk, i)) : [home.open ? clockedInCard(home) : clockInCard(home), home.open ? '' : manualCard(home), weekSummary(home)])],
+  return { tabs: (home) => tabs(home), body: (home) => [tabs(home), ...(tab === 'week' ? home.weeks.map((wk, i) => weekCard(home, wk, i)) : [home.open ? clockedInCard(home) : clockInCard(home), home.open ? '' : manualCard(home), ticketsCard(home), weekSummary(home)])],
     setTab: (k) => { tab = k; }, getTab: () => tab };
+  // Extra work tickets: only a supervisor has this card, and only on the Time Clock page with a PIN (the server refuses everyone else).
+  // The job starts as the one they are clocked in to. The list is their own tickets of the last 30 days.
+  function ticketsCard(home) {
+    if (!home.employee?.wholeJob || base !== '/clock') return '';
+    const box = h('div', { style: 'margin-top:.8rem' }), root = `${base}/tickets`;
+    const draw = () => api('GET', root).then((rows) => box.replaceChildren(ew.list(rows))).catch((e) => notice(box, e.message));
+    const ew = makeExtraWork({ api, root, projects: home.projects, trades: home.allTrades, minDate: home.manualFrom, defaultProjectId: home.open?.projectId || '', changed: () => draw() });
+    draw();
+    return h('div', { class: 'card' }, h('h2', {}, 'Extra Work'), h('p', { class: 'muted', style: 'font-size:13px' }, 'When the GC asks for work that is not in the contract, write it down here and have the superintendent sign it on your phone.'),
+      h('button', { class: 'primary bigbtn', onclick: () => ew.start() }, 'Extra Work Ticket'), box);
+  }
   function weekSummary(home) { const w = home.weeks[0]; return h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', {}, 'This Week So Far'), h('a', { href: '#', onclick: (e) => { e.preventDefault(); tab = 'week'; load(); } }, 'See My Week')), h('div', { class: 'grid kpis' }, h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Hours'), h('div', { class: 'v' }, hrs(w.hours))), w.pay != null ? h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Pay'), h('div', { class: 'v' }, usd(w.pay))) : '')); }
 }

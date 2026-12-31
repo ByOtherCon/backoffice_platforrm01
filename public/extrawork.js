@@ -1,0 +1,147 @@
+// Extra work tickets, shared by the field Time Clock (a supervisor on a phone) and the project's Change Orders tab (the office).
+// Only where the requests go differs: `root` is /clock/tickets on the Time Clock and /projects/<id>/extra-work in the office.
+// A ticket has no price anywhere on these screens. The office types the price on the change order it creates from the ticket.
+import { h, guard, notice, modal, formModal, field, todayStr, day } from '/ui.js';
+const hrs = (n) => (Math.round(Number(n) * 100) / 100).toString();
+const stamp = (ts) => (ts ? new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+const PILL = { Signed: 'Approved', 'Not Signed': 'Pending', 'Change Order Created': 'Paid', Void: 'Rejected', Open: '' };
+export const statusPill = (t) => h('span', { class: 'pill ' + (PILL[t.status] || '') }, t.status);
+export const ageText = (t) => (t.ageDays === 0 ? 'Today' : `${t.ageDays} day${t.ageDays === 1 ? '' : 's'} old`);
+const MAX_PHOTOS = 8;
+
+// A phone photo is several megabytes. It is made smaller in the browser before it is sent (the long side at most 1600 points), so it
+// goes up on a weak jobsite signal and the ticket's PDF stays small. If the browser cannot do that, the photo is sent as it is;
+// the server checks type and size either way.
+async function smaller(file) {
+  try {
+    if (file.size < 600 * 1024) return file;
+    const pic = await createImageBitmap(file), scale = Math.min(1, 1600 / Math.max(pic.width, pic.height)), c = document.createElement('canvas');
+    c.width = Math.round(pic.width * scale); c.height = Math.round(pic.height * scale); c.getContext('2d').drawImage(pic, 0, 0, c.width, c.height);
+    const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.82)); if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.[a-z0-9]+$/i, '') + '.jpg', { type: 'image/jpeg' });
+  } catch { return file; }
+}
+async function upload(url, file) {
+  const res = await fetch('/api' + url, { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name) }, body: file });
+  const data = await res.json().catch(() => ({})); if (!res.ok) throw new Error(data.error || 'The photo could not be sent.');
+  return data;
+}
+
+// The box a person signs in with a finger (or the mouse). The paper is always white and the ink dark, in the light and the dark look,
+// because the picture is printed on the ticket's PDF.
+function signaturePad() {
+  const c = h('canvas', { class: 'ew-pad', 'aria-label': 'Sign here' }); let ctx = null, last = null, inked = 0;
+  const size = () => { const r = c.getBoundingClientRect(), k = Math.min(2, window.devicePixelRatio || 1); c.width = Math.max(200, Math.round(r.width * k)); c.height = Math.max(80, Math.round(r.height * k)); ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.strokeStyle = '#141826'; ctx.lineWidth = 2.4 * k; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; inked = 0; };
+  const at = (e) => { const r = c.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * c.width, y: ((e.clientY - r.top) / r.height) * c.height }; };
+  c.addEventListener('pointerdown', (e) => { if (!ctx) size(); e.preventDefault(); c.setPointerCapture?.(e.pointerId); last = at(e); ctx.beginPath(); ctx.arc(last.x, last.y, ctx.lineWidth / 2, 0, Math.PI * 2); ctx.fillStyle = '#141826'; ctx.fill(); inked += 1; });
+  c.addEventListener('pointermove', (e) => { if (!last) return; e.preventDefault(); const p = at(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); inked += Math.hypot(p.x - last.x, p.y - last.y); last = p; });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) c.addEventListener(ev, () => { last = null; });
+  return { el: c, clear: () => size(), get: () => { if (!ctx || inked < 40) throw new Error('Sign in the box with a finger first.'); return c.toDataURL('image/png'); } };
+}
+
+export function makeExtraWork({ api, root, office = null, projects = [], trades = [], minDate = null, defaultProjectId = '', changed = () => {} }) {
+  const url = (t, rest = '') => `${root}/${t.id}${rest}`;
+  // The server refuses to sign a ticket that changed after this screen read it. The newest ticket is then shown on the same screen, so
+  // the person signing reads what will really be signed.
+  const reread = async (e, t, bg, show, done) => { if (!/was changed after it was opened/.test(e.message)) throw e; const fresh = await api('GET', url(t)); bg.remove(); changed(); show(fresh, done, e.message); };
+  // The change order made from a ticket is on the same page (the Change Orders card above the list): go to its row and mark it for a moment.
+  const showCo = (t) => (e) => { e.preventDefault(); document.querySelectorAll('.modal-bg').forEach((m) => m.remove()); const row = document.getElementById('co-' + t.changeOrder.id); if (!row) return; row.scrollIntoView({ block: 'center' }); row.classList.add('ew-hit'); setTimeout(() => row.classList.remove('ew-hit'), 2500); };
+  // ---- what the ticket says, read-only: the same on the ticket window and on the screen the GC signs
+  function summary(t) {
+    const kv = (k, v) => [h('b', {}, k), h('span', {}, v)];
+    return h('div', { class: 'ew-sum' }, h('div', { class: 'kv' }, kv('Project', t.project), kv('Date Of The Work', day(t.date)), kv('Asked By', `${t.askedByName}, ${t.askedByCompany}`), t.madeBy ? kv('Written By', t.madeBy) : ''),
+      h('h3', {}, 'What The GC Asked For'), h('p', { class: 'ask' }, t.request),
+      h('h3', {}, 'Crew Hours By Trade'), h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Trade'), h('th', { class: 'n' }, 'People'), h('th', { class: 'n' }, 'Hours Each'), h('th', { class: 'n' }, 'Total Hours'))),
+        h('tbody', {}, t.labor.map((l) => h('tr', {}, h('td', {}, l.trade), h('td', { class: 'n' }, l.people), h('td', { class: 'n' }, hrs(l.hours)), h('td', { class: 'n' }, hrs(l.totalHours))))), h('tfoot', {}, h('tr', { class: 'total' }, h('td', { colspan: 3 }, 'Total'), h('td', { class: 'n' }, hrs(t.totalHours))))),
+      h('h3', {}, 'Materials Used'), t.materials.length ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Description'), h('th', { class: 'n' }, 'Quantity'), h('th', {}, 'Unit'))), h('tbody', {}, t.materials.map((m) => h('tr', {}, h('td', { style: 'white-space:normal' }, m.description), h('td', { class: 'n' }, m.quantity), h('td', {}, m.unit))))) : h('p', { class: 'muted', style: 'margin:0' }, 'No materials were listed.'));
+  }
+  const stateLine = (t) => h('div', { class: 'ew-state' }, statusPill(t), ' ', h('span', { class: 'muted' }, ageText(t)),
+    t.printedName ? h('div', {}, `Signed by ${t.printedName} on ${stamp(t.signedAt)}.`) : '', t.notSignedReason ? h('div', {}, `${t.printedName ? 'First saved as Not Signed' : 'Not Signed'}: ${t.notSignedReason}`) : '',
+    t.voidReason ? h('div', {}, `Void: ${t.voidReason}`) : '', t.changeOrder ? h('div', {}, 'Change order: ', h('a', { href: `#/projects/${t.projectId}/cos`, title: 'Show this change order in the list', onclick: showCo(t) }, t.changeOrder.number)) : '');
+
+  // ---- writing or changing a ticket
+  function form(t, done) {
+    const proj = office ? null : h('select', {}, h('option', { value: '' }, 'Choose the job…'), projects.map((p) => h('option', { value: p.id }, p.name)));
+    if (proj) proj.value = t?.projectId || defaultProjectId || '';
+    const date = h('input', { type: 'date', value: t?.date || todayStr(), max: todayStr(), ...(minDate ? { min: minDate } : {}) }), ask = h('textarea', { rows: 3, placeholder: 'What did the GC ask for? Say what and where.', value: t?.request || '' });
+    const who = h('input', { placeholder: 'Name', value: t?.askedByName || '' }), co = h('input', { placeholder: 'Company', value: t?.askedByCompany || '' });
+    const laborBox = h('div'), matBox = h('div'), labor = [], mats = [], cap = (label, box) => h('div', {}, h('span', { class: 'ew-cap' }, label), box);   // a small name over each box: a filled box no longer shows its hint
+    const addLabor = (l = {}) => { const tr = h('select', { 'aria-label': 'Trade' }, h('option', { value: '' }, 'Trade…'), trades.map((x) => h('option', { value: x.id }, x.name))); if (l.tradeId) tr.value = l.tradeId;
+      const people = h('input', { type: 'number', min: '1', max: '50', step: '1', inputmode: 'numeric', placeholder: 'People', 'aria-label': 'Number of people', value: l.people ?? '' }), hours = h('input', { type: 'number', min: '0.25', max: '24', step: '0.25', inputmode: 'decimal', placeholder: 'Hours each', 'aria-label': 'Hours each', value: l.hours ?? '' });
+      const row = h('div', { class: 'ew-line' }, cap('Trade', tr), cap('People', people), cap('Hours Each', hours), h('button', { class: 'small', type: 'button', onclick: () => { if (labor.length > 1) { labor.splice(labor.indexOf(row), 1); row.remove(); } } }, 'Remove')); row._get = () => ({ tradeId: tr.value, people: Number(people.value), hours: Number(hours.value) }); labor.push(row); laborBox.append(row); };
+    const addMat = (m = {}) => { const d = h('input', { placeholder: 'What was used', 'aria-label': 'Material description', value: m.description || '' }), n = h('input', { type: 'number', min: '0', step: '0.01', inputmode: 'decimal', placeholder: 'Quantity', 'aria-label': 'Quantity', value: m.quantity ?? '' }), u = h('input', { placeholder: 'Unit', 'aria-label': 'Unit', maxlength: 20, value: m.unit || '' });
+      const row = h('div', { class: 'ew-line' }, cap('What Was Used', d), cap('Quantity', n), cap('Unit', u), h('button', { class: 'small', type: 'button', onclick: () => { mats.splice(mats.indexOf(row), 1); row.remove(); } }, 'Remove')); row._get = () => ({ description: d.value, quantity: Number(n.value), unit: u.value }); mats.push(row); matBox.append(row); };
+    (t?.labor?.length ? t.labor : [{}]).forEach(addLabor); (t?.materials || []).forEach(addMat);
+    formModal(t ? `Change Extra Work Ticket ${t.number}` : 'New Extra Work Ticket', [
+      h('p', { class: 'muted wide', style: 'margin:0' }, 'Write down work the GC asked for that is not in the contract. No price goes on a ticket: the office prices it on the change order.'),
+      proj ? field('Job', proj) : '', field('Date Of The Work', date), field('What The GC Asked For', ask, 'wide'), field('Who Asked (Name)', who), field('Who Asked (Company)', co),
+      h('div', { class: 'wide' }, h('label', {}, 'Crew Hours By Trade'), h('p', { class: 'muted', style: 'margin:.1rem 0 .4rem;font-size:13px' }, 'One line per trade: the trade, how many people, and the hours each person worked.'), laborBox, h('button', { class: 'small', type: 'button', onclick: () => addLabor() }, '+ Another Trade')),
+      h('div', { class: 'wide' }, h('label', {}, 'Materials Used'), h('p', { class: 'muted', style: 'margin:.1rem 0 .4rem;font-size:13px' }, 'Leave empty when no materials were used. For each: what it is, how much, and the unit (sheets, boxes, feet).'), matBox, h('button', { class: 'small', type: 'button', onclick: () => addMat() }, '+ Material'))],
+    async () => {
+      if (proj && !proj.value) throw new Error('Choose the job.');
+      const ls = labor.map((r) => r._get()); if (ls.some((l) => !l.tradeId)) throw new Error('Choose a trade for every line of crew hours.'); if (ls.some((l) => !(l.people >= 1) || !(l.hours > 0))) throw new Error('Enter the number of people and the hours each for every trade.');
+      const body = { ...(proj ? { projectId: proj.value } : {}), date: date.value, request: ask.value, askedByName: who.value, askedByCompany: co.value, labor: ls, materials: mats.map((r) => r._get()) };
+      const saved = t ? await api('PUT', url(t), body) : await api('POST', root, body); changed(); done?.(saved);
+    }, t ? 'Save Changes' : 'Save Ticket');
+  }
+
+  // ---- the GC's superintendent reads the ticket and signs it on this phone
+  function signForm(t, done, note = '') {
+    const name = h('input', { autocomplete: 'off', placeholder: 'Printed name of the person signing' }), pad = signaturePad();
+    const bg = formModal(`Sign Extra Work Ticket ${t.number}`, [note ? h('p', { class: 'notice warn wide', style: 'margin:0' }, note) : '', h('p', { class: 'wide', style: 'margin:0' }, 'Hand this screen to the GC\'s superintendent. Please read the ticket, type your name, and sign in the box.'),
+      h('div', { class: 'wide' }, summary(t)), h('p', { class: 'wide ew-state', style: 'margin:0' }, t.statement),
+      field('Printed Name', name, 'wide'), h('div', { class: 'wide' }, h('label', {}, 'Signature'), pad.el, h('button', { class: 'small', type: 'button', style: 'margin-top:.4rem', onclick: () => pad.clear() }, 'Clear'))],
+    async () => { if (name.value.trim().length < 2) throw new Error('Type the printed name of the person signing.'); const body = { printedName: name.value, signature: pad.get(), version: t.version }; let saved; try { saved = await api('POST', url(t, '/sign'), body); } catch (e) { return reread(e, t, bg, signForm, done); } changed(); done?.(saved); }, 'Sign Ticket');
+    requestAnimationFrame(() => pad.clear());   // the box is measured once it is on the screen
+  }
+  function notSignedForm(t, done, note = '') {
+    const why = h('textarea', { rows: 3, placeholder: 'For example: the superintendent had left the site, or would not sign.' });
+    const bg = formModal(`Save Ticket ${t.number} As Not Signed`, [note ? h('p', { class: 'notice warn wide', style: 'margin:0' }, note) : '', h('p', { class: 'muted wide', style: 'margin:0' }, 'The office is told and can still make a change order from it. After this the ticket can no longer be changed; it can still be signed later.'), field('Why Was It Not Signed?', why, 'wide')],
+      async () => { let saved; try { saved = await api('POST', url(t, '/not-signed'), { reason: why.value, version: t.version }); } catch (e) { return reread(e, t, bg, (fresh, d, msg) => { open(fresh); alert(msg.replace(', then sign', ', then save it as Not Signed')); }, done); } changed(); done?.(saved); }, 'Save As Not Signed');
+  }
+
+  // ---- one ticket: everything on it, its photos, and what can be done next
+  function open(t) {
+    const err = h('div'), again = (x) => { bg.remove(); open(x); }, refresh = async () => again(await api('GET', url(t)));
+    const pick = h('input', { type: 'file', accept: 'image/jpeg,image/png', multiple: true, style: 'display:none' });
+    pick.onchange = guard(err, async () => { const files = [...pick.files]; pick.value = ''; if (!files.length) return; if (t.photos.length + files.length > MAX_PHOTOS) throw new Error(`A ticket takes up to ${MAX_PHOTOS} photos. It has ${t.photos.length}.`);
+      notice(err, files.length === 1 ? 'Sending the photo…' : `Sending ${files.length} photos…`, 'ok'); try { for (const f of files) await upload(url(t, '/photos'), await smaller(f)); } finally { await refresh(); } });
+    const photos = h('div', {}, h('h3', { style: 'font-size:14px;margin:.9rem 0 .25rem' }, `Photos (${t.photos.length} Of ${MAX_PHOTOS})`),
+      t.photos.length ? h('div', { class: 'ew-photos' }, t.photos.map((p) => h('figure', {}, h('a', { href: `/api${url(t, '/photos/' + p.id)}`, target: '_blank', rel: 'noopener', title: p.name }, h('img', { src: `/api${url(t, '/photos/' + p.id)}`, alt: p.name, loading: 'lazy' })),
+        t.canEdit ? h('button', { class: 'small', type: 'button', title: 'Remove this photo', 'aria-label': `Remove ${p.name}`, onclick: guard(err, async () => { await api('DELETE', url(t, '/photos/' + p.id)); await refresh(); }) }, '✕') : ''))) : h('p', { class: 'muted', style: 'margin:0' }, 'No photos.'),
+      t.canEdit && t.photos.length < MAX_PHOTOS ? [pick, h('button', { class: 'small', type: 'button', style: 'margin-top:.4rem', onclick: () => pick.click() }, '+ Add Photo')] : '');
+    const acts = [];
+    if (t.canEdit) acts.push(h('button', { onclick: () => { bg.remove(); form(t, open); } }, 'Change'));
+    if (t.canSign) acts.push(h('button', { class: 'primary', onclick: () => { bg.remove(); signForm(t, open); } }, 'Get GC Signature'));
+    if (t.canEdit) acts.push(h('button', { onclick: () => { bg.remove(); notSignedForm(t, open); } }, 'Save As Not Signed'));
+    if (t.canEdit) acts.push(h('button', { class: 'danger', onclick: guard(err, async () => { if (!confirm(`Delete ticket ${t.number}? It has not been signed.`)) return; await api('DELETE', url(t)); bg.remove(); changed(); }) }, 'Delete Ticket'));
+    const officeBox = office ? officeParts(t, err, again, () => bg.remove()) : '';
+    const bg = modal(`Extra Work Ticket ${t.number}`, h('div', {}, stateLine(t), summary(t), photos, officeBox, err,
+      t.canEdit ? h('p', { class: 'muted', style: 'font-size:13px' }, 'Once the ticket is signed, or saved as Not Signed, it can no longer be changed.') : '',
+      acts.length ? h('div', { class: 'row', style: 'gap:.5rem;flex-wrap:wrap;margin-top:.8rem' }, acts) : ''), { mode: 'info' });
+  }
+  // ---- only in the office: the signature as drawn, the PDF, the office note, Create Change Order and Void
+  function officeParts(t, err, again, close) {
+    const note = h('textarea', { rows: 2, placeholder: 'A note for the office. It is not shown to the crew and is not on the PDF.', value: t.officeNote || '' });
+    const voidIt = () => { const why = h('textarea', { rows: 2 }); formModal(`Mark Ticket ${t.number} Void`, [h('p', { class: 'muted wide', style: 'margin:0' }, 'A voided ticket stays on the list, raises no alerts and cannot become a change order. This cannot be undone.'), field('Why Is It Void?', why, 'wide')],
+      async () => { const v = await api('POST', url(t, '/void'), { reason: why.value }); changed(); close(); open(v); }, 'Mark Void', { danger: true }); };
+    return h('div', {},
+      t.printedName ? [h('h3', { style: 'font-size:14px;margin:.9rem 0 .25rem' }, 'Signature'), h('img', { class: 'ew-signed', src: `/api${url(t, '/signature')}`, alt: `Signature of ${t.printedName}` })] : '',
+      h('p', { style: 'margin:.6rem 0' }, h('a', { href: `/api${url(t, '/pdf')}`, target: '_blank', rel: 'noopener' }, 'Open The Ticket As A PDF'), h('span', { class: 'muted' }, ' (no prices on it)')),
+      field('Office Note', note), h('button', { class: 'small', type: 'button', style: 'margin-top:.4rem', onclick: guard(err, async () => { again(await api('PUT', url(t), { officeNote: note.value })); }) }, 'Save Note'),
+      t.canMakeChangeOrder || t.canVoid ? h('div', { class: 'row', style: 'gap:.5rem;flex-wrap:wrap;margin-top:.9rem' },
+        t.canMakeChangeOrder ? h('button', { class: 'primary', onclick: guard(err, async () => { const full = await api('GET', url(t)); close(); office.createChangeOrder(full); }) }, 'Create Change Order') : '',
+        t.canVoid ? h('button', { class: 'danger', onclick: voidIt }, 'Mark Void') : '') : '');
+  }
+  // ---- the list: on the Time Clock a supervisor's own tickets, in the office every ticket on the project
+  function list(tickets) {
+    if (!tickets.length) return h('p', { class: 'muted' }, office ? 'No extra work tickets on this project.' : 'No tickets in the last 30 days.');
+    return h('div', { class: 'scroll' }, h('table', {}, office ? h('thead', {}, h('tr', {}, ['Ticket', 'Date', 'What The GC Asked For', 'Asked By', 'Written By'].map((x) => h('th', {}, x)), h('th', { class: 'n' }, 'Hours'), h('th', {}, 'Status'), h('th'))) : '',
+      h('tbody', {}, tickets.map((t) => h('tr', {}, office ? h('td', {}, t.number) : '', h('td', { style: 'white-space:nowrap' }, day(t.date)),
+        h('td', { style: 'white-space:normal' }, office ? '' : h('div', { class: 'muted', style: 'font-size:12px' }, t.project), t.request.length > 90 ? t.request.slice(0, 90) + '…' : t.request),
+        office ? [h('td', { style: 'white-space:normal' }, `${t.askedByName}, ${t.askedByCompany}`), h('td', {}, t.madeBy || '—'), h('td', { class: 'n' }, hrs(t.totalHours))] : '',
+        h('td', {}, statusPill(t), h('div', { class: 'muted', style: 'font-size:12px' }, ageText(t)), office && t.changeOrder ? h('div', { style: 'font-size:12px' }, 'Change order ', h('a', { href: `#/projects/${t.projectId}/cos`, title: 'Show this change order in the list', onclick: showCo(t) }, t.changeOrder.number)) : ''),
+        h('td', {}, h('button', { class: 'small', onclick: () => open(t) }, 'Open')))))));
+  }
+  return { list, open, start: () => form(null, open) };
+}

@@ -181,20 +181,22 @@ function parseCO(b, creating) {
 }
 const needApprovedDate = (c) => { if (c.status === 'Approved' && !c.approved_date) throw bad('Enter the approved date for an approved change order.'); };
 
+// One change order added inside a transaction that already holds the project's lock (the caller checks the form first with coFields).
+export const coFields = (b) => { const v = parseCO(b, true); needApprovedDate(v); return v; };
+export async function insertChangeOrder(t, projectId, v, documentId = null) {
+  const own = await t('SELECT 1 FROM project_trades WHERE id=$1 AND project_id=$2', [v.project_trade_id, projectId]);
+  if (!own.length) throw bad('That trade is not on this project.');
+  const [c] = await t(`INSERT INTO change_orders(project_id,project_trade_id,number,description,status,approved_date,amount,document_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+    [projectId, v.project_trade_id, v.number, v.description, v.status, v.approved_date, v.amount, documentId]);
+  const tr = (await loadInputsWith(t, projectId)).find((x) => x.ptId === v.project_trade_id);
+  const errs = validateTrade(tr.input); if (errs.length) throw bad(errs[0]);
+  return { id: c.id };
+}
+export const coNumberTaken = (e) => (e instanceof HttpError ? e : (e.code === '23505' ? new HttpError(409, 'That CO # is already used on this project.') : e));
 export async function addChangeOrder(projectId, b) {
-  const v = parseCO(b, true); needApprovedDate(v);
-  try {
-    return await tx(async (t) => {
-      await lockProjects(t, [projectId]);
-      const own = await t('SELECT 1 FROM project_trades WHERE id=$1 AND project_id=$2', [v.project_trade_id, projectId]);
-      if (!own.length) throw bad('That trade is not on this project.');
-      const [c] = await t(`INSERT INTO change_orders(project_id,project_trade_id,number,description,status,approved_date,amount) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-        [projectId, v.project_trade_id, v.number, v.description, v.status, v.approved_date, v.amount]);
-      const tr = (await loadInputsWith(t, projectId)).find((x) => x.ptId === v.project_trade_id);
-      const errs = validateTrade(tr.input); if (errs.length) throw bad(errs[0]);
-      return { id: c.id };
-    });
-  } catch (e) { throw e instanceof HttpError ? e : (e.code === '23505' ? new HttpError(409, 'That CO # is already used on this project.') : e); }
+  const v = coFields(b);
+  try { return await tx(async (t) => { await lockProjects(t, [projectId]); return insertChangeOrder(t, projectId, v); }); }
+  catch (e) { throw coNumberTaken(e); }
 }
 // Change orders read from a document. One document can change several trades; each trade gets its own change order row. A line can
 // instead be added as a NEW TRADE on the project (asTrade): a change order that brings in a trade the job did not have becomes that

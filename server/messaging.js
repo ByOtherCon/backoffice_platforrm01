@@ -55,6 +55,8 @@ const PHOTO_TYPES = [
   ['image/webp', '.webp', (b) => b.length > 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP'],
 ];
 export const PHOTO_MAX_BYTES = 10 * 1024 * 1024, PHOTOS_PER_ITEM = 10;
+// The picture type read from a file's first bytes ([mime, extension]), or nothing: the same check for every photo taken into the platform.
+export const photoType = (bytes) => PHOTO_TYPES.find(([, , ok]) => ok(bytes)) ?? null;
 const ADMINS = ['Super Admin', 'Sub Admin'];
 const photoPath = (key) => path.join(UPLOAD_DIR, path.basename(key));
 const dropFiles = (keys) => Promise.all(keys.map((k) => fs.promises.rm(photoPath(k), { force: true }).catch(() => {})));

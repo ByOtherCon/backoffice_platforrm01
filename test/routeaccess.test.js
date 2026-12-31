@@ -60,3 +60,28 @@ test('a project manager sees only names in the Admin lists, not addresses, phone
   await q(`INSERT INTO subcontractors(name,email,phone,address) VALUES ('Sub Co','s@x.net','4075550122','2 Shop Rd')`);
   for (const k of ['employees', 'subcontractors']) { const rows = await pm(k); assert.ok(rows.length); for (const row of rows) assert.deepEqual(Object.keys(row).filter((x) => !['id', 'name', 'archived', 'active', 'position'].includes(x)), [], k); }
 });
+
+// Extra work tickets. The Time Clock routes are for supervisors only: the field session above is an ordinary crew member and is refused
+// on every one of them (the test before this one), a supervisor gets past the check, and an office login cannot use them at all.
+// The project routes follow the change order rules: the office, or a project manager who is on the project.
+test('extra work tickets: every route is listed here, and each side is closed to the other', async () => {
+  const crew = _routes.filter((r) => /^\/api\/clock\/tickets/.test(r.pattern)).map(label), proj = _routes.filter((r) => /^\/api\/projects\/:id\/extra-work/.test(r.pattern)).map(label);
+  assert.deepEqual(crew.sort(), ['DELETE /api/clock/tickets/:id', 'DELETE /api/clock/tickets/:id/photos/:pid', 'GET /api/clock/tickets', 'GET /api/clock/tickets/:id', 'GET /api/clock/tickets/:id/photos/:pid', 'POST /api/clock/tickets', 'POST /api/clock/tickets/:id/not-signed',
+    'POST /api/clock/tickets/:id/photos', 'POST /api/clock/tickets/:id/sign', 'PUT /api/clock/tickets/:id']);
+  assert.deepEqual(proj.sort(), ['DELETE /api/projects/:id/extra-work/:tid', 'DELETE /api/projects/:id/extra-work/:tid/photos/:pid', 'GET /api/projects/:id/extra-work', 'GET /api/projects/:id/extra-work/:tid', 'GET /api/projects/:id/extra-work/:tid/pdf', 'GET /api/projects/:id/extra-work/:tid/photos/:pid',
+    'GET /api/projects/:id/extra-work/:tid/signature', 'POST /api/projects/:id/extra-work', 'POST /api/projects/:id/extra-work/:tid/change-order', 'POST /api/projects/:id/extra-work/:tid/not-signed', 'POST /api/projects/:id/extra-work/:tid/photos', 'POST /api/projects/:id/extra-work/:tid/sign',
+    'POST /api/projects/:id/extra-work/:tid/void', 'PUT /api/projects/:id/extra-work/:tid']);
+  const [boss] = await q(`INSERT INTO employees(name,phone,position) VALUES ('Field Lead','4075550133','Supervisor') RETURNING id`);
+  const tok = crypto.randomBytes(24).toString('hex'); await q(`INSERT INTO sessions(token_hash, employee_id, expires_at) VALUES ($1,$2, now() + interval '1 day')`, [crypto.createHash('sha256').update(tok).digest('hex'), boss.id]); const supCookie = `${COOKIE}=${tok}`;
+  const [gc] = await q(`INSERT INTO gcs(name) VALUES ('Access GC') RETURNING id`), [p] = await q(`INSERT INTO projects_all(name,gc_id,client,address) VALUES ('Access Job',$1,'C','1 Test Way') RETURNING id`, [gc.id]);
+  const at = (r) => ({ ...r, pattern: r.pattern.replace(':id/extra-work', `${p.id}/extra-work`) });   // a real project, so the answer is about the person and not a missing project
+  for (const r of _routes.filter((x) => crew.includes(label(x)))) {
+    assert.equal(await hit(r, empCookie), 403, `ordinary crew ${label(r)}`); assert.equal(await hit(r), 401, `stranger ${label(r)}`);
+    for (const [who, c] of [['estimator', estCookie], ['project manager', pmCookie]]) assert.equal(await hit(r, c), 401, `${who} ${label(r)}`);   // an office login is not a PIN sign-in
+    assert.ok(![401, 403, 500].includes(await hit(r, supCookie)), `supervisor ${label(r)}`);
+  }
+  for (const r of _routes.filter((x) => proj.includes(label(x)))) {
+    assert.equal(await hit(at(r)), 401, `stranger ${label(r)}`);
+    for (const [who, c] of [['ordinary crew', empCookie], ['supervisor', supCookie], ['estimator', estCookie], ['project manager not on the project', pmCookie]]) assert.equal(await hit(at(r), c), 403, `${who} ${label(r)}`);
+  }
+});

@@ -536,6 +536,16 @@ button.busy::after{content:'';display:inline-block;width:.8em;height:.8em;margin
 header.top.loading::after,.clock-top.loading::after{content:'';position:absolute;left:0;bottom:-2px;height:2px;width:30%;background:var(--brand-fill-2);animation:slide 1s ease-in-out infinite}
 @keyframes slide{0%{left:-30%}100%{left:100%}}
 header.top.loading,.clock-top.loading{overflow-x:clip}   /* the line leaves at the right edge without making the page wider */
+/* Extra work tickets: the read-only summary the GC reads, the photos, and the box to sign in. The signing box and the kept signature
+   are white with dark ink in both looks, because the picture is printed on paper. */
+.ew-sum h3{font-size:14px;margin:.9rem 0 .25rem}.ew-sum .kv{display:grid;grid-template-columns:8.5rem 1fr;gap:.15rem .6rem;font-size:14px}.ew-sum .kv b{color:var(--muted);font-weight:600}.ew-sum .ask{white-space:pre-wrap;margin:0}
+.ew-state{margin:.2rem 0 .8rem;padding:.6rem .8rem;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface-2);color:var(--ink);font-size:14px}
+.ew-photos{display:flex;flex-wrap:wrap;gap:.5rem;margin:.4rem 0}.ew-photos figure{margin:0;position:relative}.ew-photos img{width:88px;height:88px;object-fit:cover;border-radius:8px;border:1px solid var(--line-strong);display:block}.ew-photos button{position:absolute;top:2px;right:2px;padding:.05rem .4rem}
+.ew-pad{display:block;width:100%;max-width:600px;height:180px;background:#fff;border:2px dashed var(--line-strong);border-radius:10px;touch-action:none;cursor:crosshair}
+tr.ew-hit td{background:var(--warn-bg)}
+.ew-signed{display:block;max-width:min(260px,100%);background:#fff;border:1px solid var(--line-strong);border-radius:8px}
+.ew-line{display:grid;grid-template-columns:minmax(0,1fr) 5.2rem 6rem auto;gap:.4rem;margin-bottom:.5rem;align-items:end}.ew-cap{display:block;font-size:11px;color:var(--muted);margin-bottom:.1rem}.ew-line input,.ew-line select{width:100%;min-width:0}
+@media (max-width:700px){.ew-line{grid-template-columns:1fr 1fr auto}.ew-line>:first-child{grid-column:1/-1}.ew-sum .kv{grid-template-columns:6.5rem 1fr}}
 /* "A newer version is ready" */
 .update-bar{position:fixed;left:0;right:0;bottom:0;z-index:9999;background:var(--brand-fill);color:var(--on-brand);padding:.55rem 1rem;display:flex;gap:.8rem;justify-content:center;align-items:center;font-size:14px}
 @media (max-width:700px){html{font-weight:400}.update-bar{bottom:calc(58px + env(safe-area-inset-bottom));flex-wrap:wrap}}
